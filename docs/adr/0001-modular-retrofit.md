@@ -1,0 +1,4 @@
+# ADR-0001: Modular retrofit before replacement
+Status: accepted as project direction; electrical/interface standards TBD.
+
+Use existing radios with external adapters first, progressing to internal IF and oscillator interfaces only when documented and tested. Keep device-specific electrical interfaces behind common capability contracts. Core runs on Linux; ESP32 handles local control. The original RF chain is reused only when measurements show suitability. Fixed installations prefer wired network links. Consequences: faster reversible prototypes, but device-specific calibration and physical testing remain necessary.

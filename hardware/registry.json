@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "devices": [
+    {
+      "id": "BORG-CORE-01",
+      "model": "Raspberry Pi (revision TBD)",
+      "status": "available-unverified",
+      "role": "core"
+    },
+    {
+      "id": "BORG-NODE-01",
+      "model": "Heltec WiFi LoRa 32 (V3 candidate)",
+      "status": "available-unverified",
+      "role": "node"
+    },
+    {
+      "id": "BORG-001",
+      "model": "Baofeng UV-5R++",
+      "status": "available-unverified",
+      "role": "radio"
+    },
+    {
+      "id": "BORG-002",
+      "model": "TRIO TS-700G",
+      "status": "available-unverified",
+      "role": "radio"
+    },
+    {
+      "id": "BORG-003",
+      "model": "TRIO TS-520",
+      "status": "availability-unknown",
+      "role": "radio"
+    },
+    {
+      "id": "BORG-ROTOR-01",
+      "model": "Antenna rotator (type TBD)",
+      "status": "available-unverified",
+      "role": "rotor"
+    },
+    {
+      "id": "BORG-IO-01",
+      "model": "Waveshare Ethernet/PoE or ESP32 relay",
+      "status": "candidate",
+      "role": "actuator"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+name: Bootstrap CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate registry and required docs
+        run: python3 -m unittest discover -s tests -v
