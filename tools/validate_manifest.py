@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Validate BORG capability manifests (contract borg.capability-manifest v1).
+
+Standard library only. Enforces the structural schema in
+contracts/capability-manifest.v1.schema.json plus the normative safety and
+evidence rules from docs/CONTRACTS.md, which JSON Schema cannot express.
+
+Usage: validate_manifest.py FILE [FILE ...]   (exit 0 = all valid)
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROLES = {"core", "node", "radio", "rotor", "guard", "audio", "actuator"}
+SAFETY_CLASSES = {"none", "tx", "actuator"}
+DEFAULT_STATES = {"idle", "rx-inhibited", "stopped"}
+STATUSES = {"planned", "simulated", "bench-pending", "physically-accepted", "blocked", "deprecated"}
+EVIDENCE_KINDS = {"simulation", "ci", "bench"}
+# Fail-safe default demanded per safety class (SECURITY.md, AGENTS.md).
+REQUIRED_DEFAULT = {"none": "idle", "tx": "rx-inhibited", "actuator": "stopped"}
+
+MODULE_ID = re.compile(r"^BORG-[A-Z0-9-]+$")
+CAP_ID = re.compile(r"^[a-z][a-z0-9_.-]*$")
+INTERFACE = re.compile(r"^borg\.[a-z][a-z0-9_.]*$")
+IFACE_VERSION = re.compile(r"^[0-9]+\.[0-9]+$")
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+MODULE_KEYS = {"id", "role", "board_profile", "firmware_version"}
+CAP_KEYS = {"id", "interface", "interface_version", "safety_class", "default_state",
+            "guard_ref", "status", "evidence", "blocker", "notes"}
+EVIDENCE_KEYS = {"kind", "date", "ref", "hardware_revision", "test_setup", "measurements", "log_ref"}
+BENCH_REQUIRED = ("hardware_revision", "test_setup", "measurements", "log_ref")
+BLOCKER_KEYS = {"missing", "owner", "next_step"}
+
+
+def _nonempty_str(v) -> bool:
+    return isinstance(v, str) and v.strip() != ""
+
+
+def _unknown(obj: dict, allowed: set, where: str, errors: list) -> None:
+    for k in sorted(set(obj) - allowed):
+        errors.append(f"{where}: unknown field '{k}'")
+
+
+def _check_evidence(ev, where: str, errors: list) -> None:
+    if not isinstance(ev, dict):
+        errors.append(f"{where}: must be an object")
+        return
+    _unknown(ev, EVIDENCE_KEYS, where, errors)
+    if ev.get("kind") not in EVIDENCE_KINDS:
+        errors.append(f"{where}.kind: must be one of {sorted(EVIDENCE_KINDS)}")
+    if not (isinstance(ev.get("date"), str) and DATE.match(ev["date"])):
+        errors.append(f"{where}.date: must be YYYY-MM-DD")
+    if not _nonempty_str(ev.get("ref")):
+        errors.append(f"{where}.ref: required non-empty string")
+    if "measurements" in ev and not (isinstance(ev["measurements"], list)
+                                     and all(_nonempty_str(m) for m in ev["measurements"])):
+        errors.append(f"{where}.measurements: must be a list of non-empty strings")
+    for k in ("hardware_revision", "test_setup", "log_ref"):
+        if k in ev and not _nonempty_str(ev[k]):
+            errors.append(f"{where}.{k}: must be a non-empty string")
+
+
+def _is_complete_bench(ev) -> bool:
+    return (isinstance(ev, dict) and ev.get("kind") == "bench"
+            and all(_nonempty_str(ev.get(k)) for k in ("hardware_revision", "test_setup", "log_ref"))
+            and isinstance(ev.get("measurements"), list) and len(ev["measurements"]) > 0
+            and all(_nonempty_str(m) for m in ev["measurements"]))
+
+
+def _check_capability(cap, where: str, errors: list) -> None:
+    if not isinstance(cap, dict):
+        errors.append(f"{where}: must be an object")
+        return
+    _unknown(cap, CAP_KEYS, where, errors)
+    if not (isinstance(cap.get("id"), str) and CAP_ID.match(cap["id"])):
+        errors.append(f"{where}.id: must match {CAP_ID.pattern}")
+    if not (isinstance(cap.get("interface"), str) and INTERFACE.match(cap["interface"])):
+        errors.append(f"{where}.interface: must match {INTERFACE.pattern}")
+    if not (isinstance(cap.get("interface_version"), str) and IFACE_VERSION.match(cap["interface_version"])):
+        errors.append(f"{where}.interface_version: must be MAJOR.MINOR")
+
+    sc, ds, st = cap.get("safety_class"), cap.get("default_state"), cap.get("status")
+    if sc not in SAFETY_CLASSES:
+        errors.append(f"{where}.safety_class: must be one of {sorted(SAFETY_CLASSES)}")
+    if ds not in DEFAULT_STATES:
+        errors.append(f"{where}.default_state: must be one of {sorted(DEFAULT_STATES)}")
+    if st not in STATUSES:
+        errors.append(f"{where}.status: must be one of {sorted(STATUSES)}")
+
+    # Safety rule S1: fail-safe default per safety class.
+    if sc in REQUIRED_DEFAULT and ds in DEFAULT_STATES and ds != REQUIRED_DEFAULT[sc]:
+        errors.append(f"{where}: safety_class '{sc}' requires default_state '{REQUIRED_DEFAULT[sc]}' (S1)")
+    # Safety rule S2: TX and actuator capabilities name the local guard that inhibits them.
+    if sc in ("tx", "actuator"):
+        if not (isinstance(cap.get("guard_ref"), str) and MODULE_ID.match(cap["guard_ref"])):
+            errors.append(f"{where}: safety_class '{sc}' requires guard_ref to a BORG guard module (S2)")
+    elif "guard_ref" in cap and not (isinstance(cap["guard_ref"], str) and MODULE_ID.match(cap["guard_ref"])):
+        errors.append(f"{where}.guard_ref: must match {MODULE_ID.pattern}")
+
+    evidence = cap.get("evidence", [])
+    if not isinstance(evidence, list):
+        errors.append(f"{where}.evidence: must be a list")
+        evidence = []
+    for i, ev in enumerate(evidence):
+        _check_evidence(ev, f"{where}.evidence[{i}]", errors)
+
+    # Evidence gate E1: physical acceptance needs complete bench evidence; simulation never counts.
+    if st == "physically-accepted" and not any(_is_complete_bench(ev) for ev in evidence):
+        errors.append(f"{where}: status 'physically-accepted' requires bench evidence with "
+                      f"{', '.join(BENCH_REQUIRED)} (E1)")
+    # Evidence gate E2: 'simulated' must point at a simulation or CI result.
+    if st == "simulated" and not any(isinstance(ev, dict) and ev.get("kind") in ("simulation", "ci")
+                                     for ev in evidence):
+        errors.append(f"{where}: status 'simulated' requires simulation or ci evidence (E2)")
+    # Workflow rule W1: a blocked capability names missing input, owner and next step.
+    blocker = cap.get("blocker")
+    if st == "blocked":
+        if not (isinstance(blocker, dict) and all(_nonempty_str(blocker.get(k)) for k in BLOCKER_KEYS)):
+            errors.append(f"{where}: status 'blocked' requires blocker with missing, owner, next_step (W1)")
+    if isinstance(blocker, dict):
+        _unknown(blocker, BLOCKER_KEYS, f"{where}.blocker", errors)
+    elif blocker is not None:
+        errors.append(f"{where}.blocker: must be an object")
+
+
+def validate(doc) -> list[str]:
+    """Return a list of human-readable errors; empty means valid."""
+    errors: list[str] = []
+    if not isinstance(doc, dict):
+        return ["manifest: must be a JSON object"]
+    _unknown(doc, {"contract", "schema_version", "module", "capabilities"}, "manifest", errors)
+    if doc.get("contract") != "borg.capability-manifest":
+        errors.append("contract: must be 'borg.capability-manifest'")
+    if doc.get("schema_version") != 1 or isinstance(doc.get("schema_version"), bool):
+        errors.append("schema_version: unsupported (expected 1)")
+
+    module = doc.get("module")
+    if not isinstance(module, dict):
+        errors.append("module: required object")
+    else:
+        _unknown(module, MODULE_KEYS, "module", errors)
+        if not (isinstance(module.get("id"), str) and MODULE_ID.match(module["id"])):
+            errors.append(f"module.id: must match {MODULE_ID.pattern}")
+        if module.get("role") not in ROLES:
+            errors.append(f"module.role: must be one of {sorted(ROLES)}")
+        for k in ("board_profile", "firmware_version"):
+            if k in module and not _nonempty_str(module[k]):
+                errors.append(f"module.{k}: must be a non-empty string")
+
+    caps = doc.get("capabilities")
+    if not isinstance(caps, list) or not caps:
+        errors.append("capabilities: required non-empty list")
+        return errors
+    seen = set()
+    for i, cap in enumerate(caps):
+        _check_capability(cap, f"capabilities[{i}]", errors)
+        cid = cap.get("id") if isinstance(cap, dict) else None
+        if isinstance(cid, str):
+            if cid in seen:
+                errors.append(f"capabilities[{i}].id: duplicate '{cid}'")
+            seen.add(cid)
+    return errors
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    rc = 0
+    for name in argv:
+        try:
+            doc = json.loads(Path(name).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"{name}: cannot read: {exc}")
+            rc = 1
+            continue
+        errs = validate(doc)
+        if errs:
+            rc = 1
+            for e in errs:
+                print(f"{name}: {e}")
+        else:
+            print(f"{name}: ok")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,16 @@
+{
+  "contract": "borg.capability-manifest",
+  "schema_version": 1,
+  "module": {"id": "BORG-CORE-01", "role": "core"},
+  "capabilities": [
+    {
+      "id": "registry",
+      "interface": "borg.core.registry",
+      "interface_version": "0.1",
+      "safety_class": "none",
+      "default_state": "idle",
+      "status": "planned",
+      "notes": "Portable Linux core, simulated adapters first (#2)."
+    }
+  ]
+}

@@ -19,7 +19,8 @@ class RegistryTests(unittest.TestCase):
 
     def test_bootstrap_documents_exist(self):
         for name in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md",
-                     "docs/ARCHITECTURE.md", "docs/ROADMAP.md", "hardware/README.md"):
+                     "docs/ARCHITECTURE.md", "docs/ROADMAP.md", "hardware/README.md",
+                     "docs/CONTRACTS.md", "docs/TESTING.md"):
             self.assertTrue((ROOT / name).is_file(), name)
 
 if __name__ == "__main__":
