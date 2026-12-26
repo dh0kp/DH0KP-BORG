@@ -70,7 +70,6 @@ class IqFileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             iq.fm_demod([0j], 48000, 0)
 
-
     def test_size_limits_and_bad_floats(self):
         import struct
         with tempfile.TemporaryDirectory() as d:
@@ -80,21 +79,30 @@ class IqFileTests(unittest.TestCase):
             for bad in (0, -1, iq.MAX_SAMPLES + 1, True, 1.5):
                 with self.subTest(max_samples=bad), self.assertRaises(ValueError):
                     iq.read_iq(str(p), "cf32", max_samples=bad)
-            for bad in (float("nan"), float("inf"), 2.0):
+            for bad in (float("nan"), float("inf"), float("-inf")):
                 p.write_bytes(struct.pack("<2f", 0.1, bad))
                 with self.subTest(value=bad), self.assertRaisesRegex(ValueError, "finite"):
                     iq.read_iq(str(p), "cf32")
+            p.write_bytes(struct.pack("<2f", 2.5, -3.0))       # gain above full scale is fine
+            self.assertEqual(iq.read_iq(str(p), "cf32"), [complex(2.5, -3.0)])
             big = pathlib.Path(d) / "big.cu8"
             with open(big, "wb") as f:                      # sparse file, no real disk use
                 f.truncate((iq.MAX_SAMPLES + 1) * 2)
             with self.assertRaisesRegex(ValueError, "more than"):
                 iq.read_iq(str(big), "cu8")
+            exact = pathlib.Path(d) / "exact.cu8"                # exactly MAX_SAMPLES + 1 byte
+            with open(exact, "wb") as f:
+                f.truncate(iq.MAX_SAMPLES * 2 + 1)
+            self.assertEqual(len(iq.read_iq(str(exact), "cu8")), iq.MAX_SAMPLES)
             self.assertEqual(len(iq.read_iq(str(big), "cu8", max_samples=10)), 10)
 
     def test_more_checks(self):
         for decim in (0, -2, 1.5, True):
             with self.subTest(decim=decim), self.assertRaises(ValueError):
                 iq.iq_to_pcm16([0j], 96000, decim=decim, deviation_hz=DEV)
+        for rate in (True, 0, 96000.0):
+            with self.subTest(iq_rate=rate), self.assertRaises(ValueError):
+                iq.iq_to_pcm16([0j], rate, decim=1, deviation_hz=DEV)
         with self.assertRaises(ValueError):
             iq.pcm16_to_unit([1, 2], peak=0)
         self.assertEqual(iq.pcm16_to_unit([100, -50], peak=200), [0.5, -0.25])

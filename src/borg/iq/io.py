@@ -30,7 +30,9 @@ def _check(fmt: str) -> None:
 def read_iq(path: str, fmt: str, max_samples: int | None = None) -> list[complex]:
     """Read at most `max_samples` (default and upper bound MAX_SAMPLES) complex samples.
     A file with more samples than allowed is refused unless `max_samples` asks for a
-    prefix. cf32 values that are NaN, infinite or beyond +-1 are refused."""
+    prefix; a trailing partial sample is dropped. cf32 values that are NaN or
+    infinite are refused; values beyond +-1 are allowed (recordings from GNU Radio or
+    SoapySDR can exceed it with gain, and the FM discriminator only uses the phase)."""
     _check(fmt)
     if max_samples is not None and (not isinstance(max_samples, int)
                                     or isinstance(max_samples, bool)
@@ -39,8 +41,8 @@ def read_iq(path: str, fmt: str, max_samples: int | None = None) -> list[complex
     width = _WIDTH[fmt]
     limit = max_samples or MAX_SAMPLES
     with open(path, "rb") as f:
-        data = f.read(limit * width + 1)
-    if len(data) > limit * width and max_samples is None:
+        data = f.read(limit * width + width)
+    if len(data) >= (limit + 1) * width and max_samples is None:
         raise ValueError(f"IQ file has more than {MAX_SAMPLES} samples; pass max_samples "
                          "to read a prefix")
     data = data[: limit * width]
@@ -51,8 +53,8 @@ def read_iq(path: str, fmt: str, max_samples: int | None = None) -> list[complex
         v = [x / 32768.0 for x in struct.unpack(f"<{len(data) // 2}h", data)]
     else:
         v = list(struct.unpack(f"<{len(data) // 4}f", data))
-        if not all(math.isfinite(x) and abs(x) <= 1.0 for x in v):
-            raise ValueError("cf32 data must be finite and within [-1, 1]")
+        if not all(math.isfinite(x) for x in v):
+            raise ValueError("cf32 data must be finite (no NaN or infinity)")
     return [complex(v[k], v[k + 1]) for k in range(0, len(v), 2)]
 
 
