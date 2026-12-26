@@ -67,7 +67,7 @@ The node ID is always one of its own modules. `modules` lists further module IDs
 
 **Limits:**
 - No TLS, loopback only. The HMAC protects integrity and authenticity, not confidentiality. Remote nodes need a separate transport decision (ADR) before the bind restriction is lifted.
-- Key distribution is local provisioning over USB (N6, #22). There is no key exchange over the network. Key rotation and revocation are open: today they mean editing the keyring and restarting the core.
+- Key distribution is local provisioning over USB (N6, #22). There is no key exchange over the network. Key rotation and revocation: edit the keyring file and send `SIGHUP` to the core. Messages verified after the reload use the new keyring (a removed node gets `unknown-node`, an old key `mac`); replay counters are kept per node id. If the new file cannot be loaded (mode, owner, JSON, format), the core accepts **no** node until a valid file is loaded (fail closed); the old keys are not kept. One verification always uses one keyring, also for the module ids a node may register. Registered modules of a revoked node stay in the registry until their heartbeat TTL expires.
 - The canonical form is Python's JSON serialization. Firmware must produce byte-identical JSON for the MAC input. Floats in `body` (for example `uptime_s`) are the main risk, and an integer-only body or a MAC over raw bytes may be preferable for the ESP32 (open, see #22).
 - Timestamps need a roughly synchronized wall clock on node and core.
 - The authentication says nothing about TX or motion. `available` stays information only. TX inhibit and motor stop are enforced locally (#5).

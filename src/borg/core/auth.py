@@ -293,6 +293,9 @@ class Verified:
     node_id: str
     counter: int
     body: dict
+    # Module ids of the node in the keyring that verified the MAC, so a reload
+    # between verification and use cannot mix two keyrings.
+    modules: frozenset = frozenset()
 
 
 class Authenticator:
@@ -315,6 +318,13 @@ class Authenticator:
     def __repr__(self) -> str:
         return f"Authenticator({self.keyring!r}, persistent_counters={self.counters.persistent})"
 
+    def replace_keyring(self, keyring: NodeKeyring) -> None:
+        """Key rotation and revocation without a restart: messages verified after
+        this call use the new keyring. Replay counters are kept per node id."""
+        if not isinstance(keyring, NodeKeyring):
+            raise TypeError("keyring must be a NodeKeyring")
+        self.keyring = keyring
+
     def verify(self, raw: bytes) -> Verified:
         if not isinstance(raw, (bytes, bytearray)) or len(raw) > self.max_body:
             raise AuthError("size", 400)
@@ -329,7 +339,8 @@ class Authenticator:
                 and len(env["mac"]) == 64):
             raise AuthError("format", 400)
         node_id, counter, ts, body = env["node_id"], env["counter"], env["timestamp"], env["body"]
-        key = self.keyring._key(node_id)
+        kr = self.keyring                 # one keyring for this whole verification
+        key = kr._key(node_id)
         try:
             expected = compute_mac(key if key is not None else _DUMMY_KEY, node_id, counter, ts, body)
         except (ValueError, TypeError):
@@ -348,7 +359,7 @@ class Authenticator:
                 self.counters.put(node_id, counter)
             except OSError:
                 raise AuthError("counter-store", 401) from None  # fail closed
-        return Verified(node_id, counter, body)
+        return Verified(node_id, counter, body, kr.modules_of(node_id))
 
 
 # -- client -----------------------------------------------------------------
