@@ -55,6 +55,9 @@ Every open state goes to `ABORTED` on operator abort, unknown or malformed input
 9. Time-outs: response (`response_timeout_s`, leads to a repeat), operator approval (`approval_timeout_s`) and maximum keyed time (`max_tx_s`) both abort. The guard keeps its own TX time-out independently.
 10. Restart: `QsoEngine.restore(snapshot, ...)` always starts in `IDLE` with nothing pending and no guard call. An open QSO from the snapshot is listed in `aborted` with reason `restart`. An unreadable snapshot is logged and ignored.
 
+## Release gate (#17)
+In ASSISTED mode the engine checks the release gate `assisted-attended` / `hf-tx` (docs/RELEASE_GATES.md) **before every** `request_ptt`. If the gate is closed, the engine aborts the QSO with `release-gate-closed` and never calls the guard. A gate check that raises an error or returns anything other than an open `Decision` also counts as closed. With the shipped register every gate is closed, so ASSISTED does not key at the moment. Tests use an explicit test double. Even an open gate is only a precondition: the local guard and the per-transmission operator GO still decide.
+
 ## Limits
 - Simulation and unit tests only; no audio, no channel model, no real interpreter. The engine only answers CQ calls it made itself; answering someone else's CQ, contest exchanges, nets and repeater etiquette are not covered.
 - A fragment that the interpreter passes as a well-formed callsign without `partial=True` (e.g. `Q1T`) cannot be recognized as incomplete. The interpreter must flag it.
