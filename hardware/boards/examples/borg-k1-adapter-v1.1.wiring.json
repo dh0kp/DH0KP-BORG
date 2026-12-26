@@ -85,19 +85,24 @@
     "idle": "IO27 high-impedance or high; the radio's own pull-up holds BLAU high (unmeasured)",
     "inactive_by_hardware": [
       "ESP32 boot and reset (IO27 floats, no strapping pin)",
-      "flashing",
       "radio switched off"
     ],
     "inactive_requires_firmware": [
-      "host or network loss",
+      "network loss while the ESP32 keeps its power",
       "firmware crash or hang: needs a watchdog with reset (#5)"
     ],
     "not_inactive": [
       "ESP32 without power while the radio is on: its protection diodes probably pull BLAU low and key the radio",
+      "host failure, host reboot or shutdown, USB port switched off or cable pulled: the ESP32 is powered from the host, so this is the case above; no firmware can prevent it",
       "VOX on in the radio: any audio on GRUEN from the sound card keys the radio without PTT; VOX must be OFF"
     ],
-    "operating_rule": "VOX OFF in the radio menu. ESP32 powered first, radio on last; radio off first. With the radio on, a dummy load instead of the antenna until #30 allows otherwise",
-    "uart_tx": "UART TX on IO27 (normal polarity) keys the radio with every start bit unless the radio is in programming mode: only with an operator GO"
+    "operating_rule": "VOX OFF and TOT short (e.g. 15 s) in the radio menu. ESP32 powered first, radio on last; radio off first; radio not left on unattended. With the radio on, a dummy load instead of the antenna until #30 allows otherwise",
+    "uart_tx": "UART TX on IO27 (normal polarity) keys the radio with every start bit unless the radio is in programming mode: only with an operator GO",
+    "limit_in_v1_1": "only the radio's time-out timer (TOT) limits a transmission caused by a powerless ESP32",
+    "remedy": "a switching stage that stays off without power, or an ESP32 supply independent of the host (later change)",
+    "unverified": [
+      "IO27 stays high-impedance while flashing (data sheet, not checked)"
+    ]
   },
   "open_measurements": [
     "K1 contact to wire colour (continuity, no shorts)",

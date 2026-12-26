@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
 # BORG K1 Adapter V1.1 (direct wiring)
 
-**Status: design, not measured.** Nothing here is a physical acceptance. Machine-readable form: [borg-k1-adapter-v1.1.json](borg-k1-adapter-v1.1.json), pins: [borg-01-k1-adapter-v1.1.pins.json](../boards/examples/borg-01-k1-adapter-v1.1.pins.json).
+**Status: design, not measured.** Nothing here is a physical acceptance. Machine-readable form: [borg-k1-adapter-v1.1.wiring.json](../boards/examples/borg-k1-adapter-v1.1.wiring.json), pins: [borg-01-k1-adapter-v1.1.pins.json](../boards/examples/borg-01-k1-adapter-v1.1.pins.json).
 
 - **Source:** the operator's wiring plan of 2026-12-26 gives the contacts, wire colours and the sound card and breakout ends. The breakout terminals are chosen by the BORG lane.
 - **Build:** direct wiring, by operator decision. No resistors, capacitors or switching stage. Protection and level stages may follow later as an optimisation.
@@ -37,10 +37,16 @@
 - **No defect expected** from the plan as drawn, provided BLAU and BRAUN are at most 3.3 V (measure first, below). The ESP32's absolute maximum on a pin is 3.6 V.
 - **PTT inactive:**
   - **By hardware:** ESP32 boot, reset and flashing (IO27 floats), and radio off.
-  - **Needs firmware:** host or network loss, firmware crash or hang. That needs a watchdog with reset (#5); the skeleton firmware never touches IO27.
-  - **Not inactive:** an ESP32 **without power** while the radio is on. Its protection diodes probably pull BLAU low, and the radio transmits.
-- **Operating rule:** ESP32 powered first, radio on last; radio off first. With the radio on, a dummy load instead of the antenna, until #30 allows otherwise.
+  - **Needs firmware:** network loss while the ESP32 keeps its power, firmware crash or hang. That needs a watchdog with reset (#5); the skeleton firmware never touches IO27.
+  - **Not inactive:** an ESP32 **without power** while the radio is on: its protection diodes probably pull BLAU low, and the radio transmits until it is switched off. **This includes an unexpected host failure:** the ESP32 is powered over USB from a host, so a host shutdown, reboot, a USB port switched off or a pulled cable keys the radio. No firmware can prevent that. In V1.1 only the radio's own time-out timer limits it.
+- **Operating rule:**
+  - VOX OFF in the radio menu.
+  - **TOT short** (radio menu TOT, e.g. 15 s), so that an unpowered ESP32 can key for at most that long.
+  - ESP32 powered first, radio on last; radio off first. Do not leave the radio on unattended.
+  - With the radio on, a dummy load instead of the antenna, until #30 allows otherwise.
+  - **Removing this risk** needs a later change: a switching stage that stays off without power (as in the stage proposal of V1.0), or a supply of the ESP32 that does not depend on the host.
 - **Audio levels:** set only by volume. Sound card output very low (too much overmodulates and splatters when transmitting). Radio volume low, so the sound card's mic input is not overdriven.
+- **Licence:** this page CC-BY-SA-4.0, the wiring and pin data in `hardware/boards/examples/` GPL-3.0-or-later (LICENSING.md, #3).
 - **Ground loop:** if the ESP32 hangs on one host by USB and the sound card on another, both grounds meet at the star point. That may hum, but is no safety problem.
 
 ## Checklist before the first test
@@ -57,10 +63,11 @@
    - **GRÜN:** DC (mic bias of the radio). Record it; it then sits on the sound card output.
    - **GELB:** record the voltage; it stays open.
    - **Sound card, separately:** DC on MIC IN L against its GND with nothing connected ("plug-in power"). That voltage lands on ROT. If the sound card output (SPK OUT L) shows DC with nothing connected, it is DC-coupled: record it.
+   - **Stop, do not connect,** if SPK OUT L is DC-coupled and GRÜN carries bias: the radio's bias would drive into the sound card output. And if ROT is not at about 0 V (above): the sound card's plug-in power would then meet a DC-coupled speaker output.
 3. **Radio off.** Connect the breakout (IO27, IO35, GND) and the sound card. ESP32 powered and running the skeleton firmware.
 4. **Radio on (dummy load).** It must not transmit. Watch the TX indicator.
-5. **Reset and flash do not key (radio on, dummy load).** Press EN/RESET; the radio must not transmit.
-6. **Receive (dummy load):** with the sound card, record received audio at a low radio volume. With the firmware, watch IO35 for serial output (input only).
+5. **Reset does not key (radio on, dummy load).** Press EN/RESET; the radio must not transmit. Flashing is not part of this step: that IO27 stays high-impedance while flashing is taken from the data sheet, not checked, and any flash needs its own GO.
+6. **Receive (dummy load):** with the sound card, record received audio at a low radio volume. With a dummy load only strong nearby signals arrive; that is enough for the level check. With the firmware, watch IO35 for serial output (input only).
 
 Record steps 1–6 in an HQF bench report (#22, `borg.hqf-report`).
 

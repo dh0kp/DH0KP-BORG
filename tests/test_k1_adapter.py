@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.board import check, errors, load_profile  # noqa: E402
 
-WIRING = json.loads((ROOT / "hardware/adapters/borg-k1-adapter-v1.1.json").read_text())
+WIRING = json.loads((ROOT / "hardware/boards/examples/borg-k1-adapter-v1.1.wiring.json").read_text())
 DOC = (ROOT / "hardware/adapters/borg-k1-adapter-v1.1.md").read_text()
 PINS = json.loads((ROOT / WIRING["controller"]["pins"]).read_text())
 PROFILE = load_profile(ROOT / "hardware/boards/esp32-classic-4m-ufl.v1.json")
@@ -53,6 +53,12 @@ class K1AdapterTests(unittest.TestCase):
         for word in ("crash", "network", "host"):
             self.assertNotIn(word, hw)
         self.assertTrue(any("watchdog" in s for s in p["inactive_requires_firmware"]))
+        # A host failure removes the ESP32's power: no firmware can hold PTT off (review of #123).
+        fw = " ".join(p["inactive_requires_firmware"])
+        self.assertNotIn("host", fw)
+        self.assertTrue(any("host failure" in s for s in p["not_inactive"]))
+        self.assertIn("TOT short", p["operating_rule"])
+        self.assertIn("TOT", p["limit_in_v1_1"])
         self.assertTrue(any("without power" in s for s in p["not_inactive"]))
         self.assertIn("radio on last", p["operating_rule"])
         self.assertIn("VOX OFF", p["operating_rule"])
