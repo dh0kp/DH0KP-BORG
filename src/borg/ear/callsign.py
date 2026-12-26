@@ -22,7 +22,10 @@ Punctuation ends a run. The English words `I` and `a` as bare letters at the edg
 of a run may be words: the run is read with and without them, and if that changes
 the result, all readings are listed (`… Charlie I copy` -> `DL1ABC` or
 `DL1ABCI`); with edge words at both ends, every combination is read. Different
-readings of one run are then merged into one ambiguous candidate. Spell them `India`/`Alfa` to avoid this. It writes
+readings of one run are merged into one ambiguous candidate whose alternatives
+are readings of the whole run (an ambiguous part shown as `(a | b)`). If only a
+reading that keeps the edge word gives a callsign (`I four Kilo Lima Mike` ->
+`I4KLM`), that is ambiguous too: the word may be just a word. Spell them `India`/`Alfa` to avoid this. It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
 decision (#31).
 
@@ -73,6 +76,8 @@ def _symbols(word: str):
         return _WORDS[w.replace("-", "")], "word"
     if w in _SEPARATORS:
         return _SEPARATORS[w], "word"
+    if w == "/":                                  # a written slash, like "stroke"
+        return "/", "word"
     if len(w) == 1 and w.isalnum() and w.isascii():
         return w, ("word" if w.isdigit() else "letter")
     if len(w) > 2 and _TOKEN.fullmatch(w) and _SHAPE.fullmatch(w):
@@ -151,24 +156,41 @@ _MAX_RUN = 48
 def _with_edge_words(run, lead: bool, trail: bool) -> list[Candidate]:
     """Read the run with every combination of its edge words I/a kept or left out
     (at most four). Without them is the base reading; a combination that keeps one
-    counts only if the letter then fits a full reading. One result -> that result;
-    several -> one ambiguous candidate listing them all."""
+    counts only if the letter then fits a full reading.
+    - one result, from the base reading: that result;
+    - one result, but only with an edge word kept (`I four Kilo Lima Mike`): it is
+      ambiguous, since the word may also be just a word;
+    - several results: one ambiguous candidate over the run whose alternatives are
+      the readings of the whole run, one per result."""
     variants = [(lo, len(run) - hi) for lo in ((1, 0) if lead else (0,))
                 for hi in ((1, 0) if trail else (0,))]
-    results = []
+    results, base = [], None
     for n, (lo, hi) in enumerate(variants):          # first: both left out
         part = run[lo:hi]
-        if not part:
-            continue
-        res = _scan(part, guess=(n == 0))
+        res = _scan(part, guess=(n == 0)) if part else []
+        if n == 0:
+            base = res
         if res and res not in results:
             results.append(res)
-    if len(results) <= 1:
-        return results[0] if results else []
+    if not results:
+        return []
+    if len(results) == 1 and results[0] == base:
+        return base
+    readings = tuple(dict.fromkeys(_reading(res) for res in results))
     every = [c for res in results for c in res]
-    alts = tuple(dict.fromkeys(a for c in every for a in (c.alternatives or (c.call,))))
+    # confidence before any division by readings, then divided once for this merge
+    conf = min(c.confidence * (len(c.alternatives) or 1) for c in every)
+    if len(readings) == 1 and len(results[0]) == 1 and not results[0][0].ambiguous:
+        readings = (results[0][0].call,)
     return [Candidate(None, min(c.first_word for c in every), max(c.last_word for c in every),
-                      round(min(c.confidence for c in every) / len(alts), 3), True, alts)]
+                      round(conf / (len(readings) + (1 if base == [] else 0)), 3),
+                      True, readings)]
+
+
+def _reading(res: list[Candidate]) -> str:
+    """Callsigns of one reading of a run, in order; an ambiguous one as (a | b)."""
+    return " ".join(c.call if c.call else "(" + " | ".join(c.alternatives) + ")"
+                    for c in res)
 
 
 def _ends(text: str, k: int) -> list[int]:

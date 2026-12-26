@@ -160,6 +160,22 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(calls("Delta Lima one Alfa Bravo Charlie, Oscar Kilo two Delta X-ray"),
                          ["DL1ABC", "OK2DX"])
         self.assertEqual(calls("d l one a b c"), ["DL1ABC"])   # 'a' inside a run is a letter
+        # review notes on #86: a callsign that exists only with the edge word kept is
+        # ambiguous (the word may be just a word); merged readings stay per run
+        for text, call in (("I four Kilo Lima Mike", "I4KLM"), ("a one Bravo Charlie", "A1BC")):
+            with self.subTest(text=text):
+                c = candidates(text)
+                self.assertEqual([(x.call, x.alternatives) for x in c], [(None, (call,))])
+                self.assertLess(c[0].confidence, 0.7)
+        c = candidates("this is a Delta Lima one Alfa Bravo Charlie I copy")
+        self.assertEqual(c[0].confidence, 0.35)    # bare "I" (0.7) in one reading, / 2
+        c = candidates("Delta Lima one Alfa Bravo Charlie Delta Lima two X-ray Yankee Zulu I")
+        self.assertEqual(c[0].confidence, 0.35)    # divided once per merge, not twice
+        c = candidates("Delta Lima one Alfa Bravo Charlie five nine Oscar Kilo two Delta X-ray I")
+        self.assertEqual(len(c[0].alternatives), 2)       # one reading of the run each
+        self.assertTrue(all("DL1ABC" in a and "OK2DX" in a for a in c[0].alternatives))
+        # a written slash as its own word joins the run like "stroke"
+        self.assertEqual(calls("Delta Lima one Alfa Bravo Charlie / Papa"), ["DL1ABC/P"])
 
     def test_two_callsigns_and_noise(self):
         self.assertEqual(calls("Oscar Kilo two Delta X-ray de Golf four Kilo Lima Mike"),
