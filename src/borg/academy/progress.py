@@ -25,7 +25,11 @@ details, only skill, score, date and the detail fields listed in DETAILS.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import math
+import os
+import secrets
+import stat
 from dataclasses import dataclass
 
 from borg.logbook.model import Kind
@@ -69,6 +73,12 @@ BADGES = {
 }
 
 
+# Limits that the live API, save() and load() share, so a saved file always loads.
+MAX_RECORDS = 10_000          # per list
+MAX_FILE = 4 * 1024 * 1024    # bytes
+MAX_TEXT = 200                # characters of scenario, catalog_id and entry ids
+
+
 class ProgressError(ValueError):
     """Invalid record, or a real contact that is not a confirmed logbook QSO."""
 
@@ -91,11 +101,30 @@ class RealRef:
     entry_id: str
 
 
+def _room(items: list, kind: str) -> None:
+    if len(items) >= MAX_RECORDS:
+        raise ProgressError(f"{kind} holds the maximum of {MAX_RECORDS} records")
+
+
+def _text(v) -> bool:
+    """A str that is valid Unicode text: JSON and Python accept a lone surrogate
+    such as "\\ud800", but it cannot be encoded, stored or shown."""
+    if not isinstance(v, str):
+        return False
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     if skill not in SKILLS[kind]:
         raise ProgressError(f"unknown {kind} skill {skill!r}")
-    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score) \
-            or not 0 <= score <= 1:
+    # The range first: it is safe for any int, while isfinite() raises
+    # OverflowError on an int beyond the float range (e.g. 10**400 from a file).
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1 \
+            or not math.isfinite(score):
         raise ProgressError("score must be within 0..1")
     if not isinstance(on, _dt.date) or isinstance(on, _dt.datetime):
         raise ProgressError("on must be a date")
@@ -108,15 +137,16 @@ def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     for k in ("wpm", "effective_wpm"):
         v = details.get(k)
         if k in details and (isinstance(v, bool) or not isinstance(v, (int, float))
-                             or not math.isfinite(v) or not 0 < v <= 200):
+                             or not 0 < v <= 200 or not math.isfinite(v)):
             raise ProgressError(f"{k} must be in (0, 200]")
     if "category" in details and details["category"] not in CATEGORIES:
         raise ProgressError(f"category must be one of {CATEGORIES}")
     if "catalog_class" in details and details["catalog_class"] not in CLASSES:
         raise ProgressError(f"catalog_class must be one of {CLASSES}")
     for k in ("scenario", "catalog_id"):
-        if k in details and not (isinstance(details[k], str) and details[k].strip()):
-            raise ProgressError(f"{k} must be non-empty text")
+        if k in details and not (_text(details[k]) and details[k].strip()
+                                 and len(details[k]) <= MAX_TEXT):
+            raise ProgressError(f"{k} must be non-empty text of at most {MAX_TEXT} characters")
     return Activity(kind, skill, float(score), on, tuple(sorted(details.items())))
 
 
@@ -132,17 +162,19 @@ class Progress:
 
     def record_practice(self, skill: str, score, on, **details) -> Activity:
         a = _activity("practice", skill, score, on, details)
+        _room(self._practice, "practice")
         self._practice.append(a)
         return a
 
     def record_simulation(self, skill: str, score, on, **details) -> Activity:
         a = _activity("simulation", skill, score, on, details)
+        _room(self._simulation, "simulation")
         self._simulation.append(a)
         return a
 
     def link_real_qso(self, logbook, entry_id: str) -> RealRef:
         """Reference a confirmed QSO; the entry must exist in the logbook with kind `qso`."""
-        if not isinstance(entry_id, str) or not entry_id:
+        if not _text(entry_id) or not entry_id or len(entry_id) > MAX_TEXT:
             raise ProgressError("entry_id must be a logbook entry id")
         try:
             e = logbook.get(entry_id)
@@ -152,6 +184,7 @@ class Progress:
             raise ProgressError(f"logbook entry {entry_id!r} is {e.kind.value}, not a confirmed qso")
         ref = RealRef(entry_id)
         if ref not in self._real:
+            _room(self._real, "real_confirmed")
             self._real.append(ref)
         return ref
 
@@ -199,3 +232,147 @@ def evaluate(progress: Progress, logbook=None) -> dict:
         out[name] = dict(rule, earned=earned[name])
     out["LICENSE READY"]["classes"] = ready
     return out
+
+
+# -- persistence --------------------------------------------------------------
+FORMAT = "borg.academy.progress"
+VERSION = 1
+
+
+def _record(a: Activity) -> dict:
+    return {"skill": a.skill, "score": a.score, "on": a.on.isoformat(), "details": dict(a.details)}
+
+
+def to_dict(progress: Progress) -> dict:
+    """The three kinds as separate lists (A2); real contacts as logbook ids only (A3)."""
+    return {"format": FORMAT, "version": VERSION,
+            "practice": [_record(a) for a in progress.practice],
+            "simulation": [_record(a) for a in progress.simulation],
+            "real_confirmed": [r.entry_id for r in progress.real_confirmed]}
+
+
+def from_dict(doc, logbook=None) -> tuple[Progress, list]:
+    """Rebuild a Progress; every record is checked again like a new one.
+
+    Real contacts come back only through `link_real_qso` against `logbook` (A3).
+    Without a logbook, or for an entry that is no longer a confirmed qso, the id
+    is left out and returned in the second value; it is never taken on trust."""
+    if not (isinstance(doc, dict) and set(doc) == {"format", "version", "practice",
+                                                    "simulation", "real_confirmed"}
+            and doc["format"] == FORMAT and type(doc["version"]) is int):
+        raise ProgressError(f"expected {FORMAT} with exactly the keys format, version, "
+                            "practice, simulation, real_confirmed")
+    if doc["version"] != VERSION:
+        raise ProgressError(f"{FORMAT} version {doc['version']} is not supported")
+    p = Progress()
+    for kind, target in (("practice", p._practice), ("simulation", p._simulation)):
+        items = doc[kind]
+        if not isinstance(items, list) or len(items) > MAX_RECORDS:
+            raise ProgressError(f"{kind} must be a list of at most {MAX_RECORDS} records")
+        for i, r in enumerate(items):
+            if not (isinstance(r, dict) and set(r) == {"skill", "score", "on", "details"}
+                    and isinstance(r["skill"], str) and isinstance(r["on"], str)
+                    and isinstance(r["details"], dict)):
+                raise ProgressError(f"{kind}[{i}] needs exactly skill, score, on, details")
+            try:
+                on = _dt.date.fromisoformat(r["on"])
+            except ValueError:
+                raise ProgressError(f"{kind}[{i}]: on is not an ISO date") from None
+            try:
+                # The details go in as a dict, never as keywords: a detail named
+                # "on" or "skill" must be refused by the check, not by Python.
+                target.append(_activity(kind, r["skill"], r["score"], on, r["details"]))
+            except ProgressError as e:
+                raise ProgressError(f"{kind}[{i}]: {e}") from None
+            except Exception as e:   # any other error in a stored record is a format error too
+                raise ProgressError(f"{kind}[{i}]: invalid record ({type(e).__name__})") from None
+    refs = doc["real_confirmed"]
+    if not (isinstance(refs, list) and len(refs) <= MAX_RECORDS
+            and all(_text(x) and x and len(x) <= MAX_TEXT for x in refs)):
+        raise ProgressError("real_confirmed must be a list of logbook entry ids")
+    skipped = []
+    for eid in refs:
+        if logbook is None:
+            skipped.append(eid)
+            continue
+        try:
+            p.link_real_qso(logbook, eid)
+        except ProgressError:
+            skipped.append(eid)
+        except Exception as e:   # e.g. a logbook error that is not a LogbookError
+            raise ProgressError(f"real_confirmed {eid!r}: cannot be checked ({type(e).__name__})") from None
+    return p, skipped
+
+
+def save(progress: Progress, path) -> None:
+    """Write atomically with mode 0600: a temporary file in the same directory,
+    then a rename. An existing file is replaced only by a complete new one.
+    If the final directory fsync fails, the new file is already in place and
+    the error is still raised: the save may not survive a power loss."""
+    doc = to_dict(progress)
+    data = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True).encode()
+    # Refuse before the old file is touched what load() would refuse afterwards.
+    if len(data) > MAX_FILE:
+        raise ProgressError(f"progress would be larger than {MAX_FILE} bytes; not saved")
+    from_dict(json.loads(data))
+    path = os.fspath(path)
+    # A random suffix: a file left behind by a crash never blocks a later save.
+    tmp = f"{path}.tmp-{secrets.token_hex(8)}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fd = None
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        _fsync_dir(os.path.dirname(os.path.abspath(path)))
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _fsync_dir(directory: str) -> None:
+    """Make the rename durable (POSIX); a platform without directory fds skips it."""
+    flags = getattr(os, "O_DIRECTORY", None)
+    if flags is None:
+        return
+    fd = os.open(directory, os.O_RDONLY | flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def load(path, logbook=None) -> tuple[Progress, list]:
+    """Read a file written by `save`; see `from_dict` for real contacts."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):    # e.g. a FIFO would block
+            raise ProgressError("progress file is not a regular file")
+        with open(path, "rb") as f:
+            raw = f.read(MAX_FILE + 1)
+    except OSError as e:
+        raise ProgressError(f"cannot read progress file: {e.strerror or e}") from None
+    if len(raw) > MAX_FILE:
+        raise ProgressError(f"progress file larger than {MAX_FILE} bytes")
+
+    def pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise ValueError(f"duplicate key {k!r}")
+            d[k] = v
+        return d
+
+    def no_constants(c):
+        raise ValueError(f"non-finite number {c}")
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=no_constants)
+    except (ValueError, RecursionError) as e:
+        raise ProgressError(f"progress file is not valid JSON: {e}") from None
+    return from_dict(doc, logbook)

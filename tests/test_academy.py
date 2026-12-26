@@ -355,5 +355,187 @@ class RegistryTests(unittest.TestCase):
                 self.assertFalse(up.may_integrate(e))
 
 
+class ProgressPersistenceTests(unittest.TestCase):
+    """Saving and loading progress (#52): kinds stay separate, records are checked
+    again, real contacts come back only through the logbook."""
+    setUp = ProgressTests.setUp          # same synthetic logbook, without rerunning its tests
+    _confirm = ProgressTests._confirm
+
+    def sample(self):
+        g = G.Progress()
+        g.record_practice("morse", 0.95, DAY, wpm=20, effective_wpm=13)
+        g.record_practice("exam_topic", 0.8, DAY, category="technik")
+        g.record_simulation("qso_sim", 0.9, DAY, scenario="repeater-call")
+        g.record_simulation("exam", 0.8, DAY, catalog_id="synthetic-demo", catalog_class="N")
+        self._confirm()
+        g.link_real_qso(self.lb, self.cand)
+        return g
+
+    def test_roundtrip_file(self):
+        import os
+        g = self.sample()
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            G.save(g, path)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            self.assertEqual(os.listdir(d), ["progress.json"])        # no temp file left
+            h, skipped = G.load(path, self.lb)
+        self.assertEqual(skipped, [])
+        self.assertEqual((h.practice, h.simulation, h.real_confirmed),
+                         (g.practice, g.simulation, g.real_confirmed))
+        self.assertEqual(G.evaluate(h, self.lb), G.evaluate(g, self.lb))
+
+    def test_real_contacts_only_through_the_logbook(self):
+        doc = G.to_dict(self.sample())
+        h, skipped = G.from_dict(doc)                                  # no logbook
+        self.assertEqual((h.real_confirmed, skipped), ((), [self.cand]))
+        self.assertFalse(G.evaluate(h)["FIRST CONTACT"]["earned"])
+        self.lb.retract_qso(self.cand, "op", "test")
+        h, skipped = G.from_dict(doc, self.lb)                         # retracted
+        self.assertEqual((h.real_confirmed, skipped), ((), [self.cand]))
+        doc["real_confirmed"] = [self.swl, "no-such-entry"]            # not a qso
+        h, skipped = G.from_dict(doc, self.lb)
+        self.assertEqual(skipped, [self.swl, "no-such-entry"])
+        self.assertEqual(len(h.practice), 2)                           # the rest is kept
+
+    def test_records_are_checked_again(self):
+        good = G.to_dict(self.sample())
+
+        def bad(change):
+            d = copy.deepcopy(good)
+            change(d)
+            return d
+        cases = {
+            "ptt detail": lambda d: d["simulation"][0]["details"].update(ptt=True),
+            "transmitted": lambda d: d["practice"][0]["details"].update(transmitted=1),
+            "score": lambda d: d["practice"][0].update(score=1.5),
+            "bool score": lambda d: d["practice"][0].update(score=True),
+            "skill kind": lambda d: d["practice"].append(dict(d["simulation"][0])),
+            "date": lambda d: d["practice"][0].update(on="27.12.2026"),
+            "extra key": lambda d: d["practice"][0].update(who="N0CALL"),
+            "top key": lambda d: d.update(name="someone"),
+            "format": lambda d: d.update(format="other"),
+            "version": lambda d: d.update(version=2),
+            "bool version": lambda d: d.update(version=True),
+            "ref type": lambda d: d.update(real_confirmed=[1]),
+            "list type": lambda d: d.update(practice={}),
+            "detail named on": lambda d: d["practice"][0]["details"].update(on="x"),
+            "detail named skill": lambda d: d["practice"][0]["details"].update(skill="x"),
+            "detail named self": lambda d: d["practice"][0]["details"].update(self="x"),
+            "detail named score": lambda d: d["practice"][0]["details"].update(score=1),
+            "surrogate scenario": lambda d: d["simulation"][0]["details"].update(scenario="\ud800"),
+            "surrogate catalog": lambda d: d["simulation"][1]["details"].update(catalog_id="a\udfff"),
+            "surrogate id": lambda d: d.update(real_confirmed=["\ud800"]),
+            "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
+            "huge wpm": lambda d: d["practice"][0]["details"].update(wpm=10 ** 400),
+            "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaises(G.ProgressError):
+                    G.from_dict(bad(change), self.lb)
+
+    def test_unexpected_logbook_error_is_a_progress_error(self):
+        from unittest import mock
+        doc = G.to_dict(self.sample())
+        with mock.patch.object(self.lb, "get", side_effect=RuntimeError("db gone")):
+            with self.assertRaisesRegex(G.ProgressError, "cannot be checked"):
+                G.from_dict(doc, self.lb)
+
+    def test_surrogates_refused_in_the_live_api(self):
+        g = G.Progress()
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario="\ud800")
+        with self.assertRaises(G.ProgressError):
+            g.link_real_qso(self.lb, "\ud800")
+
+    def test_save_never_writes_what_load_refuses(self):
+        import os
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            g = self.sample()
+            G.save(g, path)
+            before = path.read_bytes()
+            with mock.patch.object(G, "MAX_FILE", 200):
+                with self.assertRaisesRegex(G.ProgressError, "not saved"):
+                    G.save(g, path)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(os.listdir(d), ["progress.json"])
+            fifo = pathlib.Path(d) / "fifo"
+            os.mkfifo(fifo)
+            with self.assertRaisesRegex(G.ProgressError, "not a regular file"):
+                G.load(fifo)
+
+    def test_live_api_limits(self):
+        from unittest import mock
+        g = G.Progress()
+        with mock.patch.object(G, "MAX_RECORDS", 2):
+            g.record_practice("phonetic", 1.0, DAY)
+            g.record_practice("phonetic", 1.0, DAY)
+            with self.assertRaisesRegex(G.ProgressError, "maximum"):
+                g.record_practice("phonetic", 1.0, DAY)
+            self.assertEqual(len(g.practice), 2)
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario="x" * (G.MAX_TEXT + 1))
+        with self.assertRaises(G.ProgressError):
+            g.link_real_qso(self.lb, "x" * (G.MAX_TEXT + 1))
+
+    def test_unexpected_error_in_a_record_is_a_progress_error(self):
+        from unittest import mock
+        doc = G.to_dict(self.sample())
+        with mock.patch.object(G, "_activity", side_effect=OverflowError("x")):
+            with self.assertRaisesRegex(G.ProgressError, r"practice\[0\]: invalid record"):
+                G.from_dict(doc, self.lb)
+
+    def test_bad_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "p.json"
+            for name, raw, msg in (("dup", b'{"format": 1, "format": 2}', "duplicate key"),
+                                   ("nan", b'{"x": NaN}', "non-finite"),
+                                   ("deep", b"[" * 100_000, "not valid JSON"),
+                                   ("utf8", b"\xff", "not valid JSON"),
+                                   ("big", b" " * (G.MAX_FILE + 1), "larger than")):
+                with self.subTest(case=name):
+                    p.write_bytes(raw)
+                    with self.assertRaisesRegex(G.ProgressError, msg):
+                        G.load(p)
+            with self.assertRaises(G.ProgressError):
+                G.load(pathlib.Path(d) / "missing.json")
+
+    def test_leftover_temp_file_does_not_block_saving(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            with mock.patch("secrets.token_hex", return_value="0" * 16):
+                (pathlib.Path(d) / ("progress.json.tmp-" + "0" * 16)).write_text("crash")
+                with self.assertRaises(FileExistsError):
+                    G.save(G.Progress(), path)                 # same suffix: refused, not reused
+            G.save(G.Progress(), path)                         # a new random suffix works
+            self.assertEqual(G.load(path)[0].stats(),
+                             {"practice": 0, "simulation": 0, "real_confirmed": 0})
+
+    def test_save_syncs_the_directory(self):
+        from unittest import mock
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            with mock.patch.object(G, "_fsync_dir", wraps=G._fsync_dir) as sync:
+                G.save(G.Progress(), path)
+            sync.assert_called_once_with(os.path.abspath(d))
+
+    def test_failed_save_keeps_the_old_file(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            G.save(self.sample(), path)
+            before = path.read_bytes()
+            with mock.patch("os.fsync", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    G.save(G.Progress(), path)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()), ["progress.json"])
+
+
 if __name__ == "__main__":
     unittest.main()
