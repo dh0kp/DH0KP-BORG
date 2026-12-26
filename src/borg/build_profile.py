@@ -70,7 +70,7 @@ def load_board(board_id, root: Path):
         if isinstance(doc, dict) and doc.get("id") == board_id:
             found.append((f.name, doc))
     if broken:
-        return None, [f"board profile file {n} cannot be read" for n in broken]
+        return None, [f"board profile file {n} cannot be read or parsed" for n in broken]
     if not found:
         return None, ["board_profile must name a profile in hardware/boards/"]
     if len(found) > 1:
