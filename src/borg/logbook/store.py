@@ -1,0 +1,168 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SQLite-backed logbook with revision history and migrations."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from dataclasses import asdict, replace
+from datetime import datetime, timezone
+
+from .model import Entry, Kind, Path, parse_utc
+
+SCHEMA_VERSION = 1
+_MIGRATIONS = {
+    1: """
+    CREATE TABLE entries (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('rx_event','swl','qso_candidate','qso')),
+        call TEXT,
+        start_utc TEXT NOT NULL,
+        band TEXT,
+        mode TEXT,
+        data TEXT NOT NULL,
+        created_utc TEXT NOT NULL,
+        updated_utc TEXT NOT NULL
+    );
+    CREATE INDEX entries_call ON entries(call);
+    CREATE INDEX entries_start ON entries(start_utc);
+    CREATE TABLE revisions (
+        rev INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id TEXT NOT NULL REFERENCES entries(id),
+        at_utc TEXT NOT NULL,
+        by TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        before TEXT,
+        after TEXT NOT NULL
+    );
+    """,
+}
+
+
+class LogbookError(Exception):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _dump(e: Entry) -> str:
+    d = asdict(e)
+    for k, v in d.items():
+        if isinstance(v, datetime):
+            d[k] = v.isoformat()
+        elif isinstance(v, (Kind, Path)):
+            d[k] = v.value
+    return json.dumps(d, sort_keys=True)
+
+
+def _load(s: str) -> Entry:
+    d = json.loads(s)
+    for k in ("start_utc", "end_utc", "operator_confirmed_at"):
+        if d.get(k):
+            d[k] = parse_utc(d[k])
+    d["kind"], d["path"] = Kind(d["kind"]), Path(d["path"])
+    return Entry(**d)
+
+
+class Logbook:
+    def __init__(self, path: str = ":memory:"):
+        self.db = sqlite3.connect(path)
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self._migrate()
+
+    def close(self) -> None:
+        self.db.close()
+
+    def _migrate(self) -> None:
+        (version,) = self.db.execute("PRAGMA user_version").fetchone()
+        if version > SCHEMA_VERSION:
+            raise LogbookError(f"database schema {version} is newer than supported {SCHEMA_VERSION}")
+        with self.db:
+            for v in range(version + 1, SCHEMA_VERSION + 1):
+                self.db.executescript(_MIGRATIONS[v])
+                self.db.execute(f"PRAGMA user_version = {v}")
+
+    # -- write ----------------------------------------------------------------
+    def _write(self, e: Entry, by: str, reason: str, before: str | None) -> None:
+        now, data = _now(), _dump(e)
+        self.db.execute(
+            "INSERT INTO entries (id, kind, call, start_utc, band, mode, data, created_utc, updated_utc)"
+            " VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,"
+            " call=excluded.call, start_utc=excluded.start_utc, band=excluded.band,"
+            " mode=excluded.mode, data=excluded.data, updated_utc=excluded.updated_utc",
+            (e.id, e.kind.value, e.call, e.start_utc.isoformat(), e.band, e.mode, data, now, now))
+        self.db.execute("INSERT INTO revisions (entry_id, at_utc, by, reason, before, after)"
+                        " VALUES (?,?,?,?,?,?)", (e.id, now, by, reason, before, data))
+
+    def add(self, entry: Entry, by: str = "operator", reason: str = "created") -> str:
+        e = entry.validated()
+        e = replace(e, id=e.id or str(uuid.uuid4()))
+        if self.db.execute("SELECT 1 FROM entries WHERE id=?", (e.id,)).fetchone():
+            raise LogbookError(f"entry {e.id} exists")
+        with self.db:
+            self._write(e, by, reason, None)
+        return e.id
+
+    def correct(self, entry_id: str, by: str, reason: str, **changes) -> Entry:
+        """Manual correction; the previous state is kept in the revision history."""
+        if not by or not reason:
+            raise LogbookError("a correction needs 'by' and 'reason'")
+        old_row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
+        if not old_row:
+            raise LogbookError(f"no entry {entry_id}")
+        if "id" in changes:
+            raise LogbookError("id cannot be changed")
+        new = replace(_load(old_row[0]), **changes).validated()
+        with self.db:
+            self._write(new, by, reason, old_row[0])
+        return new
+
+    def confirm_qso(self, entry_id: str, operator: str, own_call: str, at=None) -> Entry:
+        """The only way a candidate becomes a QSO: explicit operator confirmation."""
+        e = self.get(entry_id)
+        if e.kind is not Kind.QSO_CANDIDATE:
+            raise LogbookError(f"only a qso_candidate can be confirmed, not {e.kind.value}")
+        return self.correct(entry_id, by=operator, reason="operator confirmed QSO",
+                            kind=Kind.QSO, own_call=own_call, operator_confirmed_by=operator,
+                            operator_confirmed_at=at or datetime.now(timezone.utc))
+
+    # -- read -----------------------------------------------------------------
+    def get(self, entry_id: str) -> Entry:
+        row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
+        if not row:
+            raise LogbookError(f"no entry {entry_id}")
+        return _load(row[0])
+
+    def entries(self, kind: Kind | None = None) -> list[Entry]:
+        q, args = "SELECT data FROM entries", ()
+        if kind is not None:
+            q, args = q + " WHERE kind=?", (Kind(kind).value,)
+        return [_load(r[0]) for r in self.db.execute(q + " ORDER BY start_utc, id", args)]
+
+    def history(self, entry_id: str) -> list[dict]:
+        rows = self.db.execute("SELECT rev, at_utc, by, reason, before, after FROM revisions"
+                               " WHERE entry_id=? ORDER BY rev", (entry_id,))
+        return [dict(zip(("rev", "at_utc", "by", "reason", "before", "after"), r)) for r in rows]
+
+    def find_duplicate(self, e: Entry) -> str | None:
+        """Same normalized call, band, mode and start minute (import dedup key)."""
+        e = e.validated()
+        minute = e.start_utc.isoformat()[:16]
+        for (eid, data) in self.db.execute(
+                "SELECT id, data FROM entries WHERE call IS ? AND substr(start_utc,1,16)=?",
+                (e.call, minute)):
+            other = _load(data)
+            if other.band == e.band and (other.mode or "").upper() == (e.mode or "").upper():
+                return eid
+        return None
+
+    # -- backup ---------------------------------------------------------------
+    def backup(self, path: str) -> None:
+        dst = sqlite3.connect(path)
+        try:
+            self.db.backup(dst)
+        finally:
+            dst.close()
