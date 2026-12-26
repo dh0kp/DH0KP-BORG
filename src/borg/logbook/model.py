@@ -50,8 +50,9 @@ class Path(str, Enum):
 
 # Loose amateur callsign shape incl. portable prefixes/suffixes, e.g. PA/N0CALL/P.
 # A shape check only: it says nothing about licence, country or location.
-_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 _CALL = re.compile(r"[A-Z0-9]{1,8}(/[A-Z0-9]{1,8}){0,2}")
+# Control characters (tab, newline, NUL, ...), refused in short identifier fields.
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def normalize_call(raw) -> str:

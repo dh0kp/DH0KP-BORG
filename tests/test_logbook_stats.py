@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from borg.logbook import Entry, Kind, Logbook, Path, stats  # noqa: E402
+from borg.logbook import Entry, Kind, Logbook, Path, adif, stats  # noqa: E402
 
 T0 = datetime(2027, 4, 30, 23, 30, tzinfo=timezone.utc)
 
@@ -64,11 +64,18 @@ class StatsTests(unittest.TestCase):
     def test_control_characters_refused_in_identifier_fields(self):
         # Review of #79: a tab or newline in a logged mode would break the TSV output.
         lb = Logbook()
-        for field in ("mode", "repeater_id", "source", "rst_sent"):
+        for field in ("mode", "repeater_id", "source", "rst_sent", "rst_rcvd"):
             for bad in ("F\tM", "F\nM", "F\x00M"):
                 with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
                     lb.add(Entry(kind=Kind.SWL, start_utc=T0, call_raw="Q0TEST",
                                  **{field: bad}))
+        # a foreign ADIF record with a tab in MODE fails the whole import, nothing written
+        text = ("<ADIF_VER:5>3.1.4 <EOH>\n<CALL:6>Q0TEST <QSO_DATE:8>20270101 "
+                "<TIME_ON:4>1200 <MODE:4>F\tM8 <BAND:2>2m <SWL:1>Y <EOR>\n")
+        lb2 = Logbook()
+        with self.assertRaisesRegex(ValueError, "mode must be text without control"):
+            adif.import_into(lb2, text)
+        self.assertEqual(lb2.entries(), [])
         # free-text notes may still contain line breaks
         lb.add(Entry(kind=Kind.SWL, start_utc=T0, call_raw="Q0TEST", mode="FM",
                      notes="first line\nsecond line"))
