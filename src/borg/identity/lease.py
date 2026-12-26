@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Resource leases with fencing tokens (#51). Simulation only.
+
+One lease table per station core. Resources are named `radio:…`, `rfpath:…`,
+`rotor:…` or `callsign:…` (rule I7):
+
+* `control` leases are exclusive per resource.
+* `rx` leases are shared and only allowed where the operator enabled shared RX
+  for that resource (default: none).
+* Every grant gets a fencing token from one monotonically increasing counter.
+  A command is accepted only with the current control token of an unexpired
+  lease; anything older is a stale command and is refused.
+* A takeover is atomic and happens only after `stop_confirmed()` reports a
+  safe STOP (e.g. from the local guard: PTT released, motor stopped).
+* A callsign lease carries a site. A second live lease on the same callsign is
+  refused, and from a different site with an explicit reason (AfuV §11(6) as a
+  reference only, no interpretation).
+
+A lease is no TX or motion permission: the local guard (#5) and the release
+gates (#17) decide independently (ADR-0007). `now` is monotonic seconds.
+"""
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from typing import Callable
+
+PREFIXES = ("radio:", "rfpath:", "rotor:", "callsign:")
+MODES = ("control", "rx")
+
+
+class LeaseError(Exception):
+    pass
+
+
+class LeaseConflict(LeaseError):
+    pass
+
+
+@dataclass(frozen=True)
+class Lease:
+    resource: str
+    holder_id: str
+    mode: str
+    token: int
+    expires_at: float
+    site: str | None = None
+
+
+def _check_resource(resource: str) -> str:
+    if not isinstance(resource, str) or not resource.startswith(PREFIXES) \
+            or resource.split(":", 1)[1] == "":
+        raise LeaseError(f"unknown resource {resource!r}")
+    return resource
+
+
+class LeaseManager:
+    def __init__(self, shared_rx=(), max_ttl_s: float = 300.0):
+        self._shared_rx = frozenset(_check_resource(r) for r in shared_rx)
+        self.max_ttl_s = max_ttl_s
+        self._lock = threading.Lock()
+        self._token = 0
+        self._leases: dict[str, list[Lease]] = {}
+        self._last_now = float("-inf")
+        self.events: list = []
+
+    # -- internals (lock held) ---------------------------------------------
+    def _clock(self, now: float) -> bool:
+        """False if the clock ran backwards: then every lease is dropped (fail safe)."""
+        if now < self._last_now:
+            self._leases.clear()
+            self.events.append((now, "clock-backwards:all-leases-dropped"))
+            self._last_now = now
+            return False
+        self._last_now = now
+        return True
+
+    def _live(self, resource: str, now: float) -> list[Lease]:
+        live = [l for l in self._leases.get(resource, []) if now < l.expires_at]
+        self._leases[resource] = live
+        return live
+
+    def _grant(self, resource, holder_id, mode, now, ttl, site) -> Lease:
+        if not 0 < ttl <= self.max_ttl_s:
+            raise LeaseError(f"ttl must be in (0, {self.max_ttl_s}]")
+        self._token += 1
+        lease = Lease(resource, holder_id, mode, self._token, now + ttl, site)
+        self._leases.setdefault(resource, []).append(lease)
+        self.events.append((now, f"grant:{resource}:{mode}:{holder_id}:{lease.token}"))
+        return lease
+
+    # -- API -----------------------------------------------------------------
+    def acquire(self, holder_id: str, resource: str, mode: str, now: float, ttl: float,
+                site: str | None = None) -> Lease:
+        _check_resource(resource)
+        if mode not in MODES:
+            raise LeaseError(f"mode must be one of {MODES}")
+        is_call = resource.startswith("callsign:")
+        if is_call and (mode != "control" or not site):
+            raise LeaseError("callsign leases are exclusive and need a site")
+        with self._lock:
+            self._clock(now)
+            live = self._live(resource, now)
+            if mode == "rx":
+                if resource not in self._shared_rx:
+                    raise LeaseConflict(f"shared RX not enabled for {resource}")
+                return self._grant(resource, holder_id, mode, now, ttl, site)
+            for l in live:
+                if l.mode != "control":
+                    continue
+                if is_call and l.site != site:
+                    raise LeaseConflict(f"{resource} already in use at another site "
+                                        "(simultaneous use refused, AfuV §11(6) reference)")
+                raise LeaseConflict(f"{resource} controlled by {l.holder_id}")
+            return self._grant(resource, holder_id, mode, now, ttl, site)
+
+    def acquire_as(self, user, resource: str, mode: str, now: float, ttl: float,
+                   site: str | None = None) -> Lease:
+        """`acquire` after the object-level check `lease.acquire` (deny by default)."""
+        from .authz import Resource, authorize
+        d = authorize(user, "lease.acquire", Resource("lease", None, resource, mode))
+        if not d:
+            raise PermissionError(f"lease.acquire denied: {d.reason}")
+        return self.acquire(user.user_id, resource, mode, now, ttl, site)
+
+    def current(self, resource: str, now: float) -> Lease | None:
+        with self._lock:
+            if not self._clock(now):
+                return None
+            return next((l for l in self._live(resource, now) if l.mode == "control"), None)
+
+    def validate(self, resource: str, token: int, now: float) -> bool:
+        """True only for the current control token of a live lease."""
+        with self._lock:
+            if not self._clock(now):
+                return False
+            ok = any(l.mode == "control" and l.token == token for l in self._live(resource, now))
+            if not ok:
+                self.events.append((now, f"stale-command:{resource}:{token}"))
+            return ok
+
+    def renew(self, lease: Lease, now: float, ttl: float) -> Lease:
+        with self._lock:
+            if not self._clock(now):
+                raise LeaseError("clock ran backwards")
+            live = self._live(lease.resource, now)
+            if lease not in live:
+                raise LeaseError("lease expired, released or taken over")
+            if not 0 < ttl <= self.max_ttl_s:
+                raise LeaseError(f"ttl must be in (0, {self.max_ttl_s}]")
+            new = Lease(lease.resource, lease.holder_id, lease.mode, lease.token, now + ttl, lease.site)
+            live[live.index(lease)] = new
+            return new
+
+    def release(self, lease: Lease, now: float) -> None:
+        with self._lock:
+            self._clock(now)
+            live = self._leases.get(lease.resource, [])
+            if lease in live:
+                live.remove(lease)
+                self.events.append((now, f"release:{lease.resource}:{lease.token}"))
+
+    def takeover(self, holder_id: str, resource: str, now: float, ttl: float,
+                 stop_confirmed: Callable[[], bool], site: str | None = None) -> Lease:
+        """Atomically replace the control lease, only after a confirmed safe STOP."""
+        _check_resource(resource)
+        if resource.startswith("callsign:") and not site:
+            raise LeaseError("callsign leases need a site")
+        with self._lock:
+            self._clock(now)
+            live = self._live(resource, now)
+            if not stop_confirmed():
+                self.events.append((now, f"deny-takeover:{resource}:no-safe-stop"))
+                raise LeaseConflict("takeover refused: safe STOP not confirmed")
+            if resource.startswith("callsign:"):
+                for l in live:
+                    if l.site != site:
+                        raise LeaseConflict(f"{resource} in use at another site")
+            self._leases[resource] = [l for l in live if l.mode != "control"]
+            return self._grant(resource, holder_id, "control", now, ttl, site)
