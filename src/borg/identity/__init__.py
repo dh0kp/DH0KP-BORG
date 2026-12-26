@@ -5,6 +5,7 @@ training sessions and resource leases. Simulation only; never a TX permission
 (ADR-0007, docs/IDENTITY.md)."""
 from .model import (CallsignAssignment, CallsignKind, Credential, IdentityError,  # noqa: F401
                     IdentityStore, LicenceClass, LicenceRecord, Role, TrainingAuthorization, User)
-from .authz import Decision, Resource, STATION, authorize, export_log  # noqa: F401
+from .authz import (Decision, Resource, STATION, authorize, entry_owner,  # noqa: F401
+                    export_log, readable_entries)
 from .lease import Lease, LeaseConflict, LeaseError, LeaseManager  # noqa: F401
 from . import session  # noqa: F401

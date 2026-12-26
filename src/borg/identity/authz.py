@@ -86,18 +86,41 @@ def authorize(user: User | None, action: str, resource: Resource) -> Decision:
     return _deny(f"{action} not defined for {kind}")
 
 
-def export_log(user: User, logbook, entry_ids, owner_of) -> str:
+def entry_owner(entry) -> str:
+    """Owner of a borg.logbook Entry: its owner_id, or STATION for shared/older entries."""
+    return entry.owner_id if getattr(entry, "owner_id", None) else STATION
+
+
+def readable_entries(user: User, logbook, kind=None) -> list:
+    """The entries `user` may read (log.read), filtered per entry (IDOR, rule I4)."""
+    return [e for e in logbook.entries(kind)
+            if authorize(user, "log.read", Resource("log", entry_owner(e), e.id))]
+
+
+def export_log(user: User, logbook, entry_ids, owner_of=None) -> str:
     """ADIF export of `entry_ids` from a borg.logbook.Logbook (#31, the only log SoR).
 
-    `owner_of(entry_id)` returns the owning user id (or STATION). Every entry is
-    checked before anything is exported; one denial aborts the whole export, so
-    a forged id list cannot leak a single foreign entry (IDOR, rule I4).
+    The owner comes from each entry's stored `owner_id` (#31). `owner_of(entry_id)`
+    is accepted only for compatibility and must agree with the stored owner; a
+    disagreement denies. Every entry is checked before anything is exported; one
+    denial aborts the whole export, so a forged id list cannot leak a single
+    foreign entry (IDOR, rule I4). The owner id itself is never exported.
     """
     from borg.logbook import adif
+    from borg.logbook.store import LogbookError
 
     ids = list(entry_ids)
+    entries = []
     for eid in ids:
-        d = authorize(user, "log.export", Resource("log", owner_of(eid), eid))
+        try:
+            e = logbook.get(eid)
+        except (LogbookError, KeyError) as exc:
+            raise PermissionError(f"log.export denied for entry {eid}: unknown entry") from exc
+        owner = entry_owner(e)
+        if owner_of is not None and owner_of(eid) != owner:
+            raise PermissionError(f"log.export denied for entry {eid}: owner mismatch")
+        d = authorize(user, "log.export", Resource("log", owner, eid))
         if not d:
             raise PermissionError(f"log.export denied for entry {eid}: {d.reason}")
-    return adif.export(logbook.get(eid) for eid in ids)
+        entries.append(e)
+    return adif.export(entries)

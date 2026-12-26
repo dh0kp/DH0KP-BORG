@@ -30,6 +30,7 @@ Status: **simulation only.** The package is `src/borg/identity/`, with tests in 
 - **I4 Per-object checks (IDOR).** A user's own logs and workspaces are visible only to that user, and the admin role does not change that.
 
   Shared station events (owner `station`) can be read by every role. Only `admin` and `licensed-operator` can export them.
+  The owner is stored in the logbook entry itself (`Entry.owner_id`, #31). `readable_entries()` filters a logbook per user. `export_log()` reads the owner from each entry; an owner map passed by the caller must agree with it, or the export is denied.
 
   `export_log()` checks every requested entry before it calls `borg.logbook.adif.export`. A single foreign or unknown id aborts the whole export.
 - **I5 Training session (`session.py`).** A start needs all of these:
@@ -79,6 +80,5 @@ The rules above reflect the operator assignment in #51 as of 2026-12-26. **The o
 - In-memory only: no persistence, no core API endpoints, no UI binding (#49), no MCP.
 - `ClassPlan` is operator configuration. The repo ships no band or class table.
 - Fencing works only where the executing side checks the token. Adapters and nodes are not wired yet.
-- The owner mapping for log entries is passed in by the caller. A persistent owner field belongs to #31.
 - The software does not replace the instructor's direct supervision. Presence is the instructor's confirmation, not a measurement.
 - Test data is synthetic: `Q0TEST`, `DN0TST`, ids `u-…`, test bands `test-*`.
