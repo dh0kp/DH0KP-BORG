@@ -57,7 +57,13 @@ class K1AdapterTests(unittest.TestCase):
         fw = " ".join(p["inactive_requires_firmware"])
         self.assertNotIn("host", fw)
         self.assertTrue(any("host failure" in s for s in p["not_inactive"]))
-        self.assertIn("TOT short", p["operating_rule"])
+        self.assertIn("TOT at most 15 s", p["operating_rule"])
+        self.assertIn("never unattended", p["operating_rule"])
+        # The risk is accepted only by the operator's ADR, and everyone reading the data sees it.
+        self.assertIn("ADR-0013", WIRING["status"])
+        adr = (ROOT / p["accepted_exception"].split(" ")[0]).read_text()
+        self.assertIn("accepted by the operator", adr)
+        self.assertIn("not fail-safe", (ROOT / "hardware/README.md").read_text().lower().replace("**", ""))
         self.assertIn("TOT", p["limit_in_v1_1"])
         self.assertTrue(any("without power" in s for s in p["not_inactive"]))
         self.assertIn("radio on last", p["operating_rule"])
@@ -70,7 +76,7 @@ class K1AdapterTests(unittest.TestCase):
         self.assertIn("No step of this checklist keys the radio", checklist)
         self.assertNotIn("ammeter between", checklist)
         self.assertIn("At most 3.3 V", checklist)
-        self.assertIn("0. **VOX off.**", checklist)         # review of #123: VOX keys without PTT
+        self.assertIn("0. **VOX off and TOT at most 15 s.**", checklist)         # review of #123: VOX keys without PTT
         self.assertIn("**GRÜN:** DC", checklist)
         self.assertIn("plug-in power", checklist)
         self.assertIn("dummy load on the antenna socket", checklist)

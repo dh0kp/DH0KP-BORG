@@ -6,6 +6,7 @@
 
 - **Source:** the operator's wiring plan of 2026-12-26 gives the contacts, wire colours and the sound card and breakout ends. The breakout terminals are chosen by the BORG lane.
 - **Build:** direct wiring, by operator decision. No resistors, capacitors or switching stage. Protection and level stages may follow later as an optimisation.
+- **Not fail-safe, accepted exception:** a host failure can key the radio (below). The operator accepted that on 2026-12-26 under binding conditions: [ADR-0013](../../docs/adr/0013-k1-adapter-direct-ptt-exception.md).
 - **Audio:** goes through a USB sound card on the host, not through the ESP32. The ESP32 carries only PTT/serial and the radio's serial output.
 - **Supersedes:** V1.0 (audio over ESP32 ADC/DAC, optocoupler PTT), which was never built.
 
@@ -41,8 +42,10 @@
   - **Not inactive:** an ESP32 **without power** while the radio is on: its protection diodes probably pull BLAU low, and the radio transmits until it is switched off. **This includes an unexpected host failure:** the ESP32 is powered over USB from a host, so a host shutdown, reboot, a USB port switched off or a pulled cable keys the radio. No firmware can prevent that. In V1.1 only the radio's own time-out timer limits it.
 - **Operating rule:**
   - VOX OFF in the radio menu.
-  - **TOT short** (radio menu TOT, e.g. 15 s), so that an unpowered ESP32 can key for at most that long.
-  - ESP32 powered first, radio on last; radio off first. Do not leave the radio on unattended.
+  - **TOT short** (radio menu TOT, at most 15 s), so that an unpowered ESP32 can key for at most that long.
+  - ESP32 powered first, radio on last; radio off first. **Never unattended:** switch the radio off when nobody watches it.
+  - No firmware PTT and no UART TX on IO27 without the operator TX GO (#30) and the guard (#5).
+  - These conditions are binding by [ADR-0013](../../docs/adr/0013-k1-adapter-direct-ptt-exception.md).
   - With the radio on, a dummy load instead of the antenna, until #30 allows otherwise.
   - **Removing this risk** needs a later change: a switching stage that stays off without power (as in the stage proposal of V1.0), or a supply of the ESP32 that does not depend on the host.
 - **Audio levels:** set only by volume. Sound card output very low (too much overmodulates and splatters when transmitting). Radio volume low, so the sound card's mic input is not overdriven.
@@ -53,7 +56,7 @@
 
 **No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU. **Whenever the radio is on: dummy load on the antenna socket.**
 
-0. **VOX off.** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
+0. **VOX off and TOT at most 15 s.** TOT is the only limit on a transmission caused by a powerless ESP32 (ADR-0013). **VOX off:** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
 
 1. **Continuity (radio off, nothing connected).** Each 2.5 mm and 3.5 mm contact to its wire colour. No two wires shorted; GELB touches nothing.
 2. **Levels (radio on, receiving, dummy load; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve. Careful with the probes: a slipped probe between BLAU and ground keys the radio.
