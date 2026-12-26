@@ -69,7 +69,21 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(board.validate_profile(broken), [f"{key} missing"])
         broken = copy.deepcopy(self.p)
         del broken["evidence"]["not_proven"]
-        self.assertEqual(board.validate_profile(broken), ["evidence needs kind and not_proven"])
+        msg = ["evidence needs kind and a non-empty not_proven list"]
+        self.assertEqual(board.validate_profile(broken), msg)
+        for change in ({"not_proven": []}, {"not_proven": [""]}, {"kind": ""}, {"kind": 1}):
+            broken = copy.deepcopy(self.p)
+            broken["evidence"].update(change)
+            with self.subTest(change=change):
+                self.assertEqual(board.validate_profile(broken), msg)
+        broken = copy.deepcopy(self.p)
+        del broken["evidence"]["kind"]
+        self.assertEqual(board.validate_profile(broken), msg)
+        # check() itself refuses a broken profile instead of raising KeyError
+        broken = copy.deepcopy(self.p)
+        del broken["id"]
+        found = board.check(broken, {"profile": "x", "wifi": True, "signals": []})
+        self.assertEqual([(x.level, x.code) for x in found], [("error", "profile")])
         v2 = dict(copy.deepcopy(self.p), version=2)
         self.assertEqual(board.validate_profile(v2),
                          ["schema must be borg.board-profile version 1"])
