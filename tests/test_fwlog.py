@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""UART log check of the firmware skeleton (#22). Synthetic logs only: these
+tests are not evidence that any board booted."""
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg import fwlog  # noqa: E402
+from borg.build_profile import load_board  # noqa: E402
+
+PROFILE = json.loads((ROOT / "hardware/builds/borg-node-esp32-classic-ota.json").read_text())
+BOARD, _ = load_board(PROFILE["board_profile"], ROOT)
+TABLE = (ROOT / PROFILE["partition_table"]).read_text()
+PARTS = [("nvs", 1, 2, 0x9000, 0x4000), ("otadata", 1, 0, 0xD000, 0x2000),
+         ("phy_init", 1, 1, 0xF000, 0x1000), ("ota_0", 0, 16, 0x10000, 0x1E0000),
+         ("ota_1", 0, 17, 0x1F0000, 0x1E0000), ("coredump", 1, 3, 0x3D0000, 0x10000)]
+
+
+def log(beats=4, boot=None, parts=PARTS, gap=2000, prefix="ets Jun  8 2016 00:22:57\nrst:0x1\n"):
+    lines = [prefix.rstrip("\n")]
+    lines.append(boot or "BORG BOOT fw=0.1.0 idf=v5.5.7 model=1 rev=301 cores=2 "
+                         "features=0x00000032 flash=4194304 reset=1 radio=off gpio_out=none")
+    lines += [f"BORG PART name={n} type={t} subtype={s} offset=0x{o:x} size=0x{z:x}"
+              for n, t, s, o, z in parts]
+    lines += [f"BORG HB n={i} up_ms={300 + (i - 1) * gap} heap=280000" for i in range(1, beats + 1)]
+    return "\n".join(lines) + "\n"
+
+
+class FwLogTests(unittest.TestCase):
+    def test_good_log(self):
+        self.assertEqual(fwlog.check(log(), BOARD, TABLE), [])
+        s = fwlog.summary(log(), BOARD, TABLE)
+        self.assertEqual((s["fw"], s["heartbeats"], s["problems"]), ("0.1.0", 4, []))
+        self.assertIn("no RF, PTT, guard", s["scope"])
+
+    def test_last_boot_counts(self):
+        bad_then_good = log(beats=1).replace("radio=off", "radio=on") + log()
+        self.assertEqual(fwlog.check(bad_then_good, BOARD, TABLE), [])
+        self.assertTrue(fwlog.check(log() + "BORG BOOT model=1\n", BOARD, TABLE))
+
+    def test_problems(self):
+        good = log()
+        cases = {
+            "no boot": ("", "no 'BORG BOOT'"),
+            "radio": (good.replace("radio=off", "radio=on"), "radio must be off"),
+            "gpio": (good.replace("gpio_out=none", "gpio_out=4"), "gpio_out must be none"),
+            "model": (good.replace("model=1", "model=2"), "is not ESP32"),
+            "rev": (good.replace("rev=301", "rev=300"), "chip revision"),
+            "cores": (good.replace("cores=2", "cores=1"), "cores"),
+            "flash": (good.replace("flash=4194304", "flash=2097152"), "flash"),
+            "missing part": (log(parts=PARTS[:-1]), "coredump missing"),
+            "moved part": (good.replace("offset=0x1f0000", "offset=0x200000"), "ota_1: log has"),
+            "few beats": (log(beats=2), "2 heartbeats"),
+            "gap": (log(gap=5000), "heartbeat gap 5000"),
+            "lost line": (good.replace("BORG HB n=2 ", "BORG HB n=7 "), "follows"),
+            "unreadable": (good.replace("heap=280000", "heap=x", 1), "unreadable"),
+        }
+        for name, (text, msg) in cases.items():
+            with self.subTest(case=name):
+                problems = fwlog.check(text, BOARD, TABLE)
+                self.assertTrue(any(msg in p for p in problems), problems)
+
+    def test_never_raises(self):
+        for text in (None, 3, "BORG BOOT\n", "BORG HB n=1\n", "x" * (fwlog.MAX_LOG_BYTES + 1)):
+            with self.subTest(text=str(text)[:20]):
+                self.assertTrue(fwlog.check(text, BOARD, TABLE))
+        self.assertTrue(fwlog.check(log(), {}, "not,a,table"))
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            good, bad = pathlib.Path(d) / "good.log", pathlib.Path(d) / "bad.log"
+            good.write_text(log())
+            bad.write_text(log().replace("radio=off", "radio=on"))
+            for path, code in ((good, 0), (bad, 1), (pathlib.Path(d) / "none.log", 2)):
+                with self.subTest(path=path.name):
+                    r = subprocess.run([sys.executable, str(ROOT / "tools/check_fw_log.py"), str(path)],
+                                       capture_output=True, text=True, timeout=30)
+                    self.assertEqual(r.returncode, code, r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

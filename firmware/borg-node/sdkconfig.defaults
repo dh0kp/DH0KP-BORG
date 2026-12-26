@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build profile borg-node-esp32-classic-ota (hardware/builds/), board ESP32-CLASSIC-4M-UFL.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../hardware/boards/examples/esp32-classic-4m-ota.partitions.csv"
+# No radio: Bluetooth off; Wi-Fi is never initialised (esp_wifi is not linked).
+CONFIG_BT_ENABLED=n
+# No PSRAM on this board profile.
+CONFIG_SPIRAM=n
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
