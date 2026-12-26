@@ -192,17 +192,41 @@ class AddHeardCliTests(unittest.TestCase):
         code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin",
                                     "--dry-run", stdin=AMBIGUOUS)
         self.assertEqual(code, 0)
-        self.assertTrue(out.startswith("rx_event\t\t0.350\t"))
+        self.assertTrue(out.startswith("new\trx_event\t\t0.350\t"))
+        self.assertFalse(pathlib.Path(self.db).exists())       # no file created
         self.assertEqual(self.entries(), [])
         code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin", stdin=CLEAR)
         self.assertEqual(code, 0)
         self.assertEqual([e.call for e in self.entries()], ["DL1ABC"])
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                    "--text", CLEAR + " and " + CLEAR + " and papa two bravo bravo")
+        self.assertEqual(code, 0)
+        self.assertEqual([ln.split("\t")[:3] for ln in out.splitlines()],
+                         [["duplicate", "swl", "DL1ABC"], ["duplicate", "swl", "DL1ABC"],
+                          ["new", "swl", "P2BB"]])
+        self.assertEqual(len(self.entries()), 1)
+
+    def test_dry_run_marks_repeat_within_transcript(self):
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                    "--text", CLEAR + " and " + CLEAR)
+        self.assertEqual(code, 0)
+        self.assertEqual([ln.split("\t")[0] for ln in out.splitlines()], ["new", "duplicate"])
+
+    def test_dry_run_note_has_no_tab_or_newline(self):
+        c = Candidate(call=None, first_word=0, last_word=1, confidence=0.2, ambiguous=True,
+                      alternatives=("A1\tB", "C2\nD"))
+        with mock.patch.object(heard, "candidates", return_value=[c]):
+            code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                        "--text", "x")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual(len(out.rstrip("\n").split("\t")), 5)
 
     def test_refusals(self):
         for argv, stdin, expect in (
                 (("--text", "  "), "", "empty transcript"),
                 (("--stdin",), "x" * 10_001, "longer than"),
-                (("--text", CLEAR, "--freq-mhz", "-1"), "", "error"),
+                (("--text", CLEAR, "--freq-mhz", "-1"), "", "rx_mhz must be a positive"),
         ):
             with self.subTest(expect=expect):
                 code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", AT, *argv,
@@ -212,6 +236,8 @@ class AddHeardCliTests(unittest.TestCase):
         code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", "yesterday",
                                     "--text", CLEAR)
         self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("error: "))
+        self.assertIn("yesterday", err)
         with self.assertRaises(SystemExit):
             self.run_cli("--db", self.db, "add-heard", "--utc", AT)          # no source
         with self.assertRaises(SystemExit):
