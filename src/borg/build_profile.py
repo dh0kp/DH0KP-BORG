@@ -60,14 +60,17 @@ def chip_target(model) -> str | None:
 
 def load_board(board_id, root: Path):
     """(profile, problems) for `board_id`: the profile must exist once and be valid."""
-    found = []
+    found, broken = [], []
     for f in sorted((root / "hardware" / "boards").glob("*.v1.json")):
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            broken.append(f.name)          # could hold the same id: never skip silently
             continue
         if isinstance(doc, dict) and doc.get("id") == board_id:
             found.append((f.name, doc))
+    if broken:
+        return None, [f"board profile file {n} cannot be read" for n in broken]
     if not found:
         return None, ["board_profile must name a profile in hardware/boards/"]
     if len(found) > 1:
