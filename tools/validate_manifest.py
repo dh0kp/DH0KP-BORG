@@ -24,25 +24,44 @@ EVIDENCE_KINDS = {"simulation", "ci", "bench"}
 REQUIRED_DEFAULT = {"none": "idle", "tx": "rx-inhibited", "actuator": "stopped"}
 # Safety rule S3: interfaces that can key a transmitter or move hardware have a
 # fixed safety class, so a module cannot declare itself out of S1/S2.
-# Key: interface name or namespace prefix (matches itself and "<key>.*").
+# Deny by default: a whole namespace is bound to a class, and only interfaces
+# listed in INTERFACE_SAFETY_EXEMPT are free. A forgotten name is therefore
+# protected, not unprotected. Keys match the name itself and "<key>.*";
+# the longest matching key wins.
 INTERFACE_SAFETY_CLASS = {
-    "borg.radio.ptt": "tx",
-    "borg.radio.tx": "tx",
+    "borg.radio": "tx",       # includes ptt, tx, cat, key, ... and unknown names
+    "borg.amp": "tx",
+    "borg.ptt": "tx",
+    "borg.tx": "tx",
     "borg.guard.tx": "tx",
-    "borg.rotor": "actuator",
+    "borg.rotor": "actuator", # includes position: a position setpoint moves the rotor
     "borg.actuator": "actuator",
     "borg.relay": "actuator",
+    "borg.motor": "actuator",
 }
+# Read-only interfaces inside bound namespaces. EXACT names only: sub-names
+# such as borg.radio.rx.ptt stay bound. Adding one needs a justification in the
+# PR that the interface can neither key nor move anything.
+INTERFACE_SAFETY_EXEMPT = frozenset({
+    "borg.radio.status",  # read-only telemetry (frequency, mode, S-meter); no setters
+    "borg.radio.rx",      # receive-audio stream from the radio; carries no control
+})
+
+
+def _matches(interface: str, key: str) -> bool:
+    return interface == key or interface.startswith(key + ".")
 
 
 def required_safety_class(interface):
     """Return the fixed safety class for an interface, or None if unconstrained."""
-    if not isinstance(interface, str):
+    if not isinstance(interface, str) or interface in INTERFACE_SAFETY_EXEMPT:
         return None
+    best_len, best = -1, None
     for key, cls in INTERFACE_SAFETY_CLASS.items():
-        if interface == key or interface.startswith(key + "."):
-            return cls
-    return None
+        if _matches(interface, key) and len(key) > best_len:
+            best_len, best = len(key), cls
+    return best
+
 
 MODULE_ID = re.compile(r"^BORG-[A-Z0-9-]+$")
 CAP_ID = re.compile(r"^[a-z][a-z0-9_.-]*$")

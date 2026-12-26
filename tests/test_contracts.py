@@ -90,6 +90,34 @@ class SafetyRuleTests(unittest.TestCase):
         self.assertEqual(vm.validate(manifest(interface="borg.audio.stream", safety_class="none",
                                               default_state="idle")), [])
 
+    def test_s3_deny_by_default(self):
+        f = vm.required_safety_class
+        for name in ("borg.radio.ptt", "borg.radio.ptt.v2", "borg.radio.ptt2", "borg.radio.cat",
+                     "borg.radio.key", "borg.radio", "borg.amp.bias", "borg.guard.tx",
+                     "borg.ptt", "borg.tx.keyer"):
+            with self.subTest(name=name):
+                self.assertEqual(f(name), "tx")
+        for name in ("borg.rotor.drive", "borg.rotor.brake", "borg.relay.k1", "borg.actuator",
+                     "borg.motor.step"):
+            with self.subTest(name=name):
+                self.assertEqual(f(name), "actuator")
+        for name in ("borg.radio.status", "borg.radio.rx", "borg.audio.stream", "borg.radiox",
+                     "borg.core.registry"):
+            with self.subTest(name=name):
+                self.assertIsNone(f(name))
+        self.assertIn("(S3)", codes(manifest(interface="borg.radio.cat", safety_class="none",
+                                             default_state="idle")))
+
+    def test_s3_no_regression_against_previous_rules(self):
+        """Nothing that was bound before may become free (review of #29)."""
+        f = vm.required_safety_class
+        for name, cls in (("borg.rotor.position", "actuator"), ("borg.rotor.position.set", "actuator"),
+                          ("borg.rotor.status", "actuator"), ("borg.radio.rx.ptt", "tx"),
+                          ("borg.radio.rx.cat", "tx"), ("borg.radio.status.set", "tx"),
+                          ("borg.radio.tx", "tx"), ("borg.relay", "actuator")):
+            with self.subTest(name=name):
+                self.assertEqual(f(name), cls)
+
     def test_tx_requires_guard_ref(self):
         doc = manifest()
         del doc["capabilities"][0]["guard_ref"]
