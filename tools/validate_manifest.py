@@ -31,19 +31,21 @@ REQUIRED_DEFAULT = {"none": "idle", "tx": "rx-inhibited", "actuator": "stopped"}
 INTERFACE_SAFETY_CLASS = {
     "borg.radio": "tx",       # includes ptt, tx, cat, key, ... and unknown names
     "borg.amp": "tx",
+    "borg.ptt": "tx",
+    "borg.tx": "tx",
     "borg.guard.tx": "tx",
-    "borg.rotor": "actuator",
+    "borg.rotor": "actuator", # includes position: a position setpoint moves the rotor
     "borg.actuator": "actuator",
     "borg.relay": "actuator",
+    "borg.motor": "actuator",
 }
-# Read-only interfaces inside bound namespaces. Adding one here needs a
-# justification in the PR: it must be impossible to key or move through it.
-INTERFACE_SAFETY_EXEMPT = (
-    "borg.radio.status",
-    "borg.radio.rx",
-    "borg.rotor.position",
-    "borg.rotor.status",
-)
+# Read-only interfaces inside bound namespaces. EXACT names only: sub-names
+# such as borg.radio.rx.ptt stay bound. Adding one needs a justification in the
+# PR that the interface can neither key nor move anything.
+INTERFACE_SAFETY_EXEMPT = frozenset({
+    "borg.radio.status",  # read-only telemetry (frequency, mode, S-meter); no setters
+    "borg.radio.rx",      # receive-audio stream from the radio; carries no control
+})
 
 
 def _matches(interface: str, key: str) -> bool:
@@ -52,20 +54,14 @@ def _matches(interface: str, key: str) -> bool:
 
 def required_safety_class(interface):
     """Return the fixed safety class for an interface, or None if unconstrained."""
-    if not isinstance(interface, str):
+    if not isinstance(interface, str) or interface in INTERFACE_SAFETY_EXEMPT:
         return None
     best_len, best = -1, None
     for key, cls in INTERFACE_SAFETY_CLASS.items():
         if _matches(interface, key) and len(key) > best_len:
             best_len, best = len(key), cls
-    for key in INTERFACE_SAFETY_EXEMPT:
-        if _matches(interface, key) and len(key) > best_len:
-            best_len, best = len(key), None
     return best
-    for key, cls in INTERFACE_SAFETY_CLASS.items():
-        if interface == key or interface.startswith(key + "."):
-            return cls
-    return None
+
 
 MODULE_ID = re.compile(r"^BORG-[A-Z0-9-]+$")
 CAP_ID = re.compile(r"^[a-z][a-z0-9_.-]*$")
