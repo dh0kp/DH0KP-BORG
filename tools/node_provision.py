@@ -56,6 +56,8 @@ def main(argv=None) -> int:
         for text in list(link.lines):
             if text.startswith("BORG PROV"):
                 print(text)              # the firmware prints lengths only, never the secrets
+                if "need=clear" in text:
+                    print("Schon eingerichtet: erst mit --clear löschen, dann neu einrichten.")
                 return 0 if "result=ok" in text or "result=cleared" in text else 1
         time.sleep(0.1)
     print("no answer from the node (firmware 0.4.0 or newer?)")

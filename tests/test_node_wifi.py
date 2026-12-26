@@ -48,9 +48,10 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(line.split()[0], "PROV")
         self.assertEqual(bytes.fromhex(line.split()[1]), b"Heimnetz")
         self.assertLess(len(line), 300)            # console buffer of the firmware
-        T.prov_line("open", "", KEY)
-        for ssid, psk, key in (("", "geheim123", KEY), ("x" * 33, "geheim123", KEY),
-                               ("a", "kurz", KEY), ("a", "x" * 64, KEY), ("a", "geheim123", b"k" * 8)):
+        self.assertLess(len(T.prov_line("s" * 32, "p" * 63, KEY)), 300)   # longest line fits
+        for ssid, psk, key in (("", "geheim123", KEY), ("x" * 33, "geheim123", KEY), ("open", "", KEY),
+                               ("a", "kurz", KEY), ("a", "x" * 64, KEY), ("a", "geheim123", b"k" * 8),
+                               ("a", "geheim123", b"k" * 16), ("a", "geheim123", b"k" * 64)):
             with self.subTest(ssid=ssid, psk=psk), self.assertRaises(ValueError):
                 T.prov_line(ssid, psk, key)
 
@@ -65,6 +66,26 @@ class FirmwareWifiRules(unittest.TestCase):
             for name in ("psk", "s_key", "key,", "ssid,"):
                 self.assertNotIn(name, call.split(",", 1)[-1] if "," in call else "")
 
+    def test_review_130_rules(self):
+        """#130 review: no open network, re-provisioning needs PROV CLEAR (N6), the NVS
+        handle is closed only when opened, and the PTT task never waits for lwIP."""
+        self.assertNotIn("WIFI_AUTH_OPEN", WIFI_C)
+        self.assertIn("need=clear", WIFI_C)
+        self.assertIn("if (opened) {", WIFI_C)
+        self.assertIn("xQueueSend(s_q, item, 0)", WIFI_C)
+        send = WIFI_C[WIFI_C.index("void wifi_send("):WIFI_C.index("uint32_t wifi_dropped")]
+        self.assertNotIn("sendto", send)
+        self.assertNotIn("hmac", send.lower())
+
+    def test_provision_tool_prints_only_firmware_answers(self):
+        src = (ROOT / "tools/node_provision.py").read_text()
+        prints = re.findall(r"print\((.*?)\)", src)
+        self.assertTrue(prints)
+        for arg in prints:
+            self.assertNotIn("psk", arg)
+            self.assertNotIn("line", arg)
+            self.assertNotIn("key", arg)
+
     def test_provisioning_only_from_the_usb_console(self):
         self.assertIn("wifi_console_line(line)", MAIN_C)        # the console task of main.c
         self.assertEqual(WIFI_C.count("wifi_console_line"), 1)   # defined, not called from the network path
@@ -74,7 +95,7 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertNotIn("PTT", WIFI_C)
 
     def test_log_check_accepts_wifi_not_bluetooth(self):
-        good = ("BORG BOOT fw=0.4.0 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
+        good = ("BORG BOOT fw=0.4.1 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
                 "flash=4194304 reset=1 radio=wifi gpio_out=ptt_od:27 rxd=35@9600")
         bt = good.replace("radio=wifi", "radio=bt")
         problems = lambda boot: [p for p in fwlog._check(boot + "\n", {}, "") if "radio" in p]  # noqa: E731

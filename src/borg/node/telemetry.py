@@ -67,8 +67,8 @@ def prov_line(ssid: str, psk: str, key: bytes) -> str:
     s, p = ssid.encode(), psk.encode()
     if not 1 <= len(s) <= 32 or "\0" in ssid:
         raise ValueError("SSID must have 1 to 32 bytes")
-    if p and not 8 <= len(p) <= 63 or "\0" in psk:
-        raise ValueError("WPA2 passphrase must have 8 to 63 characters (or be empty for an open network)")
-    if not 16 <= len(key) <= 64:
-        raise ValueError("key must have 16 to 64 bytes")
+    if not 8 <= len(p) <= 63 or "\0" in psk:
+        raise ValueError("WPA2 passphrase must have 8 to 63 bytes (open networks are refused)")
+    if len(key) != 32:
+        raise ValueError("key must have 32 bytes")
     return f"PROV {s.hex()} {p.hex()} {key.hex()}"

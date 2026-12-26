@@ -11,11 +11,12 @@
 - **PTT (#30, operator decision 2026-12-26 „every press = GO“):** GPIO27 is open-drain and only pulled low (keyed) or released. It is keyed only while the host sends `PTT K` lines on UART0 at least every second; without one the firmware releases after 1 s (`BORG PTT off reason=watchdog`), and after 16 s in any case (`reason=max`, then locked until `PTT U`). Boot and reset leave GPIO27 released. The host side is `tools/rx_monitor.py --tx-serial … --tx-device …` (`borg.radio_tx`).
 - **Radio TXD sniffer:** UART1 receives only on GPIO35 (9600 8N1, no TX pin) and prints `BORG RXD … hex=…`.
 
-## Wi-Fi agent, stage 1 (#22, firmware 0.4.0)
+## Wi-Fi agent, stage 1 (#22, firmware 0.4.1)
 - **Off until provisioned:** without settings in NVS the firmware does not start Wi-Fi (`BORG WIFI state=unprovisioned`, `radio=off`).
 - **Provisioning only over USB:** `python3 tools/node_provision.py --port /dev/ttyUSB0` asks the operator for SSID and passphrase. The passphrase is not echoed and not stored on the host. It creates a random telemetry key in `~/.config/borg/node.key` (mode 600) and sends `PROV <ssid hex> <psk hex> <key hex>` on the console. The node stores this in NVS and restarts. `--clear` erases it. The firmware prints only lengths, never the passphrase or the key. Nothing of this goes into the repository.
 - **Telemetry only:** station mode with reconnect backoff 1 to 32 s. Every BORG line (HB, PTT, RXD) also goes out as a UDP broadcast on port 47801, signed with HMAC-SHA256: `BORG/1 node=… boot=… seq=… <line> mac=…`. Receive it with `python3 tools/node_listen.py`. The receiver checks the signature and drops replays (`borg.node.telemetry`).
-- **Nothing is controlled over Wi-Fi:** no socket is read. PTT stays on the USB console path with its 1 s watchdog. Running the ESP32 from its own power bank removes the host-failure risk of ADR-0013 for the PTT pin. Without USB, no `PTT K` comes, so PTT stays released.
+- **Nothing is controlled over Wi-Fi:** no socket is read. PTT stays on the USB console path with its 1 s watchdog. Without USB, no `PTT K` comes, so the firmware does not key. **A power bank does not remove the risk of ADR-0013:** if the ESP32 loses power (empty bank, pulled cable, a bank that switches off at low current), BLAU keys the radio up to its TOT, as with a host failure (ADR-0015).
+- **Rules:** wire format, provisioning (re-provisioning only after `PROV CLEAR`, WPA2 only) and limits (replays after a receiver restart, no encryption of the datagrams, NVS in clear text, timing with Wi-Fi not measured) are in ADR-0015.
 - **Not yet:** commands and PTT over Wi-Fi (that needs an ADR, the guard #5 and the operator's decision #30), and audio over Wi-Fi (I2S/ADC/DAC, which needs new wiring).
 
 ## What it never does
@@ -24,7 +25,7 @@
 - **No writes** to flash or eFuse. NVS is written only by a `PROV` line on the USB console (namespace `borg`: SSID, passphrase, telemetry key).
 - **No inbound network:** no socket is read; Wi-Fi only sends signed telemetry.
 
-The log line says this too: `radio=off` (unprovisioned) or `radio=wifi`, and `gpio_out=ptt_od:27` (0.1.0: `gpio_out=none`). That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no Wi-Fi before provisioning, only GPIO27 open-drain" is the source; a symbol check with `nm` was last run for 0.1.0 and not repeated for 0.3.x or 0.4.0. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
+The log line says this too: `radio=off` (unprovisioned) or `radio=wifi`, and `gpio_out=ptt_od:27` (0.1.0: `gpio_out=none`). That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no Wi-Fi before provisioning, only GPIO27 open-drain" is the source; a symbol check with `nm` was last run for 0.1.0 and not repeated for 0.3.x or 0.4.x. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
 
 ## Build
 The build runs in the official ESP-IDF container, pinned by digest. The repository is mounted read-only. The container has no network and no devices, and nothing is flashed.
@@ -74,18 +75,18 @@ A software build only; on its own not evidence that the image works on BORG-01.
 | 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
 | 0x10000 | borg-node.bin | 6bdb86d6bb2c77e8b8d27b115991696d814be3a51a011c076e524ebbb67e96ae |
 
-## Build record, firmware 0.4.0 (2026-12-26, local, not CI)
-Same image, licence and flash layout as 0.3.1 above. `Project build complete`; `borg-node.bin` is 793 472 bytes (with Wi-Fi, lwIP and mbedTLS). A software build only. A second build after a comment-only change of `CMakeLists.txt` gave the same four hashes.
+## Build record, firmware 0.4.1 (2026-12-27, local, not CI)
+Same image, licence and flash layout as 0.3.1 above. `Project build complete`; `borg-node.bin` is 793 712 bytes (with Wi-Fi, lwIP and mbedTLS). A software build only. A second build after renaming one macro (same value) gave the same four hashes.
 
 | Offset | File | SHA-256 |
 |--------|------|---------|
 | 0x1000 | bootloader/bootloader.bin | 49c3e924d7363fe529b7f2ef6b1490eaeb307d6fa747e9611af2d58071dab2ce |
 | 0x8000 | partition_table/partition-table.bin | 02950cdff530958049631ea5715df4c3580ab7bfa59681b239b352772241b0c8 |
 | 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
-| 0x10000 | borg-node.bin | 2533837fa4dc211d9c853b29457f129d0234d7f25e473b49c0b527c432800145 |
+| 0x10000 | borg-node.bin | 850df9992eb813c1ca738b085e23e1c9592bfa27e5bb1d82e15cba1551ded400 |
 
-**Bench, BORG-01, 2026-12-26 ~21:35:** flashed under the general flash approval with a lab allocation for flashing. Before writing: `sha256sum -c` of the four files OK, chip identity checked (ESP32-D0WD-V3 rev v3.1, 4 MB). Each write: `Hash of data verified`. Passive boot log: `BORG WIFI state=unprovisioned`, `BORG BOOT fw=0.4.0 … radio=off gpio_out=ptt_od:27 rxd=35@9600`, `BORG PTT state=released`, `BORG RXD state=listening`, `BORG HB`; `check_fw_log` without findings. **Not yet tested:** provisioning, Wi-Fi association, received telemetry.
+**Bench, BORG-01, 2026-12-26 ~21:35, earlier build 0.4.0 (app 2533837f…, before the review of #130; it still had the `nvs_close` fault on an unprovisioned boot):** flashed under the general flash approval with a lab allocation for flashing. Before writing: `sha256sum -c` of the four files OK, chip identity checked (ESP32-D0WD-V3 rev v3.1, 4 MB). Each write: `Hash of data verified`. Passive boot log: `BORG WIFI state=unprovisioned`, `BORG BOOT fw=0.4.0 … radio=off gpio_out=ptt_od:27 rxd=35@9600`, `BORG PTT state=released`, `BORG RXD state=listening`, `BORG HB`; `check_fw_log` without findings. **0.4.1 is not flashed yet. Not yet tested:** provisioning, Wi-Fi association, received telemetry.
 
-**On BORG-01:** the first TX flash of 2026-12-26 used a development build, then also called 0.3.0 (app 40fed931…, before the RXD line was made one `printf`), see the bench report in #23. It is not this head; the version was raised to 0.3.1 so that the names differ. Since 21:35 BORG-01 runs a 0.4.0 test build of the Wi-Fi branch (#22, not merged). The 0.1.0 skeleton build (app 8e049c11…) was not reproducible.
+**On BORG-01:** the first TX flash of 2026-12-26 used a development build, then also called 0.3.0 (app 40fed931…, before the RXD line was made one `printf`), see the bench report in #23. It is not this head; the version was raised to 0.3.1 so that the names differ. Since 21:35 BORG-01 runs the earlier 0.4.0 test build of the Wi-Fi branch (#22), not 0.4.1. The 0.1.0 skeleton build (app 8e049c11…) was not reproducible.
 
 **Build profile:** `tools/build_firmware.sh` runs `tools/check_build.py` on `hardware/builds/borg-node-esp32-classic-ota.json` before the container starts. It also refuses to build when `sdkconfig.defaults` does not name the profile's partition table.

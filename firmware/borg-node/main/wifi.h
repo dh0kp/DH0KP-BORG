@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Wi-Fi station and signed UDP telemetry (#22, stage 1). Credentials only from the USB console. */
 void wifi_start(void);
 /* "PROV <ssid_hex> <psk_hex> <key_hex>" or "PROV CLEAR"; true if the line was a PROV line. */
 bool wifi_console_line(const char *line);
-/* Send one telemetry line, signed, as UDP broadcast; does nothing while offline. */
+/* Queue one telemetry line for the wifi_tx task (signed UDP broadcast). Never blocks;
+   does nothing while offline, drops the line if the queue is full. */
 void wifi_send(const char *line);
+/* Lines dropped because the queue was full. */
+uint32_t wifi_dropped(void);
 bool wifi_provisioned(void);

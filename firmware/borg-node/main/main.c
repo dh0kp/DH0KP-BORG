@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// BORG node firmware skeleton (#22, #23).
+// BORG node firmware (#22, #23).
 //
 // What it does: reports chip, flash, app and partition table once on the UART
 // console, then prints one heartbeat line every 2 s. It also listens, receive
@@ -20,10 +20,11 @@
 // station mode, signed UDP telemetry out, nothing controlled over the network.
 //
 // What it never does: it initialises no Bluetooth, no Wi-Fi unless
-// provisioned, reads no network socket, configures no GPIO as a push-pull output (GPIO27 open-drain only,
-// for PTT as above; UART1 gets no TX pin, GPIO35 is input-only), writes
-// no flash, NVS or eFuse, and opens no network. Integers only in the output,
-// so a host-side parser needs no float handling.
+// provisioned, reads no network socket, configures no GPIO as a push-pull
+// output (GPIO27 open-drain only, for PTT as above; UART1 gets no TX pin,
+// GPIO35 is input-only), writes no flash or eFuse. NVS is written only by a
+// PROV line on the USB console. Integers only in the output, so a host-side
+// parser needs no float handling.
 #include <inttypes.h>
 #include <stdio.h>
 
