@@ -25,7 +25,9 @@ details, only skill, score, date and the detail fields listed in DETAILS.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import math
+import os
 from dataclasses import dataclass
 
 from borg.logbook.model import Kind
@@ -199,3 +201,120 @@ def evaluate(progress: Progress, logbook=None) -> dict:
         out[name] = dict(rule, earned=earned[name])
     out["LICENSE READY"]["classes"] = ready
     return out
+
+
+# -- persistence --------------------------------------------------------------
+FORMAT = "borg.academy.progress"
+VERSION = 1
+MAX_RECORDS = 10_000          # per list
+MAX_FILE = 4 * 1024 * 1024    # bytes
+
+
+def _record(a: Activity) -> dict:
+    return {"skill": a.skill, "score": a.score, "on": a.on.isoformat(), "details": dict(a.details)}
+
+
+def to_dict(progress: Progress) -> dict:
+    """The three kinds as separate lists (A2); real contacts as logbook ids only (A3)."""
+    return {"format": FORMAT, "version": VERSION,
+            "practice": [_record(a) for a in progress.practice],
+            "simulation": [_record(a) for a in progress.simulation],
+            "real_confirmed": [r.entry_id for r in progress.real_confirmed]}
+
+
+def from_dict(doc, logbook=None) -> tuple[Progress, list]:
+    """Rebuild a Progress; every record is checked again like a new one.
+
+    Real contacts come back only through `link_real_qso` against `logbook` (A3).
+    Without a logbook, or for an entry that is no longer a confirmed qso, the id
+    is left out and returned in the second value; it is never taken on trust."""
+    if not (isinstance(doc, dict) and set(doc) == {"format", "version", "practice",
+                                                    "simulation", "real_confirmed"}
+            and doc["format"] == FORMAT and type(doc["version"]) is int):
+        raise ProgressError(f"expected {FORMAT} with exactly the keys format, version, "
+                            "practice, simulation, real_confirmed")
+    if doc["version"] != VERSION:
+        raise ProgressError(f"{FORMAT} version {doc['version']} is not supported")
+    p = Progress()
+    for kind, record in (("practice", p.record_practice), ("simulation", p.record_simulation)):
+        items = doc[kind]
+        if not isinstance(items, list) or len(items) > MAX_RECORDS:
+            raise ProgressError(f"{kind} must be a list of at most {MAX_RECORDS} records")
+        for i, r in enumerate(items):
+            if not (isinstance(r, dict) and set(r) == {"skill", "score", "on", "details"}
+                    and isinstance(r["skill"], str) and isinstance(r["on"], str)
+                    and isinstance(r["details"], dict)):
+                raise ProgressError(f"{kind}[{i}] needs exactly skill, score, on, details")
+            try:
+                on = _dt.date.fromisoformat(r["on"])
+            except ValueError:
+                raise ProgressError(f"{kind}[{i}]: on is not an ISO date") from None
+            try:
+                record(r["skill"], r["score"], on, **r["details"])
+            except ProgressError as e:
+                raise ProgressError(f"{kind}[{i}]: {e}") from None
+    refs = doc["real_confirmed"]
+    if not (isinstance(refs, list) and len(refs) <= MAX_RECORDS
+            and all(isinstance(x, str) and x for x in refs)):
+        raise ProgressError("real_confirmed must be a list of logbook entry ids")
+    skipped = []
+    for eid in refs:
+        if logbook is None:
+            skipped.append(eid)
+            continue
+        try:
+            p.link_real_qso(logbook, eid)
+        except ProgressError:
+            skipped.append(eid)
+    return p, skipped
+
+
+def save(progress: Progress, path) -> None:
+    """Write atomically with mode 0600: a temporary file in the same directory,
+    then a rename. An existing file is replaced only by a complete new one."""
+    data = json.dumps(to_dict(progress), ensure_ascii=False, indent=1, sort_keys=True).encode()
+    path = os.fspath(path)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fd = None
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def load(path, logbook=None) -> tuple[Progress, list]:
+    """Read a file written by `save`; see `from_dict` for real contacts."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAX_FILE + 1)
+    except OSError as e:
+        raise ProgressError(f"cannot read progress file: {e.strerror or e}") from None
+    if len(raw) > MAX_FILE:
+        raise ProgressError(f"progress file larger than {MAX_FILE} bytes")
+
+    def pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise ValueError(f"duplicate key {k!r}")
+            d[k] = v
+        return d
+
+    def no_constants(c):
+        raise ValueError(f"non-finite number {c}")
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=no_constants)
+    except (ValueError, RecursionError) as e:
+        raise ProgressError(f"progress file is not valid JSON: {e}") from None
+    return from_dict(doc, logbook)

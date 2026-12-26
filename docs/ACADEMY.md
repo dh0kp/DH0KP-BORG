@@ -31,6 +31,8 @@ Python standard library only, works offline. This increment does not depend on I
 - **Exam simulation:** `simulate_exam(doc, seed, per_category, pass_ratio)` draws n questions per category, deterministically for a given seed. `grade()` scores the answers against the pass ratio given by the caller. The result always carries `official: false`.
 - **Leitner plan:** boxes 1 to 5 with review intervals of 1, 2, 4, 8 and 16 days (a BORG choice). A correct answer moves a card up one box, at most to box 5. A wrong answer sends it back to box 1. The caller passes the dates in, and nothing reads the clock.
 
+- **Persistence:** `save(progress, path)` writes `borg.academy.progress` v1 atomically (temporary file in the same directory, fsync, rename) with mode 0600; a failed save leaves the old file as it was. The three kinds are separate lists (A2), real contacts are logbook ids only (A3). `load(path, logbook=None)` returns `(progress, skipped_ids)`: every record goes through the same checks as a new one (unknown fields such as `ptt` are refused, A5), strict JSON (no duplicate keys, no NaN, at most 4 MiB, at most 10 000 records per list). Real contacts come back only through `link_real_qso()` against the logbook; without a logbook, or for an entry that is no longer a confirmed QSO, the id is skipped and returned, never taken on trust. Where the file lives is the operator's choice, per profile (#51); it holds no personal data (A8).
+
 ### Badges (internal learning status)
 | Badge | Basis | Rule |
 |-------|-------|------|
@@ -59,4 +61,4 @@ Python standard library only, works offline. This increment does not depend on I
 
 ## Limits and open work
 - No official exam readiness, no transmission, no external services or accounts, no children's data.
-- Still open: Virtual Radio and QSO scenarios, the Supervisor Console and roles (needs #51), persistence of progress, the UI in COMMAND DECK (#49), and a checked official catalogue.
+- Still open: Virtual Radio and QSO scenarios, the Supervisor Console and roles (needs #51), the UI in COMMAND DECK (#49), and a checked official catalogue.
