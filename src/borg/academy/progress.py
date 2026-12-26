@@ -29,6 +29,7 @@ import json
 import math
 import os
 import secrets
+import stat
 from dataclasses import dataclass
 
 from borg.logbook.model import Kind
@@ -72,6 +73,12 @@ BADGES = {
 }
 
 
+# Limits that the live API, save() and load() share, so a saved file always loads.
+MAX_RECORDS = 10_000          # per list
+MAX_FILE = 4 * 1024 * 1024    # bytes
+MAX_TEXT = 200                # characters of scenario, catalog_id and entry ids
+
+
 class ProgressError(ValueError):
     """Invalid record, or a real contact that is not a confirmed logbook QSO."""
 
@@ -92,6 +99,11 @@ class Activity:
 class RealRef:
     """Reference to a confirmed QSO in the logbook (#31); the logbook stays the source."""
     entry_id: str
+
+
+def _room(items: list, kind: str) -> None:
+    if len(items) >= MAX_RECORDS:
+        raise ProgressError(f"{kind} holds the maximum of {MAX_RECORDS} records")
 
 
 def _text(v) -> bool:
@@ -132,8 +144,9 @@ def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     if "catalog_class" in details and details["catalog_class"] not in CLASSES:
         raise ProgressError(f"catalog_class must be one of {CLASSES}")
     for k in ("scenario", "catalog_id"):
-        if k in details and not (_text(details[k]) and details[k].strip()):
-            raise ProgressError(f"{k} must be non-empty text")
+        if k in details and not (_text(details[k]) and details[k].strip()
+                                 and len(details[k]) <= MAX_TEXT):
+            raise ProgressError(f"{k} must be non-empty text of at most {MAX_TEXT} characters")
     return Activity(kind, skill, float(score), on, tuple(sorted(details.items())))
 
 
@@ -149,17 +162,19 @@ class Progress:
 
     def record_practice(self, skill: str, score, on, **details) -> Activity:
         a = _activity("practice", skill, score, on, details)
+        _room(self._practice, "practice")
         self._practice.append(a)
         return a
 
     def record_simulation(self, skill: str, score, on, **details) -> Activity:
         a = _activity("simulation", skill, score, on, details)
+        _room(self._simulation, "simulation")
         self._simulation.append(a)
         return a
 
     def link_real_qso(self, logbook, entry_id: str) -> RealRef:
         """Reference a confirmed QSO; the entry must exist in the logbook with kind `qso`."""
-        if not _text(entry_id) or not entry_id:
+        if not _text(entry_id) or not entry_id or len(entry_id) > MAX_TEXT:
             raise ProgressError("entry_id must be a logbook entry id")
         try:
             e = logbook.get(entry_id)
@@ -169,6 +184,7 @@ class Progress:
             raise ProgressError(f"logbook entry {entry_id!r} is {e.kind.value}, not a confirmed qso")
         ref = RealRef(entry_id)
         if ref not in self._real:
+            _room(self._real, "real_confirmed")
             self._real.append(ref)
         return ref
 
@@ -221,8 +237,6 @@ def evaluate(progress: Progress, logbook=None) -> dict:
 # -- persistence --------------------------------------------------------------
 FORMAT = "borg.academy.progress"
 VERSION = 1
-MAX_RECORDS = 10_000          # per list
-MAX_FILE = 4 * 1024 * 1024    # bytes
 
 
 def _record(a: Activity) -> dict:
@@ -274,7 +288,7 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
                 raise ProgressError(f"{kind}[{i}]: invalid record ({type(e).__name__})") from None
     refs = doc["real_confirmed"]
     if not (isinstance(refs, list) and len(refs) <= MAX_RECORDS
-            and all(_text(x) and x for x in refs)):
+            and all(_text(x) and x and len(x) <= MAX_TEXT for x in refs)):
         raise ProgressError("real_confirmed must be a list of logbook entry ids")
     skipped = []
     for eid in refs:
@@ -295,7 +309,12 @@ def save(progress: Progress, path) -> None:
     then a rename. An existing file is replaced only by a complete new one.
     If the final directory fsync fails, the new file is already in place and
     the error is still raised: the save may not survive a power loss."""
-    data = json.dumps(to_dict(progress), ensure_ascii=False, indent=1, sort_keys=True).encode()
+    doc = to_dict(progress)
+    data = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True).encode()
+    # Refuse before the old file is touched what load() would refuse afterwards.
+    if len(data) > MAX_FILE:
+        raise ProgressError(f"progress would be larger than {MAX_FILE} bytes; not saved")
+    from_dict(json.loads(data))
     path = os.fspath(path)
     # A random suffix: a file left behind by a crash never blocks a later save.
     tmp = f"{path}.tmp-{secrets.token_hex(8)}"
@@ -333,6 +352,8 @@ def _fsync_dir(directory: str) -> None:
 def load(path, logbook=None) -> tuple[Progress, list]:
     """Read a file written by `save`; see `from_dict` for real contacts."""
     try:
+        if not stat.S_ISREG(os.stat(path).st_mode):    # e.g. a FIFO would block
+            raise ProgressError("progress file is not a regular file")
         with open(path, "rb") as f:
             raw = f.read(MAX_FILE + 1)
     except OSError as e:

@@ -426,7 +426,7 @@ class ProgressPersistenceTests(unittest.TestCase):
             "surrogate scenario": lambda d: d["simulation"][0]["details"].update(scenario="\ud800"),
             "surrogate catalog": lambda d: d["simulation"][1]["details"].update(catalog_id="a\udfff"),
             "surrogate id": lambda d: d.update(real_confirmed=["\ud800"]),
-                        "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
+            "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
             "huge wpm": lambda d: d["practice"][0]["details"].update(wpm=10 ** 400),
             "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
         }
@@ -448,6 +448,38 @@ class ProgressPersistenceTests(unittest.TestCase):
             g.record_simulation("qso_sim", 1.0, DAY, scenario="\ud800")
         with self.assertRaises(G.ProgressError):
             g.link_real_qso(self.lb, "\ud800")
+
+    def test_save_never_writes_what_load_refuses(self):
+        import os
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            g = self.sample()
+            G.save(g, path)
+            before = path.read_bytes()
+            with mock.patch.object(G, "MAX_FILE", 200):
+                with self.assertRaisesRegex(G.ProgressError, "not saved"):
+                    G.save(g, path)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(os.listdir(d), ["progress.json"])
+            fifo = pathlib.Path(d) / "fifo"
+            os.mkfifo(fifo)
+            with self.assertRaisesRegex(G.ProgressError, "not a regular file"):
+                G.load(fifo)
+
+    def test_live_api_limits(self):
+        from unittest import mock
+        g = G.Progress()
+        with mock.patch.object(G, "MAX_RECORDS", 2):
+            g.record_practice("phonetic", 1.0, DAY)
+            g.record_practice("phonetic", 1.0, DAY)
+            with self.assertRaisesRegex(G.ProgressError, "maximum"):
+                g.record_practice("phonetic", 1.0, DAY)
+            self.assertEqual(len(g.practice), 2)
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario="x" * (G.MAX_TEXT + 1))
+        with self.assertRaises(G.ProgressError):
+            g.link_real_qso(self.lb, "x" * (G.MAX_TEXT + 1))
 
     def test_unexpected_error_in_a_record_is_a_progress_error(self):
         from unittest import mock
