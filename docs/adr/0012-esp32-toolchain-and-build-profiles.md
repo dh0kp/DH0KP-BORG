@@ -29,7 +29,7 @@ What is missing is the decision how a real build uses them.
    - the target, the board profile and the partition table;
    - the PSRAM need.
 
-   It must pass `tools/check_build.py`. `sdkconfig.defaults` and the partition table come from the profile; nothing board-specific is edited by hand in a build directory.
+   It must pass `tools/check_build.py`. The partition table already comes from the profile (v1). `sdkconfig.defaults` is meant to come from it as well, but v1 has no field for it and there is no generator yet; that is part of `borg.build-profile` v2. Nothing board-specific is edited by hand in a build directory.
 4. **The pin registry comes from a checked assignment.** Firmware takes its GPIO numbers only from a pin assignment that passes `tools/check_pins.py` for the board profile (ADR-0010). There is no pin constant in component code.
 5. **Images are bound to a board.**
    - Every image names its board profile id inside the signed image. A node refuses an image for another board or for none, as in rule N17 of the OTA reference model.
@@ -43,7 +43,8 @@ What is missing is the decision how a real build uses them.
 ## Open points
 - **ESP-IDF:** which release, and whether its long-term support window fits.
 - **Container:** image source and digest. ADR-0005 allows upstream programs on the hosted CI runner only from the distribution's package archive. Running an ESP-IDF container there needs its own decision, either an amendment to ADR-0005 or a different build environment.
-- **Licence and registry:** the ADR-0005 check of ESP-IDF, and the move of its registry entry beyond `discovered`.
+- **Licence and registry:** the ADR-0005 check of ESP-IDF, including the NOTICE obligations of Apache-2.0, and the move of its registry entry beyond `discovered`.
+- **sdkconfig from the profile:** a field in `borg.build-profile` v2 and a generator for `sdkconfig.defaults` (point 3).
 - **Board binding:** where the board id and secure version sit in the real image (point 5).
 - **Signing:** key handling outside the repository (NODE.md N12) and the secure boot scheme. eFuse changes are irreversible and need their own GO.
 - **Other boards:** profiles for the ESP32-S3 and the Heltec and PoE boards, each with its own evidence.

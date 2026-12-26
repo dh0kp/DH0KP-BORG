@@ -151,7 +151,7 @@ class BuildProfileTests(unittest.TestCase):
                               "copy.v1.json, esp32-classic-4m-ufl.v1.json"])
             (boards / "copy.v1.json").write_text("{ broken", encoding="utf-8")
             self.assertEqual(bp.check(build(), root),
-                             ["board profile file copy.v1.json cannot be read"])
+                             ["board profile file copy.v1.json cannot be read or parsed"])
             (boards / "copy.v1.json").unlink()
             doc = json.loads(good)
             del doc["evidence"]
