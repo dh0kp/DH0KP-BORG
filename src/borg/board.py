@@ -49,16 +49,16 @@ def validate_profile(p) -> list[str]:
         return ["profile must be an object"]
     if p.get("schema") != "borg.board-profile" or p.get("version") != 1:
         out.append("schema must be borg.board-profile version 1")
-    if not isinstance(p.get("id"), str) or not p["id"]:
+    if not isinstance(p.get("id"), str) or not p["id"].strip():
         out.append("id missing")
     for key in ("chip", "flash", "evidence"):
         if not isinstance(p.get(key), dict) or not p[key]:
             out.append(f"{key} missing")
     ev = p.get("evidence")
     if isinstance(ev, dict) and (
-            not isinstance(ev.get("kind"), str) or not ev["kind"]
+            not isinstance(ev.get("kind"), str) or not ev["kind"].strip()
             or not isinstance(ev.get("not_proven"), list) or not ev["not_proven"]
-            or not all(isinstance(x, str) and x for x in ev["not_proven"])):
+            or not all(isinstance(x, str) and x.strip() for x in ev["not_proven"])):
         out.append("evidence needs kind and a non-empty not_proven list")
     gpios = p.get("gpios")
     if not isinstance(gpios, list) or not gpios or not all(_int(g) for g in gpios) \
@@ -75,7 +75,7 @@ def validate_profile(p) -> list[str]:
         pins = c.get("pins")
         if not isinstance(pins, list) or not all(_int(g) and g in gpios for g in pins):
             out.append(f"pin class {name}: pins must be GPIOs of the profile")
-        if not isinstance(c.get("reason"), str) or not c["reason"]:
+        if not isinstance(c.get("reason"), str) or not c["reason"].strip():
             out.append(f"pin class {name}: reason missing")
     return out
 
@@ -99,7 +99,7 @@ def check(profile: dict, assignment: dict) -> list[Finding]:
     input is not recognised as one; that is for the review of the assignment."""
     problems = validate_profile(profile)
     if problems:
-        return [Finding("error", "profile", None, None, "invalid board profile: " + p)
+        return [Finding("error", "profile-invalid", None, None, "invalid board profile: " + p)
                 for p in problems]
     f: list[Finding] = []
 
