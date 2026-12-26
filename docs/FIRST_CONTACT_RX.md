@@ -80,7 +80,11 @@ Receive only. Nothing in the chain keys PTT, sends audio towards the radio or op
 - `stroke`/`slash`/`portable`/`mobile`.
 
 Rules:
-- **Never guessed.** Digits spoken right before a callsign may be a report (`five nine Delta Lima one …`). Then the candidate is `ambiguous` and lists every reading (`9DL1ABC`, `DL1ABC`), with the confidence divided between them. Letters are never dropped to make a callsign fit.
+- **Never guessed.** Wherever the transcript does not determine where a callsign begins or ends, the candidate is `ambiguous`. It lists every reading in `alternatives`, its `call` is `None` and its confidence is divided between the readings. That covers three cases:
+  - digits right before it, which may be a report (`five nine Delta Lima one …` → `9DL1ABC` or `DL1ABC`). If a valid callsign starts right at the start of the run, no digit is taken off it: `Nine Alfa one Alfa Alfa` gives `9A1AA` alone;
+  - letters right after it: two callsigns spoken back to back with no word between them, or a suffix longer than four letters;
+  - letters before it that cannot start a callsign (`Kilo Delta Lima one …` → `DL1ABC` or `L1ABC`).
+- **Punctuation ends a run.** The English words `I` and `a` at the edge of a run count as words, not letters, so callsigns with those letters have to be spelled (`India`, `Alfa`).
 - **Shape only.** The check is an ITU-like shape, never licence or country.
 - **Confidence is a ranking aid.** It is the lowest word confidence times a factor for how the callsign was spoken (spelling word 1.0, token 0.9, bare letter 0.7). It is not a calibrated probability.
 - **Writes nothing.** The module imports only `re`, `dataclasses` and the academy spelling tables, and a test checks that. Whether a candidate becomes an SWL or QSO entry is the operator's decision (#31).

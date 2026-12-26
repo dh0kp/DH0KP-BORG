@@ -42,11 +42,44 @@ class CandidateTests(unittest.TestCase):
         c = candidates("you are five nine Delta Lima one Alfa Bravo Charlie")
         self.assertEqual(len(c), 1)
         self.assertTrue(c[0].ambiguous)
+        self.assertIsNone(c[0].call)              # no reading to take by accident
         self.assertEqual(c[0].alternatives, ("9DL1ABC", "DL1ABC"))
         self.assertEqual(c[0].confidence, 0.5)
+        # a callsign that itself starts with a digit, at the start of a run, keeps it
+        self.assertEqual(calls("Nine Alfa one Alfa Alfa"), ["9A1AA"])
+        self.assertEqual(candidates("five nine Nine Alfa one Alfa Alfa")[0].alternatives,
+                         ("9A1AA", "A1AA"))
         # with a word in between there is nothing to decide
         self.assertEqual(candidates("five nine from Delta Lima one Alfa Bravo Charlie"),
                          [Candidate("DL1ABC", 3, 8, 1.0)])
+
+    def test_letters_after_a_callsign_are_ambiguous_not_guessed(self):
+        # review of #86: two callsigns back to back, without a word between them
+        c = candidates("Delta Lima one Alfa Bravo Charlie Delta Lima two X-ray Yankee Zulu")
+        self.assertEqual([x.call for x in c], [None, None])
+        self.assertIn("DL1ABC", c[0].alternatives)
+        self.assertIn("DL1ABCD", c[0].alternatives)
+        self.assertEqual(c[1].alternatives, ("DL2XYZ", "L2XYZ"))
+        # suffix longer than four letters: no letter silently dropped
+        c = candidates("Delta Lima one Alfa Bravo Charlie Delta Echo")
+        self.assertEqual(len(c), 1)
+        self.assertIsNone(c[0].call)
+        self.assertTrue(c[0].ambiguous)
+        self.assertEqual(c[0].last_word, 6)
+        # a letter before it that cannot start a callsign
+        c = candidates("Kilo Delta Lima one Alfa Bravo Charlie")
+        self.assertEqual(c[0].alternatives, ("DL1ABC", "L1ABC"))
+
+    def test_punctuation_and_english_words_i_and_a(self):
+        for text in ("Delta Lima one Alfa Bravo Charlie, I copy you",
+                     "Delta Lima one Alfa Bravo Charlie I copy you",
+                     "this is a Delta Lima one Alfa Bravo Charlie",
+                     "Delta Lima one Alfa Bravo Charlie. Delta Echo"):
+            with self.subTest(text=text):
+                self.assertEqual(calls(text), ["DL1ABC"])
+        self.assertEqual(calls("Delta Lima one Alfa Bravo Charlie, Oscar Kilo two Delta X-ray"),
+                         ["DL1ABC", "OK2DX"])
+        self.assertEqual(calls("d l one a b c"), ["DL1ABC"])   # 'a' inside a run is a letter
 
     def test_two_callsigns_and_noise(self):
         self.assertEqual(calls("Oscar Kilo two Delta X-ray de Golf four Kilo Lima Mike"),
