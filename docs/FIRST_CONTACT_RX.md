@@ -70,3 +70,27 @@ What the tests show (`tests/test_rx_over_ip.py`):
 - **No duplicates on a rerun:** running the same stream again adds nothing.
 
 Receive only. Nothing in the chain keys PTT, sends audio towards the radio or opens a repeater. The real receive path (node audio interface, #22/#23) is not part of this and has no bench evidence.
+
+## Callsign candidates from a transcript (`borg.ear`, #20)
+
+`borg.ear.candidates(transcript)` is the text side of voice recognition. It takes a transcript, as a string or as words with confidences, and finds callsigns spoken as:
+- ICAO/NATO spelling words, including the common ASR variants (`alpha`, `juliet`, `xray`, `whisky`);
+- English, ICAO or German digit words (`niner`, `zwo`);
+- bare letters, or whole tokens (`DL1ABC`);
+- `stroke`/`slash`/`portable`/`mobile`.
+
+Rules:
+- **Never guessed.** A run of spoken symbols is read as callsigns and digit fillers (a report or a serial number) that together cover it, and no letter is ever left out. If exactly one such reading exists, its callsigns are certain. Otherwise the candidate is `ambiguous`: it lists every reading in `alternatives`, its `call` is `None`, and its confidence is divided between the readings. Some cases:
+  - `five nine Delta Lima one …` → `9DL1ABC` or `DL1ABC`;
+  - `Nine Alfa one Alfa Alfa` → `9A1AA` or `A1AA`, because a leading digit could also be a number. A callsign that begins with a digit is therefore always ambiguous when it is spoken digit by digit;
+  - two callsigns without a word between them → `DL1ABC DL2XYZ` or `DL1ABCD L2XYZ`;
+  - a letter that fits no callsign (`Mike Nine Alfa one Alfa Alfa`) → the readings that leave the fewest letters out, always ambiguous, with the confidence halved.
+- **Bounded.** A run of more than 48 spoken symbols with no other word or punctuation in it gives no candidate, and so does a run with more than 256 readings: an incomplete list of readings would itself be a guess. Where letters have to be left out, the 256 are counted before keeping only the readings that leave the fewest out, which errs on the side of no candidate. Such runs come from ASR repetitions, and leaving them out keeps the time bounded and avoids exceptions. Word indices count the words after splitting the transcript, including list items, at spaces.
+- **Punctuation ends a run.** The English words `I` and `a` at the edge of a run may be words. The run is read with and without them. If the letter fits no reading, it is dropped; if both readings work, both are listed (`… Charlie I copy` → `DL1ABC` or `DL1ABCI`). With edge words at both ends, all four combinations are read. Different readings of one run are merged into one ambiguous candidate spanning the run. The 48-symbol limit applies to the run including its edge words. Spelling them (`India`, `Alfa`) avoids this.
+- **Shape only.** The check is an ITU-like shape, never licence or country. Whole tokens with that shape that are not callsigns (`B2B`, `P2P`, `H2O`) are found as candidates too.
+- **Confidence is a ranking aid.** It is the lowest word confidence times a factor for how the callsign was spoken (spelling word 1.0, token 0.9, bare letter 0.7). It is not a calibrated probability.
+- **Writes nothing.** The module imports only `re`, `dataclasses`, `__future__` and the academy spelling tables, and a test checks that. Whether a candidate becomes an SWL or QSO entry is the operator's decision (#31).
+
+Limits:
+- No ASR and no audio: the transcript has to come from somewhere else.
+- Tested on synthetic transcripts only. Recognition rate, latency and SNR dependence on real recordings have not been measured (#20 acceptance).
