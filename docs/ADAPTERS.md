@@ -152,3 +152,31 @@ Checked on the hosted CI runner both ways:
 - **Our signal, their decoder:** Dire Wolf `atest` decodes our frames to the same TNC2 lines.
 
 This is about reading and writing paths only. BORG does not act as a digipeater and does not retransmit anything.
+
+## PoC: recorded IQ source and NBFM (`src/borg/iq/`, #46)
+
+`borg.iq` reads and writes raw interleaved IQ files as written by common SDR tools:
+- `cu8`: unsigned 8 bit, as from rtl_sdr;
+- `cs16`: signed 16 bit;
+- `cf32`: float 32 bit.
+
+The files carry no metadata. The sample rate and centre frequency come from the caller.
+
+`iq_to_pcm16(iq, iq_rate, decim=…, deviation_hz=…)` turns narrowband FM into PCM16 audio for `borg.packet.demod`:
+1. FIR low-pass decimation with anti-aliasing.
+2. A quadrature discriminator.
+3. A slow DC tracker, so that a mistuned carrier does not clip the audio.
+
+This gives a chain from IQ file to AX.25 frame. `fm_modulate` exists only to make test IQ files: it writes no device and transmits nothing.
+
+Checks (`tests/test_iq_fm.py`):
+- **Formats:** round trip of all three, and the exact `cu8` byte layout.
+- **Demodulator:** a tone survives FM modulation and demodulation; sign and scale are right; decimation suppresses aliases by at least 20 dB.
+- **Chain:** from file to frame in all three formats with noise and ±600–900 Hz mistuning. A 6 kHz mistuning still decodes because of the DC tracker. Noise alone gives nothing.
+- **On the hosted CI runner:** Dire Wolf `gen_packets` audio is FM-modulated into a `cu8` file and demodulated by BORG. Dire Wolf `atest` and the BORG decoder both decode the frame.
+
+Limits:
+- **Not SoapySDR:** this is not SoapySDR and not a live SDR. It is the file-based groundwork for it.
+- **Pure Python:** it runs for files and tests, not in real time.
+- **No de-emphasis:** there is no de-emphasis and no squelch.
+- **Simulation only:** no measurement with a real receiver.
