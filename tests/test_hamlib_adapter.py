@@ -50,6 +50,16 @@ class ReadTests(FakeCase):
         self.assertFalse(r.get_ptt())
         self.assertEqual(self.fake.received, ["+f", "+m", "+t"])
 
+    def test_ptt_not_available_is_unknown_not_released(self):
+        """CI finding: Hamlib's dummy rig answers get_ptt with RPRT -11."""
+        self.fake.faults["t"] = "enavail"
+        r = self.rig()
+        self.assertIsNone(r.get_ptt())
+        self.assertGreater(r.get_frequency(), 0)   # client still usable afterwards
+        self.fake.faults["t"] = "rprt"
+        with self.assertRaises(HamlibRprtError):
+            r.get_ptt()
+
     def test_ptt_state_is_reported_not_changed(self):
         self.fake.ptt = 1
         self.assertTrue(self.rig().get_ptt())
@@ -239,7 +249,7 @@ class RealRigctldTests(_RealDaemon):
         with RigctldClient("127.0.0.1", port, timeout=3.0) as ro:
             self.assertGreater(ro.get_frequency(), 0)
             self.assertIsInstance(ro.get_mode(), Mode)
-            self.assertFalse(ro.get_ptt())
+            self.assertIn(ro.get_ptt(), (False, None))   # dummy rig may answer RPRT -11
             with self.assertRaises(SafetyRefusal):
                 ro.set_frequency(14074000)
         with RigctldClient("127.0.0.1", port, timeout=3.0, allow_tune=True) as rw:

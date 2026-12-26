@@ -64,6 +64,9 @@ class HamlibTimeout(HamlibError):
     """No complete reply within the timeout."""
 
 
+RIG_ENAVAIL = -11   # Hamlib: feature not available
+
+
 class HamlibRprtError(HamlibError):
     """The daemon reported a negative RPRT code."""
 
@@ -260,9 +263,19 @@ class RigctldClient(_Client):
             raise HamlibProtocolError(f"get_mode: bad reply {f!r}")
         return Mode(f["Mode"], int(f["Passband"]))
 
-    def get_ptt(self) -> bool:
-        """Read-only PTT state as reported by the rig (any keyed state -> True)."""
-        v = self._transact("t")["PTT"]
+    def get_ptt(self) -> bool | None:
+        """Read-only PTT state as reported by the rig (any keyed state -> True).
+
+        None means the rig cannot report PTT (RPRT -11, RIG_ENAVAIL; seen with
+        Hamlib's dummy model 1 in CI). None is "unknown", never "released":
+        callers must not treat it as safe.
+        """
+        try:
+            v = self._transact("t")["PTT"]
+        except HamlibRprtError as exc:
+            if exc.code == RIG_ENAVAIL:
+                return None
+            raise
         if v not in ("0", "1", "2", "3"):
             self.close()
             raise HamlibProtocolError(f"get_ptt: bad value {v!r}")

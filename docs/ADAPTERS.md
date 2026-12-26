@@ -75,3 +75,6 @@ Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
 - **No VFO argument.** The client assumes rigctld runs without `--vfo`; with `--vfo` the commands need a VFO argument and the replies differ.
 - **CI runs Hamlib.** CI installs a distribution package and runs it as a test peer on loopback. This is outside the discovery rule "nothing is downloaded or executed", which applies to collecting registry data.
 - **No authentication or TLS.** rigctld offers neither, which is a further reason for loopback only.
+
+## Findings from the real Hamlib dummy in CI
+- `get_ptt` on `rigctld -m 1` answers `RPRT -11` (RIG_ENAVAIL, feature not available). The adapter returns `None`, meaning "unknown". `None` is never read as "released". Any other negative `RPRT` stays an error.

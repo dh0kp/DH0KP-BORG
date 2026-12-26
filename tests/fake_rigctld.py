@@ -97,6 +97,8 @@ class FakeDaemon:
             return None
         if fault == "rprt":
             return f"{name}:\nRPRT -1\n"
+        if fault == "enavail":
+            return f"{name}:\nRPRT -11\n"
         if fault == "garbage":
             return "hello there\nRPRT 0\n"
         if cmd == "f":
