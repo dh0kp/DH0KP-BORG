@@ -48,9 +48,13 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
     return out
 
 
-def record(logbook, transcript, heard_at, *, by: str = SOURCE, **kw) -> list[str]:
-    """Add the entries of `entries_from_transcript` in one transaction; returns ids."""
+def record(logbook, transcript, heard_at, **kw) -> list[str]:
+    """Add the entries of `entries_from_transcript` in one transaction, written by
+    `asr`; returns ids."""
     entries = entries_from_transcript(transcript, heard_at, **kw)
     if not entries:
         return []
-    return logbook.add_many(entries, by=by, reason="callsign candidate from transcript (#20)")
+    for e in entries:          # last line of defence: this path never writes a QSO
+        if e.kind not in (Kind.SWL, Kind.RX_EVENT):
+            raise ValueError(f"heard entries must be SWL or RX events, not {e.kind.value}")
+    return logbook.add_many(entries, by=SOURCE, reason="callsign candidate from transcript (#20)")
