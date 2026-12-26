@@ -26,7 +26,8 @@ def _add(lb: Logbook, args, kind: Kind) -> int:
         return 1
     e = Entry(kind=kind, start_utc=args.utc, end_utc=args.end_utc, rx_mhz=args.freq_mhz,
               mode=args.mode.upper(), call_raw=args.call or None, path=Path(args.path),
-              repeater_id=args.repeater_id, notes=args.note, source="manual")
+              repeater_id=args.repeater_id, notes=args.note, source="manual",
+              owner_id=args.owner)
     e = e.validated()
     dup = lb.find_duplicate(e)
     if dup and not args.allow_duplicate:
@@ -37,17 +38,25 @@ def _add(lb: Logbook, args, kind: Kind) -> int:
     return 0
 
 
+def _owner_filter(entries, owner):
+    """--owner filter; entries without owner_id count as 'station'."""
+    if owner is None:
+        return list(entries)
+    return [e for e in entries if (e.owner_id or "station") == owner]
+
+
 def _list(lb: Logbook, args) -> int:
-    for e in lb.entries(Kind(args.kind) if args.kind else None):
+    for e in _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner):
         conf = "" if e.confidence is None else f"{e.confidence:.3f}"
         freq = "" if e.rx_mhz is None else f"{e.rx_mhz:.6f}"
         print("\t".join((e.id, e.kind.value, e.start_utc.isoformat(), e.band or "", freq,
-                         e.mode or "", e.call or "", e.path.value, e.source, conf)))
+                         e.mode or "", e.call or "", e.path.value, e.source, conf,
+                         e.owner_id or "station")))
     return 0
 
 
 def _export(lb: Logbook, args) -> int:
-    text = adif.export(lb.entries())
+    text = adif.export(_owner_filter(lb.entries(), args.owner))
     if args.out:
         with open(args.out, "w", encoding="ascii", newline="") as f:
             f.write(text)
@@ -72,10 +81,13 @@ def main(argv=None) -> int:
         p.add_argument("--note")
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")
+        p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
+    p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p = sub.add_parser("export-adif")
     p.add_argument("--out")
+    p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     args = ap.parse_args(argv)
     try:
         lb = Logbook(args.db)
