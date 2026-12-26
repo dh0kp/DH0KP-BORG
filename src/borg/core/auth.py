@@ -115,7 +115,8 @@ def _read_private(path, what: str, missing_ok: bool = False) -> bytes | None:
 
 
 def _parse_json(raw: bytes):
-    """Strict JSON: UTF-8, no duplicate keys, no NaN/Infinity."""
+    """Strict JSON: UTF-8, no duplicate keys, no NaN/Infinity. Too deep nesting
+    is a ValueError too, so every caller fails the same way."""
     def pairs(items):
         d = {}
         for k, v in items:
@@ -127,7 +128,10 @@ def _parse_json(raw: bytes):
     def no_constants(_):
         raise ValueError("non-finite number")
 
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=no_constants)
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=no_constants)
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
 
 
 @dataclass(frozen=True)
