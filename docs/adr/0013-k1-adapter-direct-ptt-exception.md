@@ -15,7 +15,7 @@ Status: accepted by the operator (dh0kp), 2026-12-26 (#6, #123). Time-limited: u
 The operator accepts the risk for V1.1, under these binding conditions (the operating rule of `hardware/adapters/borg-k1-adapter-v1.1.md`):
 1. **VOX OFF** in the radio menu.
 2. **TOT short**, at most 15 s, so a transmission caused by a powerless ESP32 ends after that time.
-3. **Dummy load** instead of the antenna whenever BLAU is connected and the radio is on, until #30 allows otherwise.
+3. **Antenna or dummy load:** for receive operation the antenna may stay on while BLAU is connected, **only while the operator is present** (amendment of 2026-12-26, operator's answer „Antenne + Blau, Risiko annehmen“). The operator accepts the residual risk: a host failure can then cause an unintended transmission of up to the TOT (at most 15 s) over the antenna, probably on the receive frequency. Every deliberate keying (PTT test, TX audio, UART TX) still needs a dummy load and the TX GO (#30).
 4. **Order:** ESP32 powered first, radio on last; radio off first. **Never unattended:** the radio is switched off when nobody watches it.
 5. **No firmware PTT and no UART TX on IO27** without the separate operator TX GO (#30) and the guard (#5).
 
