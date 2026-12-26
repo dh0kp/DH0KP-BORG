@@ -11,3 +11,28 @@ Sources for investigation:
 - [ESP32 APRS hardware](https://esp32idf-aprs.readthedocs.io/en/latest/en/hardware.html)
 - [Waveshare relay module](https://docs.waveshare.com/ESP32-S3-Relay-6CH)
 - [Waveshare Ethernet/PoE relay](https://www.waveshare.com/product/modbus-poe-eth-relay.htm)
+
+## Board profiles and pin checks (`hardware/boards/`, #22)
+
+A board profile is the machine-readable description of a board family. The contract is `borg.board-profile` v1, see [ADR-0010](../docs/adr/0010-board-profiles-and-pin-checks.md). It lists the GPIOs and classes of pins, each with a rule.
+
+The first profile is [ESP32-CLASSIC-4M-UFL](boards/esp32-classic-4m-ufl.v1.json):
+- **Chip and flash:** taken from the read-only evidence of BORG-01 (#23).
+- **Pin classes:** follow the operator's profile rules:
+
+| Pins | Rule |
+|---|---|
+| GPIO6–11 (flash) | reserved |
+| GPIO12 (VDD_SDIO strap) | reserved |
+| GPIO16/17 (PSRAM unknown) | reserved |
+| GPIO1/3 (UART0, diagnostics) | reserved |
+| GPIO0/2/5/15 | strapping pins, only after an explicit check |
+| GPIO1/3/5/14/15 | active during boot |
+| GPIO34–39 | input only |
+| ADC2 | not usable with Wi-Fi |
+
+`tools/check_pins.py PROFILE ASSIGNMENT` checks a pin assignment without hardware:
+- **Safety rule:** a `tx` (PTT) or `actuator` signal is refused on any strapping pin and on any pin that is active during boot. It must also be an output and state its `inactive_level`, which external hardware has to hold while the pin floats at reset.
+- **Example:** the [K1 proposal from #23](boards/examples/borg-01-k1-proposal.pins.json) passes: AF in on GPIO34, AF out on GPIO25 (DAC1), PTT on GPIO27. The reserve GPIO16 named there is refused while PSRAM is unknown.
+
+**A passing check is not an acceptance.** The profile is datasheet knowledge plus read-only chip evidence. The breakout's pinout, the electrical levels and the K1 wiring are unmeasured.

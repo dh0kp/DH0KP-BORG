@@ -1,0 +1,14 @@
+{
+  "profile": "ESP32-CLASSIC-4M-UFL",
+  "board": "BORG-01",
+  "status": "proposal, not measured: pin plan from #23 (photos only); breakout and K1 wiring unverified",
+  "wifi": true,
+  "signals": [
+    {"name": "rx_audio", "gpio": 34, "direction": "in", "function": "adc",
+     "note": "AF from the radio (K1 contact 4) via divider, capacitor and bias"},
+    {"name": "tx_audio", "gpio": 25, "direction": "out", "function": "dac",
+     "note": "AF to the radio (K1 contact 2) via divider and capacitor"},
+    {"name": "ptt", "gpio": 27, "direction": "out", "safety_class": "tx", "inactive_level": "low",
+     "note": "drives the PTT driver (optocoupler/transistor between K1 contacts 3 and 6); needs its own pull-down"}
+  ]
+}
