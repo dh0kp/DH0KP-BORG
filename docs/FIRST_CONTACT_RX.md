@@ -52,3 +52,21 @@ manual fallback: python3 -m borg.logbook --db PATH add-rx | add-swl | list | exp
 - Simulation ≠ acceptance. Thresholds, hang time and minimum duration are unmeasured.
 - Energy detection only: no CTCSS decoding, no speech/carrier discrimination, no repeater-ID or callsign recognition (ASR stays on the core, #20).
 - Real RX depends on #23 (Baofeng/ESP32 interface), and TX tests on #5/#17 releases. The SWL step needs an operator who identifies the station and enters it with `add-swl`.
+
+## RX over IP, end to end (simulation)
+
+`borg.station.pipeline.run_rx_over_ip(source, n_frames, logbook, channel, start_utc, link=…)` runs the whole receive chain in virtual time:
+
+1. RX audio of the simulated radio (`ScriptedRxAudio`, synthetic 1 kHz tone or silence).
+2. `borg.audio` packets over loopback UDP through a simulated link: delay, jitter, loss, reordering and duplicates.
+3. Jitter buffer.
+4. `ActivityDetector`.
+5. One `rx_event` per segment, written by `RxCapture`.
+
+What the tests show (`tests/test_rx_over_ip.py`):
+- **One over, one entry:** one over gives exactly one entry, also on a link with 5 % loss, jitter and reordering.
+- **Two overs:** give two entries. An over that is still running when the stream ends is logged too.
+- **A dead link creates nothing:** no phantom entry, both at 100 % loss and at 50 % loss on silence. Lost frames are concealed with silence, and silence is not activity.
+- **No duplicates on a rerun:** running the same stream again adds nothing.
+
+Receive only. Nothing in the chain keys PTT, sends audio towards the radio or opens a repeater. The real receive path (node audio interface, #22/#23) is not part of this and has no bench evidence.
