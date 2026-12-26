@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# TEMPLATE ONLY (#24). Not installed by anything in this repository.
+# Installing it needs a separate operator GO; see docs/DEPLOY.md.
+# Placeholders: @RUNTIME_USER@ (unprivileged runtime account), @PREFIX@
+# (checked-out release), @DATA@ (state dir). Port 8740 is the proposed
+# default, to be confirmed against the host's port matrix.
+
+[Unit]
+Description=BORG core (read-only registry API, loopback only)
+After=network.target
+
+[Service]
+Type=simple
+User=@RUNTIME_USER@
+Group=@RUNTIME_USER@
+WorkingDirectory=@PREFIX@
+Environment=PYTHONPATH=@PREFIX@/src
+ExecStartPre=/usr/bin/python3 @PREFIX@/tools/preflight.py --port 8740 --data @DATA@
+ExecStart=/usr/bin/python3 -m borg.core --manifests @PREFIX@/contracts/examples --port 8740
+Restart=on-failure
+RestartSec=5
+
+# Resource budget (docs/DEPLOY.md); values are starting points, to be
+# confirmed by measurement on the host.
+CPUQuota=25%
+MemoryHigh=192M
+MemoryMax=256M
+TasksMax=64
+Nice=10
+IOSchedulingClass=idle
+
+# Hardening: no privileges, no devices, no write access outside @DATA@.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@DATA@
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
