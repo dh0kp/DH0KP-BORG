@@ -104,11 +104,11 @@ A hardware qualification report lists, for one board profile and one firmware bu
   - Only bench reports may carry `hardware_revision`, `test_setup`, `log_ref` and `calibration`, and they must carry the first three.
   - Every bench `PASS`/`FAIL` needs measurements (rule E1).
 - **No identifying or raw data:** closed field sets, texts of at most 200 characters, and a scan that refuses:
-  - MAC addresses and MAC CRCs,
+  - MAC addresses (with `:`, `-`, `.` or as 12 hex digits) and MAC CRCs,
   - local device paths (`/dev/…`, `COMn`),
   - USB serial numbers,
-  - hex or base64 runs longer than a SHA-256 hash.
+  - raw dumps: hex runs of 33 or more digits and base64 runs of 44 or more characters anywhere except `firmware.build_hash`; at most 32 measurements per test.
 - **Calibration apart:** device-specific values (`adc_vref_mv`) sit in their own `calibration` block, never in the generic part.
 - **Never an acceptance:** `summary()` reports counts and whether a report is bench evidence; `acceptance` is always false. Acceptance stays with the review and the operator (AGENTS.md).
 
-Example: [`contracts/hqf-examples/esp32-classic-sim.json`](../contracts/hqf-examples/esp32-classic-sim.json). It is a simulated report, not a measurement. There is no JSON Schema file for this contract yet; the rules are in `borg.hqf`.
+Example: [`contracts/hqf-examples/esp32-classic-sim.json`](../contracts/hqf-examples/esp32-classic-sim.json). It is a simulated report, not a measurement. Decision record: [ADR-0011](adr/0011-hqf-report-contract.md). There is no JSON Schema file for this contract yet; the rules are in `borg.hqf`.
