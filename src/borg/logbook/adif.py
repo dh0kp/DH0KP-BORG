@@ -85,12 +85,25 @@ def _date_time(dt: datetime) -> tuple[str, str]:
     return dt.strftime("%Y%m%d"), dt.strftime("%H%M%S")
 
 
-def export(entries) -> str:
+MACHINE_SOURCES = frozenset({"asr"})
+
+
+def unconfirmed_machine(e) -> bool:
+    """An SWL entry derived by a machine (e.g. from a transcript, #20) that no
+    operator has confirmed yet; it is not exported by default."""
+    return e.kind is Kind.SWL and e.source in MACHINE_SOURCES and not e.call_checked_by
+
+
+def export(entries, include_unconfirmed_machine: bool = False) -> str:
+    """ADIF text for QSO and SWL entries. Unconfirmed machine-derived SWL entries
+    are left out unless `include_unconfirmed_machine` is set."""
     out = [f"BORG logbook export\n{_field('ADIF_VER', ADIF_VERSION)} "
            f"{_field('PROGRAMID', PROGRAM_ID)} <EOH>\n"]
     for e in entries:
         e = e.validated()
         if e.kind not in (Kind.QSO, Kind.SWL):
+            continue
+        if not include_unconfirmed_machine and unconfirmed_machine(e):
             continue
         f = [_field("CALL", e.call)]
         if e.own_call:

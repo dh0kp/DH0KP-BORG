@@ -139,6 +139,10 @@ class Entry:
     confidence: float | None = None      # 0..1 for machine-derived fields
     operator_confirmed_by: str | None = None
     operator_confirmed_at: datetime | None = None
+    # The operator checked the heard callsign of an SWL entry (`Logbook.confirm_swl`).
+    # Not a QSO confirmation: an SWL entry stays an SWL entry (#31).
+    call_checked_by: str | None = None
+    call_checked_at: datetime | None = None
     qsl_rcvd: bool = False
     notes: str | None = None
     # Pseudonymous owner (borg.identity user id "u-…") or "station" for shared station
@@ -168,7 +172,9 @@ class Entry:
         e = replace(self, kind=kind, path=Path(self.path), start_utc=parse_utc(self.start_utc),
                     end_utc=parse_utc(self.end_utc) if self.end_utc is not None else None,
                     operator_confirmed_at=(parse_utc(self.operator_confirmed_at)
-                                           if self.operator_confirmed_at is not None else None))
+                                           if self.operator_confirmed_at is not None else None),
+                    call_checked_at=(parse_utc(self.call_checked_at)
+                                     if self.call_checked_at is not None else None))
         if e.end_utc is not None and e.end_utc < e.start_utc:
             raise ValueError("end_utc before start_utc")
         if e.owner_id is not None and not (isinstance(e.owner_id, str)
@@ -200,6 +206,15 @@ class Entry:
             raise ValueError("a QSO requires own_call")
         if kind is not Kind.QSO and (e.operator_confirmed_by or e.operator_confirmed_at):
             raise ValueError("operator confirmation is only meaningful for kind 'qso'")
+        if (e.call_checked_by is None) != (e.call_checked_at is None):
+            raise ValueError("call_checked_by and call_checked_at go together")
+        if e.call_checked_by is not None:
+            if kind is not Kind.SWL:
+                raise ValueError("only an swl entry has a checked callsign")
+            if not isinstance(e.call_checked_by, str) or not e.call_checked_by.strip():
+                raise ValueError("call_checked_by must name the operator")
+            if e.call_checked_at < e.start_utc:
+                raise ValueError("a callsign cannot be checked before it was heard")
         if e.qsl_rcvd and kind is not Kind.QSO:
             raise ValueError("a QSL can only confirm a QSO")
         # Short identifier fields: no control characters (tab, newline, ...). They have
