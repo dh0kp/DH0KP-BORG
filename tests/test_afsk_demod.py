@@ -136,13 +136,21 @@ class GenPacketsTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return str(wav)
 
+    # Observed in CI with direwolf 1.8.1: gen_packets keeps the line end of its input
+    # file in the info field, so each frame carries a trailing "\n". The expected
+    # frames below say so explicitly instead of stripping it.
+    @staticmethod
+    def as_sent(f):
+        return ax25.Frame(src=f.src, dest=f.dest, info=f.info + b"\n", src_ssid=f.src_ssid,
+                          dest_ssid=f.dest_ssid)
+
     def test_decodes_gen_packets_44k1(self):
         wav = self.gen([F1.tnc2(), F2.tnc2()])
-        self.assertEqual([f.tnc2() for f in demod.decode_wav(wav)], [F1.tnc2(), F2.tnc2()])
+        self.assertEqual(demod.decode_wav(wav), [self.as_sent(F1), self.as_sent(F2)])
 
     def test_decodes_gen_packets_48k(self):
         wav = self.gen([F1.tnc2()], "-r", "48000")
-        self.assertEqual([f.tnc2() for f in demod.decode_wav(wav)], [F1.tnc2()])
+        self.assertEqual(demod.decode_wav(wav), [self.as_sent(F1)])
 
 
 if __name__ == "__main__":
