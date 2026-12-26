@@ -48,6 +48,10 @@ Software is not enough. Every TX or actuator node additionally needs:
 - **H3** An independent hardware time-out (monostable or watchdog-gated driver) that releases PTT if the MCU hangs.
 - **H4** Rotor: hardware direction interlock (relay contacts wired so CW and CCW are mutually exclusive), the original limit stops kept, and a local e-stop that cuts motor power directly.
 - **H5** Motor power and mains are galvanically isolated from the development board. No direct mains connection (SECURITY.md).
-- **H6** Bench test of H1–H4 with a dummy load and measured release times before any manifest declares `physically-accepted`, as required by gate E1 in docs/CONTRACTS.md once #1 is merged.
+- **H6** Bench test of H1–H4 with a dummy load and measured release times before any manifest declares `physically-accepted` (gate E1 in docs/CONTRACTS.md).
+
+## Firmware requirements
+- **F1** Call `tick()` on a fixed period of at most a quarter of the shortest time-out (e.g. ≤ 0.5 s at a 2 s link timeout), independent of network traffic. The output properties re-check inhibits and interlocks on every read, but time-outs and the link watchdog act only in `tick()`. H3 catches a hung tick loop in hardware.
+- **F2** `heartbeat()` checks the watchdog against the previous heartbeat before refreshing it, so a late heartbeat cannot hide a link loss.
 
 Open: mapping onto firmware (#22, #23), regulatory release conditions (#17), measured release times (awaiting bench evidence).

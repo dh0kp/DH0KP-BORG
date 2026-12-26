@@ -16,7 +16,9 @@ Invariants (tested in tests/test_guard.py):
   * Any fault (link loss, timeout, hardware inhibit, e-stop, limit, interlock)
     turns the output OFF; nothing turns it ON implicitly.
   * The output properties (`ptt`, `drive`) re-check inhibits and interlocks on
-    every read, so a coupled guard never sees a stale ON output.
+    every read, so a coupled guard never sees a stale ON output. Time-outs and
+    the link watchdog act in tick(): firmware must call tick() on a fixed
+    period (see docs/GUARD.md, F1).
 """
 from __future__ import annotations
 
@@ -131,8 +133,10 @@ class TxGuard(_Base):
 
     # -- inputs ----------------------------------------------------------
     def heartbeat(self, now: float) -> None:
-        self.last_heartbeat = now
+        # Evaluate the watchdog against the PREVIOUS heartbeat first, so a late
+        # heartbeat cannot hide a link loss; only then refresh the link.
         self.tick(now)
+        self.last_heartbeat = now
 
     def set_hw_inhibit(self, active: bool, now: float) -> None:
         """Report the current level of the hardware inhibit input."""
@@ -264,8 +268,10 @@ class MotorGuard(_Base):
             self.enabled_at = None
 
     def heartbeat(self, now: float) -> None:
-        self.last_heartbeat = now
+        # Evaluate the watchdog against the PREVIOUS heartbeat first, so a late
+        # heartbeat cannot hide a link loss; only then refresh the link.
         self.tick(now)
+        self.last_heartbeat = now
 
     def set_limit(self, direction, active: bool, now: float) -> None:
         """Report the current level of one limit switch input."""
@@ -360,5 +366,6 @@ def couple(tx: TxGuard, motor: MotorGuard) -> None:
     Uses the raw states (not the outputs) to avoid recursion. If both are ever
     active at once, both outputs read OFF.
     """
-    tx.interlock = lambda: motor.state is MotorState.MOVING
-    motor.interlock = lambda: tx.state is TxState.KEYED
+    tx_prev, motor_prev = tx.interlock, motor.interlock  # keep existing interlocks
+    tx.interlock = lambda: motor.state is MotorState.MOVING or bool(tx_prev and tx_prev())
+    motor.interlock = lambda: tx.state is TxState.KEYED or bool(motor_prev and motor_prev())

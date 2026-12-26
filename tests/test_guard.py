@@ -287,6 +287,40 @@ class MotorGuardTests(unittest.TestCase):
         self.assertFalse(g.ptt)
 
 
+class LateHeartbeatTests(unittest.TestCase):
+    """Review #27: a heartbeat arriving after the link timeout must not hide the loss."""
+
+    def test_tx_late_heartbeat_releases(self):
+        g = keyed_tx()
+        g.heartbeat(3.0)  # no tick in between, link timeout 2 s
+        self.assertFalse(g.ptt)
+        self.assertIs(g.state, TxState.INHIBITED)
+        self.assertFalse(g.request_ptt("net", 3.0))  # re-authorization needed
+
+    def test_motor_late_heartbeat_stops(self):
+        m = moving_motor()  # moving since t=1, last heartbeat t=1
+        m.heartbeat(3.5)
+        self.assertIsNone(m.drive)
+        self.assertIs(m.state, MotorState.STOPPED)
+
+    def test_timely_heartbeat_keeps_link(self):
+        g = keyed_tx()
+        g.heartbeat(1.9)
+        g.heartbeat(3.8)
+        self.assertTrue(g.ptt)
+
+    def test_couple_keeps_existing_interlocks(self):
+        flag = {"on": False}
+        tx = ready_tx(interlock=lambda: flag["on"])
+        m = ready_motor()
+        couple(tx, m)
+        tx.authorize(LOCAL, 0)
+        flag["on"] = True
+        self.assertFalse(tx.request_ptt("net", 0))
+        flag["on"] = False
+        self.assertTrue(tx.request_ptt("net", 0))
+
+
 class PropertyTests(unittest.TestCase):
     """Random sequences. The physical world is modelled separately from what the
     guard was told; resets make the guard forget. Safety must hold after every step."""
@@ -301,7 +335,12 @@ class PropertyTests(unittest.TestCase):
                 t += rng.choice([0.0, 0.1, 0.5, 1.0, 3.0, 12.0])
                 op = rng.choice(["hb", "auth_l", "auth_r", "ptt", "rel", "tick", "flip", "read",
                                  "reset", "clr", "revoke"])
-                if op == "hb": g.heartbeat(t); last_hb = t
+                if op == "hb":
+                    link_was_lost = last_hb is None or t - last_hb > CFG.link_timeout_s
+                    g.heartbeat(t)
+                    if link_was_lost:
+                        self.assertFalse(g.ptt)  # a late heartbeat never revives keying
+                    last_hb = t
                 elif op == "auth_l":
                     if g.authorize(LOCAL, t): local_auth = t
                 elif op == "auth_r": self.assertFalse(g.authorize("net", t))
@@ -332,7 +371,12 @@ class PropertyTests(unittest.TestCase):
                 t += rng.choice([0.0, 0.2, 0.5, 1.0, 3.0, 12.0])
                 op = rng.choice(["hb", "en", "en_r", "cw", "ccw", "stop", "tick", "flip", "read",
                                  "reset", "clr", "swstop"])
-                if op == "hb": m.heartbeat(t); last_hb = t
+                if op == "hb":
+                    link_was_lost = last_hb is None or t - last_hb > MCFG.link_timeout_s
+                    m.heartbeat(t)
+                    if link_was_lost:
+                        self.assertIsNone(m.drive)
+                    last_hb = t
                 elif op == "en": m.enable(LOCAL, t)
                 elif op == "en_r": self.assertFalse(m.enable("net", t))
                 elif op in ("cw", "ccw"): m.move(op, "net", t)
@@ -364,7 +408,8 @@ class PropertyTests(unittest.TestCase):
             tx.set_hw_inhibit(False, 0); read_motor_inputs(m, 0)
             for _ in range(60):
                 t += rng.choice([0.0, 0.3, 1.0, 2.5])
-                op = rng.choice(["hb", "auth", "ptt", "rel", "en", "cw", "ccw", "stop"])
+                op = rng.choice(["hb", "auth", "ptt", "rel", "en", "cw", "ccw", "stop",
+                                 "inh", "uninh", "estop", "unestop", "reset_tx", "reset_m", "read"])
                 if op == "hb": tx.heartbeat(t); m.heartbeat(t)
                 elif op == "auth": tx.authorize(LOCAL, t)
                 elif op == "ptt": tx.request_ptt("net", t)
@@ -372,6 +417,13 @@ class PropertyTests(unittest.TestCase):
                 elif op == "en": m.enable(LOCAL, t)
                 elif op in ("cw", "ccw"): m.move(op, "net", t)
                 elif op == "stop": m.stop(t)
+                elif op == "inh": tx.set_hw_inhibit(True, t)
+                elif op == "uninh": tx.set_hw_inhibit(False, t)
+                elif op == "estop": m.set_estop(True, t)
+                elif op == "unestop": m.set_estop(False, t); m.local_clear_lockout(LOCAL, t)
+                elif op == "reset_tx": tx.reset(t)
+                elif op == "reset_m": m.reset(t)
+                elif op == "read": tx.set_hw_inhibit(False, t); read_motor_inputs(m, t)
                 self.assertFalse(tx.ptt and m.drive is not None)
 
 
