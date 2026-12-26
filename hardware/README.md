@@ -36,7 +36,7 @@ The first profile is [ESP32-CLASSIC-4M-UFL](boards/esp32-classic-4m-ufl.v1.json)
 - **Safety rule:** a `tx` (PTT) or `actuator` signal is refused on any strapping pin and on any pin that is active during boot. It must also be an output and state its `inactive_level`, which external hardware has to hold while the pin floats at reset.
 - **Example:** the [K1 proposal from #23](boards/examples/borg-01-k1-proposal.pins.json) passes: AF in on GPIO34, AF out on GPIO25 (DAC1), PTT on GPIO27. The reserve GPIO16 named there is refused while PSRAM is unknown.
 
-- **K1 Adapter V1.0** (operator handover 2026-12-26): [wiring plan by wire colour, stages and checklist](adapters/borg-k1-adapter-v1.0.md), [pins](boards/examples/borg-01-k1-adapter-v1.0.pins.json). It keeps the GPIOs of the #23 proposal (34, 25, 27) and adds the radio's serial output on input-only GPIO35. The PTT line gets no UART TX.
+- **K1 Adapter V1.0** (operator handover 2026-12-26): [wiring plan by wire colour, stages and checklist](adapters/borg-k1-adapter-v1.0.md), [pins](boards/examples/borg-01-k1-adapter-v1.0.pins.json). It keeps the GPIOs of the #23 proposal (34, 25, 27) and adds the radio's serial output on input-only GPIO35 and a voltage sense of RADIO_VOUT on input-only GPIO36. The PTT line gets no UART TX.
 
 **A passing check is not an acceptance.** The profile is datasheet knowledge plus read-only chip evidence. The breakout's pinout, the electrical levels and the K1 wiring are unmeasured.
 

@@ -11,6 +11,8 @@
     {"name": "ptt", "gpio": 27, "direction": "out", "safety_class": "tx", "inactive_level": "low",
      "note": "drives the optocoupler LED; external 10 k pull-down holds it off while the pin floats at reset; the phototransistor switches WEISS/GELB to BLAU through the manual TX inhibit switch"},
     {"name": "radio_txd", "gpio": 35, "direction": "in", "function": "uart",
-     "note": "BRAUN (RADIO_TXD) via 1 k series resistor and clamp; input-only pin, so the ESP32 can never drive this line"}
+     "note": "BRAUN (RADIO_TXD) via 1 k series resistor and clamp; input-only pin, so the ESP32 can never drive this line"},
+    {"name": "radio_vout", "gpio": 36, "direction": "in", "function": "adc",
+     "note": "GELB (RADIO_VOUT) sensed only, via 100 k / 22 k divider, 1 k series resistor and clamp; never powers the ESP32; input-only ADC1_CH0"}
   ]
 }

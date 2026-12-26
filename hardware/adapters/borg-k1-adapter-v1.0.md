@@ -1,6 +1,6 @@
 # BORG K1 Adapter V1.0: controller-side wiring (#6, #23)
 
-**Status: design, not measured.** The wire colours and signal names come from the operator handover of 2026-12-26. The circuits and the GPIO choice are the BORG lane's design. Nothing here has been measured on the bench, and nothing here is a physical acceptance. Machine-readable versions:
+**Status: design, not measured.** The wire colours and signal names come from the operator handover of 2026-12-26, with the operator's correction of the same day: GELB (RADIO_VOUT) is connected. The circuits and the GPIO choice are the BORG lane's design. Nothing here has been measured on the bench, and nothing here is a physical acceptance. Machine-readable versions:
 - wiring: [`borg-k1-adapter-v1.0.json`](borg-k1-adapter-v1.0.json);
 - pin assignment: [`../boards/examples/borg-01-k1-adapter-v1.0.pins.json`](../boards/examples/borg-01-k1-adapter-v1.0.pins.json), checked with `tools/check_pins.py` against the board profile ESP32-CLASSIC-4M-UFL.
 
@@ -8,7 +8,7 @@
 
 | Wire | Signal (radio side) | Stage | ESP32 | Breakout terminal |
 |------|---------------------|-------|-------|-------------------|
-| GELB | RADIO_VOUT | **do not connect**, insulate | – | – |
+| GELB | RADIO_VOUT | E: voltage sense (divider) | GPIO36 (VP, ADC1_CH0, input only) | terminal labelled 36 / VP ¹ |
 | GRÜN | TX_AUDIO (mic input) | B: TX audio | GPIO25 (DAC1) | terminal labelled 25 / IO25 ¹ |
 | WEISS/GELB | PTT / RADIO_RXD | A: PTT, optocoupler collector via TX inhibit switch | GPIO27 drives the LED only | **no ESP32 terminal** |
 | ROT | RX_AUDIO (speaker output) | C: RX audio | GPIO34 (ADC1_CH6) | terminal labelled 34 / IO34 ¹ |
@@ -20,7 +20,7 @@
 
 ¹ **Not verified:** the breakout's terminal labels are not in the repository. The board profile lists "breakout pinout" as not proven. Before wiring, the operator compares each label with the ESP32 GPIO number (photo or continuity to the module pin) and enters the label here.
 
-Stages A–D sit on a small adapter board between the K1 cable and the breakout. No wire of the K1 cable goes directly to an ESP32 pin.
+Stages A–E sit on a small adapter board between the K1 cable and the breakout. No wire of the K1 cable goes directly to an ESP32 pin.
 
 ## Stage A: PTT (WEISS/GELB to BLAU)
 
@@ -85,6 +85,21 @@ BRAUN ──R8 1 kΩ── GPIO35   (clamp diodes to 3V3/GND, or a divider if BR
 - **Read only:** GPIO35 is input only, so the ESP32 can never drive this line. It is read with a UART RX through the GPIO matrix.
 - **High level unknown:** if measurement (step 5) shows more than 3.3 V, replace R8 with a divider (e.g. 1 kΩ / 2.2 kΩ).
 
+## Stage E: radio voltage sense (GELB to GPIO36)
+
+```
+GELB ──R9 100 kΩ──┬──R11 1 kΩ── GPIO36 (VP)
+                  R10 22 kΩ        clamp diodes to 3V3 and GND
+                  │
+                 GND ── BLAU
+```
+
+- **Sense only:** RADIO_VOUT is measured, never used as supply. Its voltage, its source and how much current it can deliver are unknown. A UV-5R battery is a 2-cell pack, up to about 8.4 V when full.
+- **Level:** the divider gives 8.4 V → 1.51 V and 12 V → 2.16 V, so the pin stays below 3.3 V even for a higher voltage than expected. The current drawn is under 0.1 mA.
+- **Use:** it shows whether the radio is on and what state its supply is in (telemetry for #5/#23), but it never authorises TX.
+- **Measure first** (checklist step 2): if GELB carries more than 14 V, scale R9 up before connecting.
+- **Powering from it:** taking power from RADIO_VOUT would be a separate design with its own operator decision.
+
 ## Shared PTT / RADIO_RXD line and programming
 
 WEISS/GELB is both the radio's PTT input and its serial input. A UART TX on this line pulls it low with every start bit, so in normal operation it could key the transmitter. Therefore:
@@ -96,7 +111,7 @@ WEISS/GELB is both the radio's PTT input and its serial input. A UART TX on this
 **No TX.** Steps 1–6 work with the antenna removed or a dummy load fitted, and none of them keys the radio. A PTT test with RF needs a separate operator GO after bench evidence (#30).
 
 1. **Plug continuity (radio off, nothing connected).** Measure each 2.5 mm and 3.5 mm contact (tip, ring, sleeve) to its wire colour and record the result. Check that no two wires are shorted and that the shield drain touches no wire.
-2. **Idle DC (radio on, plug in, ESP32 not connected).** Measure WEISS/GELB, GRÜN, ROT, BRAUN and GELB against BLAU. WEISS/GELB must be positive, otherwise swap the collector and emitter of stage A.
+2. **Idle DC (radio off and on, plug in, ESP32 not connected).** Measure WEISS/GELB, GRÜN, ROT, BRAUN and GELB against BLAU. For GELB, record the voltage with the radio off and with it on. WEISS/GELB must be positive, otherwise swap the collector and emitter of stage A.
 3. **PTT current, without RF.** The radio is off or has a dummy load. With an ammeter between WEISS/GELB and BLAU, the current must be within the phototransistor's rating. This step keys the radio, so it needs the dummy load and the operator's GO.
 4. **RX audio** on ROT at the volume used: the AC level in Vpp and the DC offset.
 5. **BRAUN** high level.

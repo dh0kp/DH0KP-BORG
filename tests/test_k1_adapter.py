@@ -29,7 +29,8 @@ class K1AdapterTests(unittest.TestCase):
 
     def test_not_connected_wires(self):
         off = {w["colour"] for w in WIRING["wires"] if not w["connect"]}
-        self.assertTrue({"GELB", "WEISS/GRUEN", "WEISS/BRAUN"} <= off)
+        self.assertTrue({"WEISS/GRUEN", "WEISS/BRAUN"} <= off)
+        self.assertNotIn("GELB", off)          # operator correction 2026-12-26: connected
         for w in WIRING["wires"]:
             if not w["connect"]:
                 self.assertNotIn("gpio", w)
@@ -49,8 +50,9 @@ class K1AdapterTests(unittest.TestCase):
         # Only the PTT stage is a tx output; every other signal is audio or an input.
         tx = [s["name"] for s in PINS["signals"] if s.get("safety_class") == "tx"]
         self.assertEqual(tx, ["ptt"])
-        rxd = next(s for s in PINS["signals"] if s["name"] == "radio_txd")
-        self.assertIn(rxd["gpio"], [34, 35, 36, 37, 38, 39])     # input-only: cannot drive
+        for name in ("radio_txd", "radio_vout"):              # input-only: cannot drive
+            sig = next(s for s in PINS["signals"] if s["name"] == name)
+            self.assertIn(sig["gpio"], [34, 35, 36, 37, 38, 39], name)
 
     def test_status_is_not_an_acceptance(self):
         self.assertIn("not measured", WIRING["status"])

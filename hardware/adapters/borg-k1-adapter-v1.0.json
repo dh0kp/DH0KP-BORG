@@ -8,8 +8,8 @@
   "status": "design, not measured",
   "source": "operator handover 2026-12-26 (wire colours and signal names); circuit and GPIO choice by the BORG lane",
   "wires": [
-    {"colour": "GELB", "signal": "RADIO_VOUT", "connect": false, "terminal": null,
-     "rule": "do not connect yet; insulate the end"},
+    {"colour": "GELB", "signal": "RADIO_VOUT", "connect": true, "gpio": 36, "stage": "radio_vout",
+     "rule": "connect (operator correction 2026-12-26); sensed only through a 100 k / 22 k divider, never as supply for the ESP32 or the adapter"},
     {"colour": "GRUEN", "signal": "TX_AUDIO", "connect": true, "gpio": 25, "stage": "tx_audio",
      "rule": "radio mic input; DC-blocked, about 1:100 attenuated DAC1 audio"},
     {"colour": "WEISS/GELB", "signal": "PTT / RADIO_RXD", "connect": true, "gpio": 27, "stage": "ptt",
@@ -35,6 +35,7 @@
     "programming_over_ptt_line": "not in V1.0: UART TX on WEISS/GELB would pull the line low with every start bit and could key the transmitter"
   },
   "open_measurements": ["K1 contact to wire colour (continuity, no shorts)",
+                        "DC voltage and source of GELB (RADIO_VOUT) against BLAU, radio off and on",
                         "idle DC on WEISS/GELB, GRUEN, ROT, BRAUN, GELB against BLAU, radio on",
                         "current from WEISS/GELB to BLAU when shorted (PTT current)",
                         "RX audio level on ROT at the volume used, and its DC offset",
