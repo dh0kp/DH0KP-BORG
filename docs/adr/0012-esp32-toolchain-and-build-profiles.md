@@ -18,8 +18,8 @@ What is missing is the decision how a real build uses them.
 
 ## Decision
 1. **ESP-IDF is the reference framework.**
-   - It is maintained by the chip vendor and supports every target in `borg.build_profile.TARGETS`.
-   - It is licensed under Apache-2.0, which may be combined with the project's GPL-3.0-or-later software. Upstream gates apply as in ADR-0005.
+   - It is maintained by the chip vendor. Which of the targets in `borg.build_profile.TARGETS` a release supports depends on the release; newer chips such as the ESP32-C6 need newer releases.
+   - **Licence not checked yet:** upstream states Apache-2.0. Whether it may be combined with the project's GPL-3.0-or-later software is decided only after the check against its LICENSE file under ADR-0005. Until then the entry `espressif-esp-idf` in `contracts/upstream-registry.v1.json` stays at `discovered`, with `verified: false`.
    - BORG code lives in its own components on top of an unmodified ESP-IDF. There is no fork.
 2. **The toolchain is pinned.**
    - A build names one exact ESP-IDF release tag and one container image by digest; a branch name or `latest` is not allowed.
@@ -37,12 +37,13 @@ What is missing is the decision how a real build uses them.
 6. **CI builds, it never flashes.**
    - CI may build images, check sizes against the partition table and run host-side tests.
    - It never flashes, opens a serial port or runs on a runner with hardware attached.
-   - Builds from public pull requests run only on isolated runners without credentials (AGENTS.md).
+   - Untrusted code from public pull requests never runs on networked or hardware-attached runners (AGENTS.md, ADR-0005). That includes any build of such code.
 7. **HQF runs only on the bench.** The hardware qualification firmware is one more build profile per board. It runs only on a board allocated in the lab (JAR-JAR #15, BORG #23), after a separate GO, and reports in `borg.hqf-report` v1.
 
 ## Open points
 - **ESP-IDF:** which release, and whether its long-term support window fits.
-- **Container:** image source and digest.
+- **Container:** image source and digest. ADR-0005 allows upstream programs on the hosted CI runner only from the distribution's package archive. Running an ESP-IDF container there needs its own decision, either an amendment to ADR-0005 or a different build environment.
+- **Licence and registry:** the ADR-0005 check of ESP-IDF, and the move of its registry entry beyond `discovered`.
 - **Board binding:** where the board id and secure version sit in the real image (point 5).
 - **Signing:** key handling outside the repository (NODE.md N12) and the secure boot scheme. eFuse changes are irreversible and need their own GO.
 - **Other boards:** profiles for the ESP32-S3 and the Heltec and PoE boards, each with its own evidence.
