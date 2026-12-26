@@ -63,15 +63,17 @@ class Hub:
         except Exception as e:                  # e.g. ENODEV when the USB card is pulled
             self.status.update(error=f"{type(e).__name__}: {e}", peak_dbfs=None, rms_dbfs=None)
             print(f"rx_monitor: capture stopped: {self.status['error']}", file=sys.stderr, flush=True)
-            if self.log_path:
-                with open(self.log_path, "a") as f:
-                    f.write(json.dumps({"t": round(time.time(), 1), **self.status}) + "\n")
-            with self.lock:
-                for q in self.listeners:
-                    try:
-                        q.put_nowait(None)
-                    except queue.Full:
-                        pass
+            try:
+                if self.log_path:
+                    with open(self.log_path, "a") as f:
+                        f.write(json.dumps({"t": round(time.time(), 1), **self.status}) + "\n")
+            finally:                         # listeners always get the end mark
+                with self.lock:
+                    for q in self.listeners:
+                        try:
+                            q.put_nowait(None)
+                        except queue.Full:
+                            pass
 
     def _run(self):
         sec = {"peak": -120.0, "ms": [], "clip": 0, "t": time.time()}
@@ -100,9 +102,9 @@ class Hub:
 
     def subscribe(self) -> queue.Queue:
         q = queue.Queue(maxsize=64)
-        if self.status["error"]:
-            q.put(None)
-        with self.lock:
+        with self.lock:                  # same lock as the failure notice: no listener is missed
+            if self.status["error"]:
+                q.put(None)
             self.listeners.append(q)
         return q
 
@@ -135,15 +137,23 @@ button{font-size:1em;padding:.5em 1em}#meter{width:600px;height:22px;background:
 canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{color:#f66}</style></head>
 <body><h1>BORG RX-Monitor</h1>
 <p>Nur Empfang. Audio vom Funkgerät über den Aufnahmekanal der Soundkarte. Ziel: Spitzen um −6 dBFS, kein Clipping.</p>
-<button id="go">Mithören starten</button> <label>Lautstärke <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
+<button id="go">Mithören starten</button> <label><input id="flt" type="checkbox" checked> Störfilter (Kerben im 1-kHz-Raster, Tiefpass 3,4 kHz)</label> <label>Lautstärke <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
-const RATE=48000;let ctx,gain,an,t0=0;
+const RATE=48000,NOTCH=1000;let ctx,gain,an,t0=0;
 async function start(){ctx=new AudioContext({sampleRate:RATE});gain=ctx.createGain();an=ctx.createAnalyser();
-an.fftSize=4096;gain.connect(an);an.connect(ctx.destination);
+an.fftSize=4096;
+// Notches on the 1 kHz raster (USB full-speed frames: 1 ms) and a 3.4 kHz low-pass (FM voice band),
+// in the browser so the host spends no CPU on it. Levels on the page stay unfiltered.
+const raw=ctx.createGain(),flt=ctx.createGain();let prev=gain;const fl=[];
+for(let f=NOTCH;f<RATE/2-1000;f+=NOTCH){const n=ctx.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;prev.connect(n);prev=n;fl.push(n);}
+const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3400;lp.Q.value=0.7;prev.connect(lp);lp.connect(flt);
+gain.connect(raw);const out=ctx.createGain();out.connect(an);an.connect(ctx.destination);
+const route=()=>{const on=document.getElementById('flt').checked;raw.disconnect();flt.disconnect();(on?flt:raw).connect(out);};
+document.getElementById('flt').onchange=route;route();
 document.getElementById('vol').oninput=e=>gain.gain.value=e.target.value;
 const r=(await fetch('/pcm')).body.getReader();let rest=new Uint8Array(0);t0=ctx.currentTime+0.3;
 draw();for(;;){const {value,done}=await r.read();if(done)break;
@@ -158,11 +168,11 @@ an.getByteFrequencyData(d);g.drawImage(c,0,0,c.width,c.height-1,0,1,c.width,c.he
 const bins=Math.floor(3000/(RATE/an.fftSize));for(let x=0;x<c.width;x++){const v=d[Math.floor(x*bins/c.width)];
 g.fillStyle=`rgb(${v},${Math.max(0,v-80)*1.5},${255-v})`;g.fillRect(x,0,1,1);}requestAnimationFrame(draw);}
 document.getElementById('go').onclick=e=>{e.target.disabled=true;start();};
-setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}
+setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
