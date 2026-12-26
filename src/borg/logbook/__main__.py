@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 
 from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, stats
+from .store import dedup_key
 
 MAX_TRANSCRIPT = 10_000
 
@@ -56,9 +58,17 @@ def _heard(lb: Logbook, args) -> int:
     kw = dict(rx_mhz=args.freq_mhz, mode=args.mode.upper() if args.mode else None,
               path=Path(args.path), owner_id=args.owner)
     if args.dry_run:
+        seen = set()
         for e in heard.entries_from_transcript(text, args.utc, **kw):
             conf = "" if e.confidence is None else f"{e.confidence:.3f}"
-            print("\t".join((e.kind.value, e.call or "", conf, e.notes or "")))
+            status = "new"
+            if e.kind is Kind.SWL:      # same rule as heard.record
+                key = dedup_key(e)
+                if key in seen or lb.find_duplicate(e) is not None:
+                    status = "duplicate"
+                seen.add(key)
+            note = " ".join((e.notes or "").split())    # no tab or newline in a TSV cell
+            print("\t".join((status, e.kind.value, e.call or "", conf, note)))
         return 0
     for eid in heard.record(lb, text, args.utc, **kw):
         print(eid)
@@ -149,7 +159,8 @@ def main(argv=None) -> int:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--text", help="the transcript")
     src.add_argument("--stdin", action="store_true", help="read the transcript from stdin")
-    p.add_argument("--dry-run", action="store_true", help="show the entries, store nothing")
+    p.add_argument("--dry-run", action="store_true",
+                   help="show the entries with new/duplicate, store nothing and create no file")
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
@@ -167,8 +178,11 @@ def main(argv=None) -> int:
     p.add_argument("--min-cell", type=int, default=aggregate.DEFAULT_MIN_CELL)
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     args = ap.parse_args(argv)
+    db = args.db
+    if getattr(args, "dry_run", False) and not os.path.exists(db):
+        db = ":memory:"                 # a dry run never creates the logbook file
     try:
-        lb = Logbook(args.db)
+        lb = Logbook(db)
     except Exception as exc:  # LogbookError, OSError, sqlite3 errors
         print(f"error: cannot open logbook: {exc}", file=sys.stderr)
         return 1
