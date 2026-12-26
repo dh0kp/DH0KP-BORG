@@ -30,6 +30,6 @@ Status: accepted (#46, operator assignment of 2026-12-26).
 
 **Licence:** checked against LICENSING.md (GPL-3.0-or-later). Licence detection from the GitHub API is only a first hint. A process boundary is no blanket licence exemption.
 
-**Fetching:** discovery uses metadata APIs only. Upstream code is not downloaded or executed automatically.
+**Fetching:** discovery uses metadata APIs only, and upstream code is not downloaded or executed as part of discovery. PoC tests may run upstream programs from the distribution's package archive (e.g. `libhamlib-utils`) on the hosted CI runner only. That runner has no hardware attached, the programs listen on loopback only, and nothing is installed on the shared host. Untrusted PR code still never runs on networked or hardware-attached runners (AGENTS.md).
 
 **Safety:** upstream software with its own PTT, CAT or VOX must never bypass the local guard (#5). All gates in docs/RELEASE_GATES.md stay as they are.
