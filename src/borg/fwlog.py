@@ -34,6 +34,7 @@ GOOD_RESET = {1: "POWERON", 2: "EXT"}
 _CRASH = re.compile(r"rst:0x|Guru Meditation|Brownout detector|abort\(\) was called|"
                     r"Backtrace:|Rebooting\.\.\.|panic", re.IGNORECASE)
 _TYPES = {"app": 0x00, "data": 0x01}
+PSEUDO_TYPES = {0x02, 0x03}           # ESP_PARTITION_TYPE_BOOTLOADER, _PARTITION_TABLE
 _SUBTYPES = {"app": {"factory": 0x00, "test": 0x20, **{f"ota_{i}": 0x10 + i for i in range(16)}},
              "data": {"ota": 0x00, "phy": 0x01, "nvs": 0x02, "coredump": 0x03, "nvs_keys": 0x04,
                       "efuse": 0x05, "undefined": 0x06, "esphttpd": 0x80, "fat": 0x81,
@@ -85,8 +86,8 @@ def check(text, board: dict, table: str) -> list[str]:
 def _check(text, board: dict, table: str) -> list[str]:
     if not isinstance(text, str):
         return ["log must be text"]
-    if len(text.encode("utf-8", "replace")) > MAX_LOG_BYTES:
-        return [f"log is larger than {MAX_LOG_BYTES} bytes"]
+    if len(text) > MAX_LOG_BYTES:                # characters; the CLI limits the bytes
+        return [f"log is longer than {MAX_LOG_BYTES} characters"]
     log = parse(text)
     b = log["boot"]
     if b is None:
@@ -112,7 +113,10 @@ def _check(text, board: dict, table: str) -> list[str]:
     if _int(b.get("model")) != CHIP_MODEL_ESP32:
         out.append(f"chip model {b.get('model')!r} is not ESP32 ({CHIP_MODEL_ESP32})")
     rev = _revision(chip.get("revision"))
-    if rev is not None and _int(b.get("rev")) != rev:
+    if rev is None and chip.get("revision") is not None:
+        out.append(f"board profile revision {chip.get('revision')!r} is not in the form vN.M; "
+                   "it cannot be compared")
+    elif rev is not None and _int(b.get("rev")) != rev:
         out.append(f"chip revision {b.get('rev')!r}, board profile says {chip.get('revision')} ({rev})")
     if chip.get("cores") is not None and _int(b.get("cores")) != chip["cores"]:
         out.append(f"cores {b.get('cores')!r}, board profile says {chip['cores']}")
@@ -120,9 +124,14 @@ def _check(text, board: dict, table: str) -> list[str]:
         out.append(f"flash {b.get('flash')!r} bytes, board profile says {flash['size_mib']} MiB")
     entries, problems = partitions.parse(table)
     out += [f"partition table: {p}" for p in problems]
-    seen = {p.get("name"): (_int(p.get("type")), _int(p.get("subtype")),
-                            _int(p.get("offset"), 16), _int(p.get("size"), 16))
-            for p in log["parts"]}
+    seen = {}
+    for p in log["parts"]:
+        if _int(p.get("type")) in PSEUDO_TYPES:
+            continue                    # bootloader / partition table as listed by newer ESP-IDF
+        if p.get("name") in seen:
+            out.append(f"partition {p.get('name')} appears more than once in the log")
+        seen[p.get("name")] = (_int(p.get("type")), _int(p.get("subtype")),
+                               _int(p.get("offset"), 16), _int(p.get("size"), 16))
     names = set()
     for e in entries:
         if not e:

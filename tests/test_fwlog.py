@@ -74,13 +74,25 @@ class FwLogTests(unittest.TestCase):
                                         "offset=0x3e0000 size=0x1000\nBORG HB n=1 "),
                            "partition x in the log is not in the table"),
             "board without revision": (good, "no chip.revision"),
+            "board revision format": (good, "not in the form vN.M"),
+            "duplicate part": (good.replace("BORG HB n=1 ", "BORG PART name=nvs type=1 subtype=2 "
+                                            "offset=0x9000 size=0x4000\nBORG HB n=1 "),
+                               "nvs appears more than once"),
         }
         no_rev = {**BOARD, "chip": {k: v for k, v in BOARD["chip"].items() if k != "revision"}}
+        bad_rev = {**BOARD, "chip": {**BOARD["chip"], "revision": "3.1"}}
         for name, (text, msg) in cases.items():
             with self.subTest(case=name):
-                problems = fwlog.check(text, no_rev if name == "board without revision" else BOARD,
-                                       TABLE)
+                board = {"board without revision": no_rev,
+                         "board revision format": bad_rev}.get(name, BOARD)
+                problems = fwlog.check(text, board, TABLE)
                 self.assertTrue(any(msg in p for p in problems), problems)
+
+    def test_pseudo_partitions_are_ignored(self):
+        extra = log().replace("BORG HB n=1 ", "BORG PART name=bootloader type=2 subtype=0 "
+                              "offset=0x1000 size=0x7000\nBORG PART name=partition_table type=3 "
+                              "subtype=0 offset=0x8000 size=0x1000\nBORG HB n=1 ")
+        self.assertEqual(fwlog.check(extra, BOARD, TABLE), [])
 
     def test_never_raises(self):
         for text in (None, 3, "BORG BOOT\n", "BORG HB n=1\n", "x" * (fwlog.MAX_LOG_BYTES + 1)):

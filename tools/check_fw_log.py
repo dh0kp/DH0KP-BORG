@@ -25,7 +25,11 @@ def main(argv) -> int:
         print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
         return 2
     try:
-        text = pathlib.Path(argv[0]).read_bytes()[: fwlog.MAX_LOG_BYTES + 1].decode("utf-8", "replace")
+        with open(argv[0], "rb") as f:
+            raw = f.read(fwlog.MAX_LOG_BYTES + 1)
+        if len(raw) > fwlog.MAX_LOG_BYTES:
+            raise ValueError(f"log is larger than {fwlog.MAX_LOG_BYTES} bytes")
+        text = raw.decode("utf-8", "replace")
         profile = json.loads(pathlib.Path(argv[1] if len(argv) == 2 else DEFAULT).read_text())
         board, problems = load_board(profile["board_profile"], ROOT)
         path = _table_path(profile["partition_table"], ROOT)

@@ -40,7 +40,7 @@ Exit codes: 0 pass, 1 problems found, 2 unreadable input.
 **What a pass shows:** that the board boots and reports. It is **not** evidence for RF, PTT, the guard, Wi-Fi or any pin.
 
 ## Flashing
-Flashing needs a separate GO from the operator for each flash (#23) and a lab allocation with the purpose of writing (JAR-JAR #15). Only the bootloader, the partition table and the app are written. eFuses, secure boot and flash encryption are never touched.
+Flashing needs a separate GO from the operator for each flash (#23) and a lab allocation with the purpose of writing (JAR-JAR #15). Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
 
 ## Build record (2026-12-26, local, not CI)
 

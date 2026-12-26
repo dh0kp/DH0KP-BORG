@@ -21,8 +21,13 @@ python3 -I "$ROOT/tools/check_build.py" "$PROFILE" >&2
 TABLE="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["partition_table"])' "$PROFILE")"
 grep -qxF "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"../../$TABLE\"" "$ROOT/firmware/borg-node/sdkconfig.defaults" || {
   echo "sdkconfig.defaults does not use the build profile's partition table $TABLE" >&2; exit 2; }
-OUT="$(mkdir -p "${1:-$ROOT/build-fw}" && cd "${1:-$ROOT/build-fw}" && pwd)"
-exec podman run --rm --network=none --read-only --tmpfs /tmp \
+# OUT_DIR gets an SELinux label (:Z): only a new or empty directory is accepted.
+OUT_ARG="${1:-$ROOT/build-fw}"
+if [ -e "$OUT_ARG" ] && [ -n "$(ls -A "$OUT_ARG")" ]; then
+  echo "OUT_DIR $OUT_ARG must be new or empty" >&2; exit 2
+fi
+OUT="$(mkdir -p "$OUT_ARG" && cd "$OUT_ARG" && pwd)"
+exec podman run --rm --pull=never --network=none --read-only --tmpfs /tmp \
   --security-opt=no-new-privileges --cap-drop=ALL \
   -v "$ROOT:/src:ro" -v "$OUT:/out:Z" -e HOME=/tmp -e IDF_COMPONENT_MANAGER=0 \
   "$IMAGE" \
