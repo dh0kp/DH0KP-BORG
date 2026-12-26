@@ -59,6 +59,7 @@ class PartitionTests(unittest.TestCase):
             (edit("data, nvs,", "blob, nvs,"), "type must be app or data"),
             (edit("0x10000,\n", "0x10000, secret\n"), "unknown flags"),
             (edit("nvs,        data", "nvs_with_a_long_name, data"), "name must be"),
+            (edit("nvs,        data", "nvs_ääääääää, data"), "16 bytes"),   # 12 chars, 20 bytes
             (TABLE + "x,y\n", "expected 5 or 6 columns"),
             ("# nothing\n", "no entries"),
         ]
@@ -89,6 +90,9 @@ class PartitionTests(unittest.TestCase):
         self.assertIn("app_size must be", problems(TABLE, app_size=-1))
         self.assertIn("app_size must be", problems(TABLE, app_size=True))
         self.assertIn("reserve must be", problems(TABLE, reserve=1.5))
+        self.assertIn("reserve must be", problems(TABLE, reserve=True))
+        self.assertIn("reserve must be", problems(TABLE, reserve=False))   # would mean 0 %
+        self.assertEqual(pt.check(edit("data, coredump,", "data, esphttpd,"), PROFILE), [])
 
     def test_profile_flash_size_used(self):
         small = dict(PROFILE, flash=dict(PROFILE["flash"], size_mib=2))
@@ -117,6 +121,8 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(run(PROFILE_PATH, TABLE_PATH, "0x1C0000").returncode, 1)
         self.assertEqual(run(PROFILE_PATH).returncode, 2)
         self.assertEqual(run(PROFILE_PATH, TABLE_PATH, "zwei").returncode, 2)
+        self.assertEqual(run(PROFILE_PATH, TABLE_PATH, "0").returncode, 2)
+        self.assertEqual(run(PROFILE_PATH, TABLE_PATH, "-1").returncode, 2)
         self.assertEqual(run(PROFILE_PATH, ROOT / "missing.csv").returncode, 2)
 
     def test_no_device_access(self):

@@ -27,7 +27,7 @@ MAX_NAME = 16
 MAX_TEXT_BYTES = 64 * 1024
 APP_SUBTYPES = {"factory", "test"} | {f"ota_{n}" for n in range(16)}
 DATA_SUBTYPES = {"ota", "phy", "nvs", "coredump", "nvs_keys", "efuse", "undefined",
-                 "fat", "spiffs", "littlefs"}
+                 "esphttpd", "fat", "spiffs", "littlefs"}
 FLAGS = {"", "encrypted", "readonly"}
 _NUM = re.compile(r"^(0x[0-9a-fA-F]+|[0-9]+)([KM]?)$")
 
@@ -61,8 +61,8 @@ def parse(text):
         e = {"name": name, "type": typ, "subtype": sub, "offset": parse_size(off),
              "size": parse_size(size), "flags": flags}
         where = f"{name or where}"
-        if not name or len(name) > MAX_NAME:
-            out.append(f"{where}: name must be 1..{MAX_NAME} characters")
+        if not name or len(name.encode("utf-8")) > MAX_NAME:
+            out.append(f"{where}: name must be 1..{MAX_NAME} bytes")
         if typ == "app":
             if sub not in APP_SUBTYPES:
                 out.append(f"{where}: unknown app subtype {sub!r}")
@@ -100,7 +100,7 @@ def _check(text, profile, app_size, reserve) -> list[str]:
         return ["profile has no flash.size_mib"]
     if app_size is not None and (type(app_size) is not int or app_size <= 0):
         return ["app_size must be a positive integer"]
-    if not (isinstance(reserve, (int, float)) and 0 <= reserve < 1):
+    if isinstance(reserve, bool) or not (isinstance(reserve, (int, float)) and 0 <= reserve < 1):
         return ["reserve must be in 0..1"]
     flash_size = mib * 1024 * 1024
     entries, out = parse(text)
@@ -155,7 +155,7 @@ def _check(text, profile, app_size, reserve) -> list[str]:
 
 
 def summary(text) -> dict:
-    """Slot sizes and free flash of a table that passed `check`."""
+    """Slot sizes and used bytes of a table that passed `check`."""
     entries, _ = parse(text)
     apps = [e for e in entries if e["type"] == "app"]
     used = sum(e["size"] for e in entries)
