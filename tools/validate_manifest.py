@@ -52,7 +52,7 @@ def _check_evidence(ev, where: str, errors: list) -> None:
     _unknown(ev, EVIDENCE_KEYS, where, errors)
     if ev.get("kind") not in EVIDENCE_KINDS:
         errors.append(f"{where}.kind: must be one of {sorted(EVIDENCE_KINDS)}")
-    if not (isinstance(ev.get("date"), str) and DATE.match(ev["date"])):
+    if not (isinstance(ev.get("date"), str) and DATE.fullmatch(ev["date"])):
         errors.append(f"{where}.date: must be YYYY-MM-DD")
     if not _nonempty_str(ev.get("ref")):
         errors.append(f"{where}.ref: required non-empty string")
@@ -76,11 +76,11 @@ def _check_capability(cap, where: str, errors: list) -> None:
         errors.append(f"{where}: must be an object")
         return
     _unknown(cap, CAP_KEYS, where, errors)
-    if not (isinstance(cap.get("id"), str) and CAP_ID.match(cap["id"])):
+    if not (isinstance(cap.get("id"), str) and CAP_ID.fullmatch(cap["id"])):
         errors.append(f"{where}.id: must match {CAP_ID.pattern}")
-    if not (isinstance(cap.get("interface"), str) and INTERFACE.match(cap["interface"])):
+    if not (isinstance(cap.get("interface"), str) and INTERFACE.fullmatch(cap["interface"])):
         errors.append(f"{where}.interface: must match {INTERFACE.pattern}")
-    if not (isinstance(cap.get("interface_version"), str) and IFACE_VERSION.match(cap["interface_version"])):
+    if not (isinstance(cap.get("interface_version"), str) and IFACE_VERSION.fullmatch(cap["interface_version"])):
         errors.append(f"{where}.interface_version: must be MAJOR.MINOR")
 
     sc, ds, st = cap.get("safety_class"), cap.get("default_state"), cap.get("status")
@@ -95,10 +95,12 @@ def _check_capability(cap, where: str, errors: list) -> None:
     if sc in REQUIRED_DEFAULT and ds in DEFAULT_STATES and ds != REQUIRED_DEFAULT[sc]:
         errors.append(f"{where}: safety_class '{sc}' requires default_state '{REQUIRED_DEFAULT[sc]}' (S1)")
     # Safety rule S2: TX and actuator capabilities name the local guard that inhibits them.
+    # Only the reference format is checked here; that it resolves to a module with
+    # role 'guard' is a registry-level check (core registry, #2).
     if sc in ("tx", "actuator"):
-        if not (isinstance(cap.get("guard_ref"), str) and MODULE_ID.match(cap["guard_ref"])):
+        if not (isinstance(cap.get("guard_ref"), str) and MODULE_ID.fullmatch(cap["guard_ref"])):
             errors.append(f"{where}: safety_class '{sc}' requires guard_ref to a BORG guard module (S2)")
-    elif "guard_ref" in cap and not (isinstance(cap["guard_ref"], str) and MODULE_ID.match(cap["guard_ref"])):
+    elif "guard_ref" in cap and not (isinstance(cap["guard_ref"], str) and MODULE_ID.fullmatch(cap["guard_ref"])):
         errors.append(f"{where}.guard_ref: must match {MODULE_ID.pattern}")
 
     evidence = cap.get("evidence", [])
@@ -143,7 +145,7 @@ def validate(doc) -> list[str]:
         errors.append("module: required object")
     else:
         _unknown(module, MODULE_KEYS, "module", errors)
-        if not (isinstance(module.get("id"), str) and MODULE_ID.match(module["id"])):
+        if not (isinstance(module.get("id"), str) and MODULE_ID.fullmatch(module["id"])):
             errors.append(f"module.id: must match {MODULE_ID.pattern}")
         if module.get("role") not in ROLES:
             errors.append(f"module.role: must be one of {sorted(ROLES)}")
@@ -174,7 +176,7 @@ def main(argv: list[str]) -> int:
     for name in argv:
         try:
             doc = json.loads(Path(name).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"{name}: cannot read: {exc}")
             rc = 1
             continue

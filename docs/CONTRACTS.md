@@ -5,7 +5,8 @@ Status: draft contract for #1. Interfaces inside it are versioned `0.x` and may 
 Every BORG module (core, node, radio, rotor, guard, audio, actuator) describes itself in a
 **capability manifest**: a transport-independent JSON document conforming to
 [`contracts/capability-manifest.v1.schema.json`](../contracts/capability-manifest.v1.schema.json).
-Examples live in [`contracts/examples/`](../contracts/examples/).
+Examples live in [`contracts/examples/`](../contracts/examples/). `module.id` must be listed in
+[`hardware/registry.json`](../hardware/registry.json) (checked by the tests).
 
 Validate with the standard library only:
 
@@ -27,6 +28,9 @@ and the disagreement is a bug.
 |------|-------------|
 | S1 | Fail-safe default per `safety_class`: `none` → `idle`, `tx` → `rx-inhibited`, `actuator` → `stopped`. |
 | S2 | Every `tx` or `actuator` capability names the local guard module (`guard_ref`) that can inhibit it independently of the network. |
+
+S2 checks only the reference format inside one manifest. That `guard_ref` resolves to a registered module
+with role `guard` is a duty of the core registry (#2).
 
 A manifest only *declares* these properties. The guard state machine (#5) and the hardware
 interlocks enforce them. A valid manifest is no safety approval.

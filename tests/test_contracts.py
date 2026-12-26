@@ -19,10 +19,11 @@ BASE = {
         "guard_ref": "BORG-GUARD-01", "status": "planned",
     }],
 }
+# Fabricated fixture values for tests only, not measurements.
 BENCH = {
     "kind": "bench", "date": "2026-12-26", "ref": "issue #23",
     "hardware_revision": "rev A", "test_setup": "dummy load, scope",
-    "measurements": ["PTT release 12 ms after link loss"], "log_ref": "evidence/log.txt",
+    "measurements": ["FIXTURE: not a real measurement"], "log_ref": "evidence/log.txt",
 }
 
 
@@ -43,6 +44,15 @@ class ExamplesTests(unittest.TestCase):
         for f in files:
             with self.subTest(f.name):
                 self.assertEqual(vm.validate(json.loads(f.read_text())), [])
+
+    def test_example_modules_are_registered(self):
+        reg = {d["id"] for d in json.loads((ROOT / "hardware" / "registry.json").read_text())["devices"]}
+        for f in sorted((ROOT / "contracts" / "examples").glob("*.json")):
+            mid = json.loads(f.read_text())["module"]["id"]
+            if mid.startswith("BORG-GUARD-"):
+                continue  # logical guard module, not a hardware item
+            with self.subTest(f.name):
+                self.assertIn(mid, reg)
 
     def test_schema_file_is_json_and_matches_enums(self):
         schema = json.loads((ROOT / "contracts" / "capability-manifest.v1.schema.json").read_text())
@@ -129,6 +139,21 @@ class StructureTests(unittest.TestCase):
         doc = manifest()
         doc["capabilities"] = ["x"]
         self.assertIn("must be an object", codes(doc))
+
+    def test_trailing_newline_rejected(self):
+        doc = manifest()
+        doc["module"]["id"] = "BORG-TEST-01\n"
+        self.assertIn("module.id", codes(doc))
+        self.assertIn("interface_version", codes(manifest(interface_version="0.1\n")))
+
+    def test_cli_rejects_non_utf8(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as fh:
+            fh.write(b"\xff\xfe{")
+        try:
+            self.assertEqual(vm.main([fh.name]), 1)
+        finally:
+            os.unlink(fh.name)
 
     def test_cli_exit_codes(self):
         ex = str(ROOT / "contracts" / "examples" / "borg-guard-sim.json")
