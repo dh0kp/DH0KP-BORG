@@ -12,6 +12,7 @@ Loopback only. Stops with Ctrl-C. Not a system service (see #24).
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
 import threading
 import time
@@ -20,6 +21,23 @@ from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
 from .registry import Registry
 from .sim import SimulatedNodes, load_manifests
+
+
+def reload_keyring(auth, path) -> bool:
+    """SIGHUP: load the keyring file again. On any error no node is accepted
+    until a valid file is loaded (fail closed); the old keys are not kept, so a
+    broken edit can never leave a revoked key valid."""
+    try:
+        new = NodeKeyring.load(path)
+    except (KeyringError, OSError) as e:
+        auth.replace_keyring(NodeKeyring({}))
+        print(f"borg.core: keyring reload failed, all nodes refused until fixed: {e}",
+              file=sys.stderr, flush=True)
+        return False
+    auth.replace_keyring(new)
+    print(f"borg.core: keyring reloaded, authenticated nodes: {len(new)}",
+          file=sys.stderr, flush=True)
+    return True
 
 
 def main(argv=None) -> int:
@@ -58,6 +76,8 @@ def main(argv=None) -> int:
     sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
                      max_skew_s=args.max_skew).start()
+    if keyring is not None and hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address
     auth = f", authenticated nodes: {len(keyring)}" if keyring is not None else ""
     print(f"borg.core read-only API on http://{host}:{port}/health (simulated nodes: {len(sim.ids)}"

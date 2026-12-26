@@ -480,5 +480,110 @@ class CliTests(TmpDirCase):
             assert_no_secret(self, err)
 
 
+    def test_cli_sighup_revokes(self):
+        path = write_keyring(self.dir)
+        p = self.run_cli("--node-keys", str(path))
+        try:
+            import selectors
+            sel = selectors.DefaultSelector()
+            sel.register(p.stdout, selectors.EVENT_READ)
+            self.assertTrue(sel.select(timeout=10), "CLI printed nothing within 10 s")
+            base = p.stdout.readline().split()[4].rsplit("/", 1)[0]
+            p.stderr.readline()                                    # the no-counters warning
+            node = make_node()
+            node.tick(0.0)
+            client = NodeClient(NODE, TEST_KEY, base)
+            self.assertEqual([c for c, _ in client.flush(node)], [200, 200, 200])
+            write_keyring(self.dir, nodes={OTHER: {"key_hex": OTHER_TEST_KEY.hex()}})
+            p.send_signal(signal.SIGHUP)
+            err = selectors.DefaultSelector()
+            err.register(p.stderr, selectors.EVENT_READ)
+            self.assertTrue(err.select(timeout=10), "no reload message within 10 s")
+            self.assertIn("keyring reloaded, authenticated nodes: 1", p.stderr.readline())
+            code, _ = client.post({"type": "heartbeat", "module_ids": [NODE]})
+            self.assertEqual(code, 401)
+        finally:
+            p.send_signal(signal.SIGINT)
+            self.assertEqual(p.wait(timeout=10), 0)
+            p.communicate(timeout=5)
+
+
+class KeyringReloadTests(ServerCase):
+    """Key rotation and revocation without a restart (#2)."""
+
+    def heartbeat(self, counter, key=TEST_KEY):
+        hb = {"type": "heartbeat", "module_ids": [NODE]}
+        return self.raw("POST", "/v0/nodes/heartbeat", self.signed(hb, counter, key=key))[0]
+
+    def test_revocation(self):
+        self.assertEqual(self.register(NODE, 1)[0], 200)
+        self.srv.auth.replace_keyring(NodeKeyring({OTHER: (OTHER_TEST_KEY, ())}))
+        self.assertEqual(self.heartbeat(2), 401)
+        self.assertEqual(self.srv.auth_rejections[-1], "unknown-node")
+
+    def test_rotation_keeps_counters(self):
+        self.assertEqual(self.register(NODE, 5)[0], 200)
+        new_key = b"rotated-test-only-key-not-secret"
+        self.srv.auth.replace_keyring(NodeKeyring({NODE: (new_key, (GUARD,))}))
+        self.assertEqual(self.heartbeat(6), 401)                  # old key no longer valid
+        self.assertEqual(self.srv.auth_rejections[-1], "mac")
+        self.assertEqual(self.heartbeat(5, key=new_key), 401)     # counter survives the rotation
+        self.assertEqual(self.srv.auth_rejections[-1], "replay")
+        self.assertEqual(self.heartbeat(7, key=new_key), 200)
+
+    def test_modules_come_from_the_verifying_keyring(self):
+        # The wall clock is read after the MAC check: a reload at exactly that
+        # moment must not mix the two keyrings in one verification.
+        smaller = NodeKeyring({NODE: (TEST_KEY, ())})
+        holder = {}
+
+        def clock_that_reloads():
+            holder["auth"].replace_keyring(smaller)
+            return T0
+        auth = holder["auth"] = Authenticator(self.keyring, wall_clock=clock_that_reloads)
+        v = auth.verify(self.signed({"type": "heartbeat", "module_ids": [NODE]}, 1))
+        self.assertIs(auth.keyring, smaller)
+        self.assertEqual(v.modules, frozenset({NODE, GUARD}))
+
+    def test_server_uses_the_verifying_keyring(self):
+        self.assertEqual(self.register(NODE, 1)[0], 200)
+        smaller = NodeKeyring({NODE: (TEST_KEY, ())})
+        auth = self.srv.auth
+
+        def clock_that_reloads():
+            auth.replace_keyring(smaller)
+            return T0
+        auth.wall_clock = clock_that_reloads
+        code, _, body, _ = self.register(GUARD, 2)
+        self.assertEqual((code, body), (200, {"ok": True, "module": GUARD}))
+        self.assertIs(auth.keyring, smaller)
+        with self.assertRaises(TypeError):
+            auth.replace_keyring({NODE: (TEST_KEY, ())})
+
+    def test_reload_fails_closed(self):
+        from borg.core.__main__ import reload_keyring
+        import contextlib
+        import io
+        path = write_keyring(self.dir)
+        self.assertEqual(self.register(NODE, 1)[0], 200)
+        for name, breakit in (("0644", lambda: os.chmod(path, 0o644)),
+                              ("json", lambda: path.write_text("{")),
+                              ("missing", lambda: path.unlink())):  # path is rebound below
+            with self.subTest(broken=name):
+                breakit()
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertFalse(reload_keyring(self.srv.auth, path))
+                self.assertIn("all nodes refused", err.getvalue())
+                assert_no_secret(self, err.getvalue())
+                self.assertEqual(len(self.srv.auth.keyring), 0)
+                self.assertEqual(self.heartbeat(100), 401)        # old key not kept
+                self.assertEqual(self.srv.auth_rejections[-1], "unknown-node")
+                path = write_keyring(self.dir, nodes={NODE: {"key_hex": TEST_KEY.hex()}})
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertTrue(reload_keyring(self.srv.auth, path))
+                self.assertEqual(len(self.srv.auth.keyring), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

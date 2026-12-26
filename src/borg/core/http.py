@@ -213,7 +213,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Checks that need no registry state run before the lock; only the
         registry write happens under it."""
         body = v.body
-        owned = self.server.auth.keyring.modules_of(v.node_id)
+        owned = v.modules
         if body.get("type") != kind:
             return self._post_auth_reject(400, "type-mismatch", "bad request")
         if kind == "register":
