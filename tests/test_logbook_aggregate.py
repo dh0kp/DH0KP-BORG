@@ -1,0 +1,145 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Aggregate export, contract borg.logbook.aggregate v1 (#31, #25): counts only,
+never approved for publication by itself."""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg.logbook import Entry, Kind, Logbook, Path, aggregate  # noqa: E402
+
+T0 = datetime(2027, 4, 1, 12, 0, tzinfo=timezone.utc)
+GEN = datetime(2027, 5, 1, 8, 0, tzinfo=timezone.utc)
+PRIVATE = ("Q0TEST", "Q1TEST", "Q2TEST", "JO31", "private note", "u-trainee-1", "DB0SE")
+
+
+def entries():
+    """A synthetic logbook: 4 SWL on 2 m FM via repeater, 1 SWL on 70 cm, 3 RX events,
+    one candidate and 3 confirmed QSOs (one with QSL)."""
+    lb = Logbook()
+    for i in range(4):
+        lb.add(Entry(kind=Kind.SWL, start_utc=T0 + timedelta(minutes=i), call_raw="Q0TEST",
+                     rx_mhz=145.6, mode="fm", path=Path.REPEATER, repeater_id="DB0SE",
+                     notes="private note", owner_id="u-trainee-1",
+                     extra={"MY_GRIDSQUARE": "JO31"}))
+    lb.add(Entry(kind=Kind.SWL, start_utc=T0, call_raw="Q1TEST", rx_mhz=438.95, mode="FM"))
+    for i in range(3):
+        lb.add(Entry(kind=Kind.RX_EVENT, start_utc=T0 + timedelta(hours=i), rx_mhz=145.6,
+                     mode="FM", path=Path.REPEATER, repeater_id="DB0SE"))
+    for i in range(4):
+        eid = lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=T0 + timedelta(days=40, minutes=i),
+                           call_raw="Q2TEST", tx_mhz=144.3, rx_mhz=144.3, mode="SSB",
+                           path=Path.DIRECT))
+        if i < 3:
+            lb.confirm_qso(eid, operator="op-1", own_call="Q9OWN", at=T0 + timedelta(days=41))
+    e = lb.entries(Kind.QSO)[0]
+    lb.correct(e.id, by="operator", reason="QSL card", qsl_rcvd=True)
+    return lb.entries()
+
+
+class AggregateTests(unittest.TestCase):
+    def setUp(self):
+        self.doc = aggregate.build(entries(), generated_utc=GEN)
+
+    def test_counts_and_reached(self):
+        d = self.doc
+        self.assertEqual(d["totals"], {"rx_event": 3, "swl": 5, "qso_candidate": 1, "qso": 3})
+        self.assertEqual(d["reached"], {"qso_operator_confirmed": 3, "qsl_received": 1})
+        self.assertIn({"kind": "swl", "band": "2m", "mode": "FM", "path": "repeater",
+                       "count": 4}, d["cells"])
+        self.assertIn({"kind": "qso", "band": "2m", "mode": "SSB", "path": "direct",
+                       "count": 3}, d["cells"])
+        self.assertEqual(aggregate.validate(d), [])
+
+    def test_small_cells_are_suppressed(self):
+        d = self.doc
+        self.assertTrue(all(c["count"] >= 3 for c in d["cells"]))
+        # 70 cm SWL (1) and the candidate (1) are hidden
+        self.assertEqual(d["suppressed"], {"cells": 2, "entries": 2})
+        self.assertFalse(any(c["band"] == "70cm" for c in d["cells"]))
+        self.assertFalse(any(c["kind"] == "qso_candidate" for c in d["cells"]))
+
+    def test_nothing_private_in_the_document(self):
+        text = json.dumps(self.doc)
+        for s in PRIVATE:
+            self.assertNotIn(s, text)
+        self.assertNotIn("12:0", text)                     # no times of entries
+        self.assertEqual(self.doc["period"], {"first_month": "2027-04", "last_month": "2027-05"})
+
+    def test_never_approved_and_countries_unknown(self):
+        self.assertIs(self.doc["publication"]["approved"], False)
+        self.assertEqual(self.doc["countries"]["status"], "unknown")
+
+    def test_validate_catches_tampering(self):
+        cases = {
+            "approved": lambda d: d["publication"].__setitem__("approved", True),
+            "small cell": lambda d: d["cells"].append(
+                {"kind": "swl", "band": "6m", "mode": "FM", "path": "direct", "count": 1}),
+            "extra key": lambda d: d.__setitem__("calls", ["Q0TEST"]),
+            "cell key": lambda d: d["cells"][0].__setitem__("call", "Q0TEST"),
+            "reached": lambda d: d["reached"].__setitem__("qso_operator_confirmed", 4),
+            "sum": lambda d: d["suppressed"].__setitem__("entries", 0),
+            "country": lambda d: d["countries"].__setitem__("status", "known"),
+            "day": lambda d: d["period"].__setitem__("first_month", "2027-04-01"),
+            "qsl": lambda d: d["reached"].__setitem__("qsl_received", 9),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                d = json.loads(json.dumps(self.doc))
+                change(d)
+                self.assertNotEqual(aggregate.validate(d), [])
+
+    def test_empty_logbook(self):
+        d = aggregate.build([], generated_utc=GEN)
+        self.assertIsNone(d["period"])
+        self.assertEqual(sum(d["totals"].values()), 0)
+        self.assertEqual(aggregate.validate(d), [])
+
+    def test_min_cell_one_shows_everything(self):
+        d = aggregate.build(entries(), generated_utc=GEN, min_cell=1)
+        self.assertEqual(d["suppressed"], {"cells": 0, "entries": 0})
+        for bad in (0, -1, True, 2.5):
+            with self.subTest(min_cell=bad), self.assertRaises(ValueError):
+                aggregate.build([], generated_utc=GEN, min_cell=bad)
+        with self.assertRaises(ValueError):
+            aggregate.build([], generated_utc=datetime(2027, 5, 1))
+
+    def test_schema_file_matches(self):
+        schema = json.loads((ROOT / "contracts/logbook-aggregate.v1.schema.json").read_text())
+        self.assertEqual(set(schema["required"]), set(self.doc))
+        self.assertFalse(schema["additionalProperties"])
+        self.assertIs(schema["properties"]["publication"]["properties"]["approved"]["const"],
+                      False)
+        self.assertEqual(set(schema["properties"]["cells"]["items"]["required"]),
+                         set(self.doc["cells"][0]))
+
+
+class AggregateCliTests(unittest.TestCase):
+    def test_cli_writes_valid_document(self):
+        with tempfile.TemporaryDirectory() as d:
+            db, out = os.path.join(d, "log.sqlite"), os.path.join(d, "agg.json")
+            env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+            base = [sys.executable, "-m", "borg.logbook", "--db", db]
+            for i in range(3):
+                r = subprocess.run(base + ["add-swl", "--utc", f"2027-04-01T12:0{i}:00Z",
+                                           "--freq-mhz", "145.6", "--mode", "FM", "--call",
+                                           "Q0TEST"], capture_output=True, text=True, env=env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(base + ["aggregate", "--out", out], capture_output=True,
+                               text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            doc = json.loads(pathlib.Path(out).read_text())
+        self.assertEqual(aggregate.validate(doc), [])
+        self.assertEqual(doc["totals"]["swl"], 3)
+        self.assertNotIn("Q0TEST", json.dumps(doc))
+
+
+if __name__ == "__main__":
+    unittest.main()

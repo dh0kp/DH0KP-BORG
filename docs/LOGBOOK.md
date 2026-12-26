@@ -108,3 +108,18 @@ This says nothing about iGates.
 **Limits:**
 - **Time:** `capture_timed(decode_samples_timed(...), start_utc)` logs each frame at the moment its closing flag ended. The time is derived from the sample position, so it is only as good as `start_utc` and the sample clock of the recording.
 - **Not physical:** everything here has been checked in simulation only.
+
+## Aggregate export (`python -m borg.logbook aggregate`, #31, #25)
+
+The aggregate export is the counts-only input for the public status and WORLD MAP pages (#25). Contract: `contracts/logbook-aggregate.v1.schema.json`. The cross-field rules are checked by `borg.logbook.aggregate.validate`.
+
+**What it contains:**
+- **Totals:** one per kind (`rx_event`, `swl`, `qso_candidate`, `qso`).
+- **Cells:** counts per (kind, band, mode, path). A cell with fewer than `min_cell` entries (default 3) is not shown; it is only counted in `suppressed`.
+- **`reached`:** counts **operator-confirmed QSOs** only, and QSLs among them. Receptions and candidates are never counted as reached.
+- **`period`:** the first and last **month** only.
+- **`countries`:** `unknown` until a country/DXCC catalogue with a clear licence exists.
+
+**What it never contains:** callsigns, locators, notes, ids, owners, repeater ids, APP fields or times of entries.
+
+**Not a publication:** every document says `publication.approved: false`. Only the #25 privacy gate, decided by a person, can approve one. The command writes a local file or stdout and uploads nothing.

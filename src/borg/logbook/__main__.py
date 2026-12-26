@@ -14,9 +14,11 @@ station is an `swl`. Times must carry an explicit UTC offset.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from datetime import datetime, timezone
 
-from . import Entry, Kind, Logbook, LogbookError, Path, adif
+from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate
 
 
 def _add(lb: Logbook, args, kind: Kind) -> int:
@@ -65,6 +67,19 @@ def _export(lb: Logbook, args) -> int:
     return 0
 
 
+def _aggregate(lb: Logbook, args) -> int:
+    """Counts-only document (contract borg.logbook.aggregate v1). Not a publication."""
+    doc = aggregate.build(_owner_filter(lb.entries(), args.owner),
+                          generated_utc=datetime.now(timezone.utc), min_cell=args.min_cell)
+    text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="borg.logbook", description=__doc__.splitlines()[0])
     ap.add_argument("--db", required=True, help="SQLite logbook file (created if missing)")
@@ -88,6 +103,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("export-adif")
     p.add_argument("--out")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    p = sub.add_parser("aggregate", help="counts-only JSON for the #25 privacy gate; "
+                                         "never approved for publication by itself")
+    p.add_argument("--out")
+    p.add_argument("--min-cell", type=int, default=aggregate.DEFAULT_MIN_CELL)
+    p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     args = ap.parse_args(argv)
     try:
         lb = Logbook(args.db)
@@ -101,6 +121,8 @@ def main(argv=None) -> int:
             return _add(lb, args, Kind.SWL)
         if args.cmd == "list":
             return _list(lb, args)
+        if args.cmd == "aggregate":
+            return _aggregate(lb, args)
         return _export(lb, args)
     except (LogbookError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

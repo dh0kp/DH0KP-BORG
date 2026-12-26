@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/logbook-aggregate.v1.schema.json",
+  "title": "BORG logbook aggregate export v1 (#31, #25)",
+  "description": "Counts only. No callsigns, locators, notes, ids, owners or exact times. Not a publication: publication.approved is always false; approval happens only in the #25 privacy gate. Cells below min_cell are folded into 'suppressed'. Cross-field rules (totals = cells + suppressed, reached = confirmed QSOs) are checked by borg.logbook.aggregate.validate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "generated_utc", "period", "publication", "min_cell", "totals", "reached", "cells", "suppressed", "countries"],
+  "properties": {
+    "contract": {"const": "borg.logbook.aggregate"},
+    "version": {"const": 1},
+    "generated_utc": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "period": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "additionalProperties": false, "required": ["first_month", "last_month"],
+         "properties": {"first_month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"},
+                        "last_month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"}}}
+      ]
+    },
+    "publication": {
+      "type": "object", "additionalProperties": false, "required": ["approved", "gate"],
+      "properties": {"approved": {"const": false},
+                     "gate": {"const": "#25 privacy gate, decided by a person"}}
+    },
+    "min_cell": {"type": "integer", "minimum": 1},
+    "totals": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rx_event", "swl", "qso_candidate", "qso"],
+      "properties": {"rx_event": {"type": "integer", "minimum": 0}, "swl": {"type": "integer", "minimum": 0},
+                     "qso_candidate": {"type": "integer", "minimum": 0}, "qso": {"type": "integer", "minimum": 0}}
+    },
+    "reached": {
+      "type": "object", "additionalProperties": false, "required": ["qso_operator_confirmed", "qsl_received"],
+      "properties": {"qso_operator_confirmed": {"type": "integer", "minimum": 0},
+                     "qsl_received": {"type": "integer", "minimum": 0}}
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["kind", "band", "mode", "path", "count"],
+        "properties": {"kind": {"enum": ["rx_event", "swl", "qso_candidate", "qso"]},
+                       "band": {"type": "string"}, "mode": {"type": "string"},
+                       "path": {"enum": ["direct", "repeater", "network-linked", "unknown"]},
+                       "count": {"type": "integer", "minimum": 1}}
+      }
+    },
+    "suppressed": {
+      "type": "object", "additionalProperties": false, "required": ["cells", "entries"],
+      "properties": {"cells": {"type": "integer", "minimum": 0}, "entries": {"type": "integer", "minimum": 0}}
+    },
+    "countries": {
+      "type": "object", "additionalProperties": false, "required": ["status", "reason"],
+      "properties": {"status": {"const": "unknown"}, "reason": {"type": "string"}}
+    }
+  }
+}
