@@ -97,6 +97,41 @@ class PacketSwlTests(unittest.TestCase):
         ids = [self.cap.capture(f, T0 + timedelta(seconds=i)) for i, f in enumerate(frames)]
         self.assertEqual(sum(i is not None for i in ids), 1)   # digi copy deduplicated
 
+    def test_id_does_not_depend_on_info(self):
+        # The stored id must not let anyone confirm a guessed info content.
+        other = Frame(src="Q0TEST", dest="APZBRG", src_ssid=9, info=b">something else")
+        self.assertEqual(self.cap.entry_for(F_DIRECT, T0).id, self.cap.entry_for(other, T0).id)
+        self.assertNotEqual(self.cap.entry_for(F_DIRECT, T0).id,
+                            self.cap.entry_for(F_DIRECT, T0 + timedelta(seconds=1)).id)
+
+    def test_linked_channel_keeps_its_path(self):
+        for cat, expected in ((PathCategory.INTERNET_LINKED, "network-linked"),
+                              (PathCategory.REPEATER, "repeater")):
+            with self.subTest(channel=cat):
+                ch = ActiveChannel(438_000_000, "FM", cat, RADIO_PROFILES["uv5r-class-sim"],
+                                   repeater_id="Q2RPT" if cat is PathCategory.REPEATER else None)
+                e = PacketCapture(Logbook(), ch).entry_for(F_DIGI, T0)
+                self.assertEqual(e.path.value, expected)
+                self.assertEqual(e.repeater_id, ch.repeater_id)
+                self.assertEqual(e.extra["APP_BORG_AX25_PATH"], "Q1DIGI*,WIDE2-1")
+
+    def test_unreplaced_alias_is_not_a_repeater_id(self):
+        for alias in (Digi("WIDE1", 0, True), Digi("WIDE2", 1, True), Digi("RELAY", 0, True),
+                      Digi("TRACE3", 2, True)):
+            with self.subTest(alias=alias.label()):
+                f = Frame(src="Q0TEST", dest="APZBRG", info=b"x", path=(alias,))
+                e = self.cap.entry_for(f, T0)
+                self.assertEqual((e.path.value, e.repeater_id), ("repeater", None))
+
+    def test_path_label_marks_only_last_repeated(self):
+        f = Frame(src="Q0TEST", dest="APZBRG", info=b"x",
+                  path=(Digi("Q1DIGI", 0, True), Digi("Q2DIGI", 0, True), Digi("WIDE2", 1)))
+        e = self.cap.entry_for(f, T0)
+        self.assertEqual(e.extra["APP_BORG_AX25_PATH"], "Q1DIGI,Q2DIGI*,WIDE2-1")
+        self.assertEqual(e.extra["APP_BORG_AX25_PATH"], f.tnc2().split(">", 1)[1].split(":")[0]
+                         .split(",", 1)[1])
+        self.assertEqual(e.repeater_id, "Q2DIGI")
+
     def test_adif_export_has_no_info_and_no_qso(self):
         e = self.lb.get(self.cap.capture(F_DIRECT, T0))
         adif = export_adif([e])

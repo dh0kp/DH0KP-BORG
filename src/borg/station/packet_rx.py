@@ -10,29 +10,57 @@ stored is deliberately small:
 * destination, digipeater path and info length as APP fields,
 * *not* the info field itself, so no third-party APRS positions or messages.
 
-A frame that a digipeater has repeated is logged with path `repeater` and the
-last repeating digipeater as `repeater_id`; otherwise the channel's path is used.
+On a DIRECT channel, a frame that a digipeater has repeated is logged with path
+`repeater`; `repeater_id` is the last repeating digipeater if that is a station
+callsign, and None for an unreplaced alias (WIDEn-N, TRACEn-N, RELAY, ...). On a
+repeater or internet-linked channel the channel's path is kept, so network
+information is not lost; the digipeater path stays in an APP field either way.
+
 The same frame (source, destination, info) heard again within `window_s`, e.g.
-as a digipeated copy, is logged once. Ids are deterministic, so re-running the
-same capture adds nothing. Sources that are not callsign-shaped (tactical
-calls, "WX", ...) are counted and not logged.
+as a digipeated copy, is logged once. That comparison uses a hash of the info
+field held in memory only. The stored entry id is derived from what is stored
+anyway (source, frequency, sender, destination, time), never from the info
+field, so an entry cannot be used to confirm a guessed info content. Ids are
+deterministic, so re-running the same capture adds nothing; two different
+frames from the same sender to the same destination within the same second
+(the logbook stores whole seconds) share an id; the second one counts as
+`already_logged`. Sources that are not callsign-shaped
+(tactical calls, "WX", ...) are counted and not logged.
 """
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from borg.logbook import Entry, Kind, Logbook, LogbookError
 from borg.logbook.model import Path, normalize_call
-from borg.packet import Frame
+from borg.packet import Digi, Frame
 
-from .path import to_logbook
+from .path import PathCategory, to_logbook
 from .rx import ActiveChannel
 
 DECODER_ID = "borg.packet.demod/1"
 _ID_NS = uuid.UUID("5b0f0a3e-3c1d-4c55-9a52-30b0a9f1c002")  # packet SWL ids
+# Generic path aliases that a digipeater did not replace by its own callsign.
+_ALIAS = re.compile(r"(WIDE|TRACE)[1-7]?|RELAY|ECHO|GATE|TEMP[1-7]?|NOGATE|RFONLY")
+
+
+def _station_call(d: Digi) -> str | None:
+    if _ALIAS.fullmatch(d.call):
+        return None
+    try:
+        return normalize_call(d.call)
+    except ValueError:
+        return None
+
+
+def _path_label(path: tuple[Digi, ...]) -> str:
+    """TNC2 convention: `*` only after the last digipeater that has repeated."""
+    last = max((i for i, d in enumerate(path) if d.repeated), default=-1)
+    return ",".join(d.label() + ("*" if i == last else "") for i, d in enumerate(path))
 
 
 @dataclass
@@ -64,13 +92,12 @@ class PacketCapture:
         except ValueError:
             return None
         repeated = [d for d in f.path if d.repeated]
-        if repeated:
-            path, rep_id = Path.REPEATER, repeated[-1].label()
+        if repeated and self.ch.path is PathCategory.DIRECT:
+            path, rep_id = Path.REPEATER, _station_call(repeated[-1])
         else:
             path, rep_id = to_logbook(self.ch.path), self.ch.repeater_id
         extra = {"APP_BORG_AX25_DEST": f.dest + (f"-{f.dest_ssid}" if f.dest_ssid else ""),
-                 "APP_BORG_AX25_PATH": ",".join(d.label() + ("*" if d.repeated else "")
-                                                for d in f.path),
+                 "APP_BORG_AX25_PATH": _path_label(f.path),
                  "APP_BORG_AX25_INFO_LEN": str(len(f.info)),
                  "APP_BORG_PACKET_DECODER": DECODER_ID,
                  "APP_BORG_RADIO_PROFILE": self.ch.radio.id}
@@ -80,8 +107,9 @@ class PacketCapture:
                   mode="PKT", path=path, repeater_id=rep_id, source=self.source,
                   confidence=1.0, notes="AX.25 UI frame heard (FCS ok); info field not stored",
                   extra=extra).validated()
-        key = "|".join((self.source, str(self.ch.rx_hz), *map(str, self._content_key(f)),
-                        e.start_utc.isoformat()))
+        # Only stored values go into the id; never the info field or a hash of it.
+        key = "|".join((self.source, str(self.ch.rx_hz), f.src, str(f.src_ssid), f.dest,
+                        str(f.dest_ssid), e.start_utc.isoformat()))
         return replace(e, id=str(uuid.uuid5(_ID_NS, key)))
 
     def capture(self, f: Frame, at_utc: datetime) -> str | None:

@@ -92,9 +92,16 @@ Limits:
 
 **What is not stored:** the **info field itself**, so no third-party APRS positions, messages or comments.
 
-**Path:** a frame that a digipeater has repeated is logged as `repeater`, with the last repeating digipeater as `repeater_id`. Otherwise the channel's path is used. This says nothing about iGates or internet links.
+**Path:** on a direct channel, a frame that a digipeater has repeated is logged as `repeater`.
+- **`repeater_id`:** the last repeating digipeater, if it is a station callsign. It stays empty for an unreplaced alias such as `WIDE1*`, `TRACE3-2*` or `RELAY*`.
+- **Repeater or internet-linked channel:** the channel's path is kept, so no network information is lost.
+- **Always:** the digipeater path is in `APP_BORG_AX25_PATH`, in TNC2 style with `*` only after the last repeating digipeater.
 
-**Duplicates:** the same frame (source, destination and info) heard again within 30 s, typically a digipeated copy, is logged once. Ids are deterministic, so re-running a capture adds nothing.
+This says nothing about iGates.
+
+**Duplicates:** the same frame (source, destination and info) heard again within 30 s, typically a digipeated copy, is logged once. That comparison uses a hash of the info field held **in memory only**.
+
+**Entry id:** derived from values that are stored anyway (source, frequency, sender, destination, second), never from the info field. A stored entry therefore cannot be used to confirm a guessed info content. Ids are deterministic, so re-running a capture adds nothing. Two different frames from the same sender to the same destination within the same second share an id, and the second one counts as `already_logged`.
 
 **Skipped:** sources that are not callsign-shaped (tactical calls, `WX`, …) are counted in `stats.non_callsign` and not logged.
 
