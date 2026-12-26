@@ -96,3 +96,19 @@ This is the only logbook data meant to leave the station: counts only, in closed
 ## Board profile (`borg.board-profile` v1, #22)
 
 A board profile describes one board family and its pin classes; a pin assignment is checked against it without hardware. A `tx` or `actuator` signal never goes on a strapping pin or on a pin that is active during boot. Details are in [hardware/README.md](../hardware/README.md#board-profiles-and-pin-checks-hardwareboards-22). Decision record: [ADR-0010](adr/0010-board-profiles-and-pin-checks.md).
+
+## HQF report (`borg.hqf-report` v1, #22)
+
+A hardware qualification report lists, for one board profile and one firmware build (version and build hash), the tests a qualification firmware or a simulation ran. Each test has a result: `PASS`, `FAIL`, `SKIP` or `UNKNOWN`, and `SKIP`/`UNKNOWN` need a reason. `borg.hqf.validate` (CLI `tools/validate_hqf.py`) never raises and checks:
+- **Synthetic and real apart:** `context.kind` is `simulation`, `ci` or `bench`.
+  - Only bench reports may carry `hardware_revision`, `test_setup`, `log_ref` and `calibration`, and they must carry the first three.
+  - Every bench `PASS`/`FAIL` needs measurements (rule E1).
+- **No identifying or raw data:** closed field sets, texts of at most 200 characters, and a scan that refuses:
+  - MAC addresses and MAC CRCs,
+  - local device paths (`/dev/…`, `COMn`),
+  - USB serial numbers,
+  - hex or base64 runs longer than a SHA-256 hash.
+- **Calibration apart:** device-specific values (`adc_vref_mv`) sit in their own `calibration` block, never in the generic part.
+- **Never an acceptance:** `summary()` reports counts and whether a report is bench evidence; `acceptance` is always false. Acceptance stays with the review and the operator (AGENTS.md).
+
+Example: [`contracts/hqf-examples/esp32-classic-sim.json`](../contracts/hqf-examples/esp32-classic-sim.json). It is a simulated report, not a measurement. There is no JSON Schema file for this contract yet; the rules are in `borg.hqf`.

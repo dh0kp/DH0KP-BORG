@@ -1,0 +1,13 @@
+{
+  "contract": "borg.hqf-report",
+  "version": 1,
+  "board_profile": "ESP32-CLASSIC-4M-UFL",
+  "firmware": {"version": "0.0.0-sim", "build_hash": "0000000000000000000000000000000000000000"},
+  "context": {"kind": "simulation", "date": "2026-12-26", "ref": "example only, no device (#22)"},
+  "tests": [
+    {"id": "chip.detect", "result": "PASS", "detail": "simulated ESP32-D0WD-V3 v3.1"},
+    {"id": "flash.detect", "result": "PASS", "detail": "simulated JEDEC 0xC4/0x6016, 4 MB"},
+    {"id": "psram.detect", "result": "UNKNOWN", "reason": "not detectable in simulation"},
+    {"id": "watchdog.reset", "result": "SKIP", "reason": "needs a device and a separate GO"}
+  ]
+}
