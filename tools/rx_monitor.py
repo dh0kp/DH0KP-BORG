@@ -25,9 +25,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
+from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
 CLIP = 32000
+# The page has inline script and style and no third-party content; it may only talk to itself.
+CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def level(pcm: bytes) -> tuple[float, float, int]:
@@ -50,10 +54,27 @@ class Hub:
         self.listeners: list[queue.Queue] = []
         self.lock = threading.Lock()
         self.status = {"peak_dbfs": None, "rms_dbfs": None, "clipped": 0, "overruns": 0,
-                       "seconds": 0, "max_peak_dbfs": -120.0}
+                       "seconds": 0, "max_peak_dbfs": -120.0, "error": None}
 
     def run(self):
-        sec = {"peak": -120.0, "rms": [], "clip": 0, "t": time.time()}
+        """Capture until the source fails; then the status says so and listeners end."""
+        try:
+            self._run()
+        except Exception as e:                  # e.g. ENODEV when the USB card is pulled
+            self.status.update(error=f"{type(e).__name__}: {e}", peak_dbfs=None, rms_dbfs=None)
+            print(f"rx_monitor: capture stopped: {self.status['error']}", file=sys.stderr, flush=True)
+            if self.log_path:
+                with open(self.log_path, "a") as f:
+                    f.write(json.dumps({"t": round(time.time(), 1), **self.status}) + "\n")
+            with self.lock:
+                for q in self.listeners:
+                    try:
+                        q.put_nowait(None)
+                    except queue.Full:
+                        pass
+
+    def _run(self):
+        sec = {"peak": -120.0, "ms": [], "clip": 0, "t": time.time()}
         while True:
             pcm = self.source.read()
             with self.lock:
@@ -64,9 +85,10 @@ class Hub:
                         pass
             p, r, c = level(pcm)
             sec["peak"], sec["clip"] = max(sec["peak"], p), sec["clip"] + c
-            sec["rms"].append(r)
+            sec["ms"].append((10 ** (r / 20)) ** 2 if r > -120 else 0.0)
             if time.time() - sec["t"] >= 1.0:
-                rms = round(max(sec["rms"]), 1)
+                ms = sum(sec["ms"]) / len(sec["ms"])       # RMS over the whole second
+                rms = round(10 * math.log10(ms), 1) if ms > 0 else -120.0
                 self.status.update(peak_dbfs=sec["peak"], rms_dbfs=rms, clipped=sec["clip"],
                                    overruns=getattr(self.source, "overruns", 0),
                                    seconds=self.status["seconds"] + 1,
@@ -74,10 +96,12 @@ class Hub:
                 if self.log_path:
                     with open(self.log_path, "a") as f:
                         f.write(json.dumps({"t": round(sec["t"], 1), **self.status}) + "\n")
-                sec = {"peak": -120.0, "rms": [], "clip": 0, "t": time.time()}
+                sec = {"peak": -120.0, "ms": [], "clip": 0, "t": time.time()}
 
     def subscribe(self) -> queue.Queue:
         q = queue.Queue(maxsize=64)
+        if self.status["error"]:
+            q.put(None)
         with self.lock:
             self.listeners.append(q)
         return q
@@ -113,7 +137,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <p>Nur Empfang. Audio vom Funkgerät über den Aufnahmekanal der Soundkarte. Ziel: Spitzen um −6 dBFS, kein Clipping.</p>
 <button id="go">Mithören starten</button> <label>Lautstärke <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
-<table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
+<table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
@@ -134,7 +158,7 @@ an.getByteFrequencyData(d);g.drawImage(c,0,0,c.width,c.height-1,0,1,c.width,c.he
 const bins=Math.floor(3000/(RATE/an.fftSize));for(let x=0;x<c.width;x++){const v=d[Math.floor(x*bins/c.width)];
 g.fillStyle=`rgb(${v},${Math.max(0,v-80)*1.5},${255-v})`;g.fillRect(x,0,1,1);}requestAnimationFrame(draw);}
 document.getElementById('go').onclick=e=>{e.target.disabled=true;start();};
-setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
+setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
@@ -147,28 +171,34 @@ def handler(hub):
         def log_message(self, *a):
             pass
 
-        def _send(self, body, ctype):
-            self.send_response(200)
+        timeout = 10            # a stalled client cannot hold a handler thread forever
+
+        def _headers(self, code, ctype):
+            self.send_response(code)
             self.send_header("Content-Type", ctype)
-            self.send_header("Cache-Control", "no-store")
+            for k, v in (("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
+                         ("Referrer-Policy", "no-referrer"), ("Cache-Control", "no-store")):
+                self.send_header(k, v)
             self.end_headers()
+
+        def _send(self, body, ctype, code=200):
+            self._headers(code, ctype)
             self.wfile.write(body)
 
         def do_GET(self):
+            if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
+                return self._send(b"misdirected request\n", "text/plain", 421)   # DNS rebinding
             if self.path == "/":
                 return self._send(PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/status":
                 return self._send(json.dumps(hub.status).encode(), "application/json")
             if self.path != "/pcm":
                 return self.send_error(404)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
+            self._headers(200, "application/octet-stream")
             q = hub.subscribe()
             try:
-                while True:
-                    self.wfile.write(q.get())
+                while (pcm := q.get()) is not None:
+                    self.wfile.write(pcm)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             finally:
@@ -186,12 +216,16 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     source = TestTone() if a.test_tone else Capture(a.device, RATE, 1, PERIOD)
     hub = Hub(source, a.log)
-    threading.Thread(target=hub.run, daemon=True).start()
+    capture = threading.Thread(target=hub.run, daemon=True)
+    capture.start()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub))
     srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"RX monitor on http://127.0.0.1:{a.port}/ ({a.device or 'test tone'})", flush=True)
-    srv.serve_forever()
-    return 0
+    capture.join()                       # returns only when the capture failed
+    time.sleep(2)                        # let browsers read the error status once
+    srv.shutdown()
+    return 1
 
 
 if __name__ == "__main__":

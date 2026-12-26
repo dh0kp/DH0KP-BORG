@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """RX monitor (#23): capture is receive-only, levels, web endpoints. No audio device needed."""
 import array
+import http.client
 import importlib.util
 import json
 import pathlib
 import struct
 import sys
 import threading
+import time
 import unittest
 import urllib.request
 
@@ -22,7 +24,7 @@ spec.loader.exec_module(M)
 
 class CaptureTests(unittest.TestCase):
     def test_only_capture_devices(self):
-        for dev in ("/dev/snd/pcmC1D0p", "/dev/snd/controlC1", "/dev/dsp", "/dev/snd/pcmC1D0c/../pcmC1D0p",
+        for dev in ("/dev/snd/pcmC1D0c\n", "/dev/snd/pcmC1D0p", "/dev/snd/controlC1", "/dev/dsp", "/dev/snd/pcmC1D0c/../pcmC1D0p",
                     "pcmC1D0c"):
             with self.subTest(dev=dev), self.assertRaises(A.CaptureError):
                 A.Capture(dev)
@@ -52,6 +54,29 @@ class CaptureTests(unittest.TestCase):
 
 
 class LevelTests(unittest.TestCase):
+    def test_rms_over_the_second(self):
+        class Two:
+            overruns, n = 0, 0
+
+            def read(self):
+                self.n += 1
+                if self.n > 30:
+                    raise OSError(5, "stop")
+                time.sleep(0.04)
+                v = 16384 if self.n % 2 else 0                 # half the periods loud, half silent
+                return array.array("h", [v, -v] * 512).tobytes()
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "levels.jsonl"
+            hub = M.Hub(Two(), str(path))
+            hub.run()
+            first = json.loads(path.read_text().splitlines()[0])
+        self.assertIsNotNone(hub.status["error"])
+        self.assertEqual(first["peak_dbfs"], -6.0)
+        # Half the periods at -6 dBFS, half silent: RMS over the second is about -9 dBFS,
+        # not the -6 dBFS of the loudest period.
+        self.assertAlmostEqual(first["rms_dbfs"], -9.0, delta=0.6)
+
     def test_levels(self):
         full = array.array("h", [32767, -32768] * 100).tobytes()
         p, r, c = M.level(full)
@@ -85,10 +110,54 @@ class WebTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def _serve(self, hub):
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(hub))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def test_foreign_host_header_is_refused(self):
+        srv = self._serve(M.Hub(M.TestTone()))
+        port = srv.server_address[1]
+        for host, code in (("evil.example", 421), (f"evil.example:{port}", 421),
+                           (f"127.0.0.1:{port}", 200), (f"localhost:{port}", 200)):
+            with self.subTest(host=host):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("GET", "/status", headers={"Host": host})
+                r = c.getresponse()
+                self.assertEqual(r.status, code)
+                if code == 200:
+                    self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
+                c.close()
+
     def test_binds_loopback_only(self):
         src = (ROOT / "tools/rx_monitor.py").read_text()
         self.assertIn('ThreadingHTTPServer(("127.0.0.1", a.port)', src)
         self.assertNotIn("0.0.0.0", src)
+
+    def test_capture_failure_is_reported(self):
+        class Broken:
+            overruns = 0
+
+            def __init__(self):
+                self.n = 0
+
+            def read(self):
+                self.n += 1
+                if self.n > 3:
+                    raise OSError(19, "No such device")
+                return bytes(2048)
+        hub = M.Hub(Broken())
+        srv = self._serve(hub)
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        hub.run()                                   # returns after the failure
+        s = json.loads(urllib.request.urlopen(base + "/status", timeout=5).read())
+        self.assertIn("No such device", s["error"])
+        self.assertIsNone(s["peak_dbfs"])
+        with urllib.request.urlopen(base + "/pcm", timeout=5) as r:
+            self.assertEqual(r.read(), b"")           # the stream ends instead of hanging
 
 
 if __name__ == "__main__":

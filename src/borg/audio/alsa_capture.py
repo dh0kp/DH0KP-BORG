@@ -35,7 +35,7 @@ IOCTL_HW_PARAMS = _ioc(3, 0x11, HW_PARAMS_SIZE)
 IOCTL_PREPARE = _ioc(0, 0x40, 0)
 IOCTL_READI_FRAMES = _ioc(2, 0x51, 24)    # struct snd_xferi: long result, void *buf, ulong frames
 
-_CAPTURE = re.compile(r"^/dev/snd/pcmC\d+D\d+c$")
+_CAPTURE = re.compile(r"/dev/snd/pcmC\d+D\d+c")
 
 
 class CaptureError(OSError):
@@ -67,7 +67,7 @@ class Capture:
 
     def __init__(self, device: str, rate: int = 48000, channels: int = 1,
                  period: int = 1024, periods: int = 8):
-        if not _CAPTURE.match(device):
+        if not isinstance(device, str) or not _CAPTURE.fullmatch(device):
             raise CaptureError(errno.EINVAL, f"{device}: only capture devices /dev/snd/pcmC*D*c")
         self.device, self.rate, self.channels, self.period = device, rate, channels, period
         self.overruns = 0
