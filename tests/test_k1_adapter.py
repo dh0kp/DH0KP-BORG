@@ -61,17 +61,6 @@ class K1AdapterTests(unittest.TestCase):
         self.assertIn("never unattended", p["operating_rule"])
         self.assertIn("deliberate keying needs a dummy load", p["operating_rule"])
 
-    def test_antenna_rule_is_one_rule(self):
-        """ADR-0013, adapter doc and wiring data state the same antenna rule and the transmit frequency."""
-        adr = (ROOT / "docs/adr/0013-k1-adapter-direct-ptt-exception.md").read_text(encoding="utf-8")
-        doc = (ROOT / "hardware/adapters/borg-k1-adapter-v1.1.md").read_text(encoding="utf-8")
-        rule = json.loads((ROOT / "hardware/boards/examples/borg-k1-adapter-v1.1.wiring.json").read_text(encoding="utf-8"))["ptt"]["operating_rule"]
-        for text in (adr, doc, rule):
-            self.assertIn("transmit", text)
-            self.assertIn("repeater", text)
-        self.assertNotIn("until #30 allows otherwise", doc)
-        self.assertNotIn("receive frequency.", adr)
-        self.assertIn("renewed confirmation", adr)
         # The risk is accepted only by the operator's ADR, and everyone reading the data sees it.
         self.assertIn("ADR-0013", WIRING["status"])
         adr = (ROOT / p["accepted_exception"].split(" ")[0]).read_text()
@@ -83,6 +72,18 @@ class K1AdapterTests(unittest.TestCase):
         self.assertIn("VOX OFF", p["operating_rule"])
         self.assertTrue(any("VOX" in s for s in p["not_inactive"]))
         self.assertIn("operator GO", p["uart_tx"])
+
+    def test_antenna_rule_is_one_rule(self):
+        """ADR-0013, adapter doc and wiring data state the same antenna rule and the transmit frequency."""
+        adr = (ROOT / "docs/adr/0013-k1-adapter-direct-ptt-exception.md").read_text(encoding="utf-8")
+        doc = (ROOT / "hardware/adapters/borg-k1-adapter-v1.1.md").read_text(encoding="utf-8")
+        rule = json.loads((ROOT / "hardware/boards/examples/borg-k1-adapter-v1.1.wiring.json").read_text(encoding="utf-8"))["ptt"]["operating_rule"]
+        for text in (adr, doc, rule):
+            self.assertIn("transmit", text)
+            self.assertIn("repeater", text)
+        self.assertNotIn("until #30 allows otherwise", doc)
+        self.assertNotIn("receive frequency.", adr)
+        self.assertIn("renewed confirmation", adr)
 
     def test_checklist_does_not_key(self):
         checklist = DOC[DOC.index("## Checklist before the first test"):DOC.index("## Needs a separate")]
