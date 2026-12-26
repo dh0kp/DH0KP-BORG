@@ -22,6 +22,9 @@ def main(argv) -> int:
     except (OSError, ValueError) as e:
         print(f"cannot read input: {e}", file=sys.stderr)
         return 2
+    if app_size is not None and app_size <= 0:
+        print("APP_IMAGE_BYTES must be positive", file=sys.stderr)
+        return 2
     problems = check(text, profile, app_size)
     for p in problems:
         print(f"{argv[2]}: {p}")
