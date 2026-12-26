@@ -103,6 +103,18 @@ class CandidateTests(unittest.TestCase):
         repeated = " ".join(["Delta Lima one Alfa Bravo Charlie"] * 10)
         self.assertEqual(candidates(repeated), [])          # 60 symbols: not read
 
+    def test_too_many_readings_gives_nothing_rather_than_a_false_certainty(self):
+        # fourth review of #86: 9 x "9A1AA" has 2^9 = 512 readings; the cut at 256
+        # used to drop the filler readings and report 9A1AA as certain.
+        text = " ".join(["Nine Alfa one Alfa Alfa"] * 9)
+        self.assertLessEqual(len(text.split()), 48)
+        self.assertEqual(candidates(text), [])
+        c = candidates(" ".join(["Nine Alfa one Alfa Alfa"] * 3))     # 8 readings
+        self.assertTrue(c and all(x.call is None for x in c))
+        for bad in (5, None, {"Delta": 1.0}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                candidates(bad)
+
     def test_word_index_counts_split_list_items(self):
         c = candidates([("CQ", 1.0), ("Delta Lima", 0.9), ("one Alfa Bravo Charlie", 1.0)])
         self.assertEqual([(x.call, x.first_word, x.last_word) for x in c], [("DL1ABC", 1, 6)])

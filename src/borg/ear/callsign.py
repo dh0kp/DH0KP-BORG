@@ -15,8 +15,8 @@ a reading by accident. Examples: `five nine Delta Lima one …` -> `9DL1ABC` or
 be a number); two callsigns without a word between them -> each split. If some
 letter fits no callsign at all (`Mike Nine Alfa one Alfa Alfa`), the readings that
 leave the fewest letters out are listed, and the candidate is always ambiguous.
-A run of more than 48 symbols with no other word or punctuation in it is not read
-(ASR repetitions); it gives no candidate.
+A run of more than 48 symbols with no other word or punctuation in it (ASR
+repetitions), or with more than 256 readings, is not read; it gives no candidate.
 Punctuation ends a run. The English words `I` and `a` as bare letters at the edge
 of a run are taken as words, not letters (spell them `India`/`Alfa`). It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
@@ -83,6 +83,8 @@ _ENDS_RUN = ".,;:!?"
 def _norm(transcript) -> list[tuple[str, float]]:
     if isinstance(transcript, str):
         return [(w, 1.0) for w in transcript.split()]
+    if not isinstance(transcript, (list, tuple)):
+        raise ValueError("transcript must be a string or a list of words")
     out = []
     for item in transcript:
         w, c = item if isinstance(item, tuple) else (item, 1.0)
@@ -152,21 +154,25 @@ def _ends(text: str, k: int) -> list[int]:
 def _parses(text: str, drop_letters: bool):
     """Every way to cover the run with callsigns and digit fillers (a report or a
     serial number); with drop_letters, letters may also be left over (counted).
-    -> list of (callsign spans, letters dropped), at most _MAX_PARSES."""
+    -> list of (callsign spans, letters dropped), or None if there are more than
+    _MAX_PARSES: an incomplete list of readings would itself be a guess."""
     # Built from the back, without recursion: a long run (ASR output can repeat a
     # word hundreds of times) must neither hit the recursion limit nor take long.
     tail: list[list] = [[] for _ in range(len(text))] + [[((), 0)]]
     for i in range(len(text) - 1, -1, -1):
         res = []
         for j in _ends(text, i):
+            if tail[j] is None:
+                return None
             res.extend((((i, j),) + segs, d) for segs, d in tail[j])
-            if len(res) >= _MAX_PARSES:
-                break
-        if text[i].isdigit() or text[i] == "/":
-            res.extend(tail[i + 1])
-        elif drop_letters:
-            res.extend((segs, d + 1) for segs, d in tail[i + 1])
-        tail[i] = res[:_MAX_PARSES]
+        if text[i].isdigit() or text[i] == "/" or drop_letters:
+            if tail[i + 1] is None:
+                return None
+            extra = 0 if text[i].isdigit() or text[i] == "/" else 1
+            res.extend((segs, d + extra) for segs, d in tail[i + 1])
+        if len(res) > _MAX_PARSES:
+            return None
+        tail[i] = res
     return tail[0]
 
 
@@ -175,9 +181,13 @@ def _scan(run) -> list[Candidate]:
     if len(text) > _MAX_RUN:
         return []
     parses = _parses(text, drop_letters=False)
+    if parses is None:             # too many readings to list them all: not read
+        return []
     guessed = not parses
     if guessed:                    # some letter fits no callsign: every reading that
         parses = _parses(text, drop_letters=True)   # leaves fewest letters out
+        if not parses:
+            return []
         fewest = min(d for _, d in parses)
         parses = [p for p in parses if p[1] == fewest]
     # Group the spans of all parses into clusters of overlapping spans.
