@@ -1,0 +1,43 @@
+{
+  "schema": "borg.adapter-wiring",
+  "version": 1,
+  "id": "BORG-K1-ADAPTER-V1.0",
+  "radio": "Baofeng UV-5R (Kenwood K1 two-pin socket)",
+  "controller": {"board": "BORG-01", "profile": "ESP32-CLASSIC-4M-UFL",
+                 "pins": "hardware/boards/examples/borg-01-k1-adapter-v1.0.pins.json"},
+  "status": "design, not measured",
+  "source": "operator handover 2026-12-26 (wire colours and signal names); circuit and GPIO choice by the BORG lane",
+  "wires": [
+    {"colour": "GELB", "signal": "RADIO_VOUT", "connect": false, "terminal": null,
+     "rule": "do not connect yet; insulate the end"},
+    {"colour": "GRUEN", "signal": "TX_AUDIO", "connect": true, "gpio": 25, "stage": "tx_audio",
+     "rule": "radio mic input; DC-blocked, about 1:100 attenuated DAC1 audio"},
+    {"colour": "WEISS/GELB", "signal": "PTT / RADIO_RXD", "connect": true, "gpio": 27, "stage": "ptt",
+     "rule": "only to the optocoupler collector, through the TX inhibit switch; never to an ESP32 pin; no UART TX in V1.0"},
+    {"colour": "ROT", "signal": "RX_AUDIO", "connect": true, "gpio": 34, "stage": "rx_audio",
+     "rule": "radio speaker output; DC-blocked, attenuated, biased to 1.65 V, clamped"},
+    {"colour": "BRAUN", "signal": "RADIO_TXD", "connect": true, "gpio": 35, "stage": "radio_txd",
+     "rule": "radio serial output, read only; 1 k series resistor and clamp"},
+    {"colour": "BLAU", "signal": "RADIO_GND", "connect": true, "terminal": "GND", "stage": "ground",
+     "rule": "common ground: ESP32 GND, optocoupler emitter, audio grounds"},
+    {"colour": "WEISS/GRUEN", "signal": "RESERVE", "connect": false, "terminal": null,
+     "rule": "reserve; insulate the end"},
+    {"colour": "WEISS/BRAUN", "signal": "RESERVE", "connect": false, "terminal": null,
+     "rule": "reserve; insulate the end"},
+    {"colour": "SCHIRM (blanker Kupferdraht)", "signal": "SHIELD_DRAIN", "connect": false,
+     "terminal": null, "rule": "leave open for now; insulate the end"}
+  ],
+  "ptt": {
+    "active_when": "WEISS/GELB connected to BLAU",
+    "inactive_at": ["boot", "reset", "brownout", "USB/power loss", "host or network loss",
+                    "firmware crash", "TX inhibit switch open"],
+    "hardware_holds_off": "10 k pull-down on GPIO27; the LED needs about 1 V, a floating pin cannot light it",
+    "programming_over_ptt_line": "not in V1.0: UART TX on WEISS/GELB would pull the line low with every start bit and could key the transmitter"
+  },
+  "open_measurements": ["K1 contact to wire colour (continuity, no shorts)",
+                        "idle DC on WEISS/GELB, GRUEN, ROT, BRAUN, GELB against BLAU, radio on",
+                        "current from WEISS/GELB to BLAU when shorted (PTT current)",
+                        "RX audio level on ROT at the volume used, and its DC offset",
+                        "logic high level on BRAUN",
+                        "breakout terminal labels for GPIO25, 27, 34, 35, 3V3 and GND"]
+}
