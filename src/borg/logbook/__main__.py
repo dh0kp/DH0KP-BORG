@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Manual logbook entry, the fallback from the first RX on (#30, #31):
+
+    PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx  --utc 2026-12-27T18:30:00Z --freq-mhz 438.95 --mode FM [--note ...]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH add-swl --utc ... --freq-mhz ... --mode ... --call CALL [--note ...]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE]
+
+Only `rx_event` and `swl` can be added here. There is no command that creates
+or confirms a QSO. An `rx_event` has no callsign; a heard and identified
+station is an `swl`. Times must carry an explicit UTC offset.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import Entry, Kind, Logbook, LogbookError, Path, adif
+
+
+def _add(lb: Logbook, args, kind: Kind) -> int:
+    if kind is Kind.RX_EVENT and args.call:
+        print("error: an rx_event has no callsign; use add-swl for an identified station",
+              file=sys.stderr)
+        return 1
+    e = Entry(kind=kind, start_utc=args.utc, end_utc=args.end_utc, rx_mhz=args.freq_mhz,
+              mode=args.mode.upper(), call_raw=args.call or None, path=Path(args.path),
+              repeater_id=args.repeater_id, notes=args.note, source="manual")
+    e = e.validated()
+    dup = lb.find_duplicate(e)
+    if dup and not args.allow_duplicate:
+        print(f"error: duplicate of {dup} (same call, band, mode and minute); "
+              f"--allow-duplicate to add anyway", file=sys.stderr)
+        return 1
+    print(lb.add(e, by=args.by, reason="manual entry (cli)"))
+    return 0
+
+
+def _list(lb: Logbook, args) -> int:
+    for e in lb.entries(Kind(args.kind) if args.kind else None):
+        conf = "" if e.confidence is None else f"{e.confidence:.3f}"
+        freq = "" if e.rx_mhz is None else f"{e.rx_mhz:.6f}"
+        print("\t".join((e.id, e.kind.value, e.start_utc.isoformat(), e.band or "", freq,
+                         e.mode or "", e.call or "", e.path.value, e.source, conf)))
+    return 0
+
+
+def _export(lb: Logbook, args) -> int:
+    text = adif.export(lb.entries())
+    if args.out:
+        with open(args.out, "w", encoding="ascii", newline="") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="borg.logbook", description=__doc__.splitlines()[0])
+    ap.add_argument("--db", required=True, help="SQLite logbook file (created if missing)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("add-rx", "add-swl"):
+        p = sub.add_parser(name)
+        p.add_argument("--utc", required=True, help="start, ISO 8601 with offset, e.g. ...Z")
+        p.add_argument("--end-utc")
+        p.add_argument("--freq-mhz", required=True, type=float, help="receive frequency")
+        p.add_argument("--mode", required=True)
+        p.add_argument("--call", required=(name == "add-swl"), help="heard callsign (swl only)")
+        p.add_argument("--path", default=Path.UNKNOWN.value, choices=[x.value for x in Path])
+        p.add_argument("--repeater-id")
+        p.add_argument("--note")
+        p.add_argument("--by", default="operator")
+        p.add_argument("--allow-duplicate", action="store_true")
+    p = sub.add_parser("list")
+    p.add_argument("--kind", choices=[k.value for k in Kind])
+    p = sub.add_parser("export-adif")
+    p.add_argument("--out")
+    args = ap.parse_args(argv)
+    try:
+        lb = Logbook(args.db)
+    except Exception as exc:  # LogbookError, OSError, sqlite3 errors
+        print(f"error: cannot open logbook: {exc}", file=sys.stderr)
+        return 1
+    try:
+        if args.cmd == "add-rx":
+            return _add(lb, args, Kind.RX_EVENT)
+        if args.cmd == "add-swl":
+            return _add(lb, args, Kind.SWL)
+        if args.cmd == "list":
+            return _list(lb, args)
+        return _export(lb, args)
+    except (LogbookError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        lb.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

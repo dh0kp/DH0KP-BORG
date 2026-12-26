@@ -29,5 +29,8 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - Import: every record becomes a `qso_candidate` (or `swl`). Fields that are not mapped are kept verbatim and written back. Duplicates (same call, band, mode and start minute, also within one file) are skipped. The import is atomic: one invalid record aborts it before anything is written.
 - ADI is ASCII-only (lengths are byte counts). Non-ASCII input and output, invalid field names and the reserved names `EOR`/`EOH` are rejected.
 
+## Manual CLI
+`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|list|export-adif` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
+
 ## Not yet included
 DXCC, prefix and country catalogue with sources and licences; UI, search and statistics; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
