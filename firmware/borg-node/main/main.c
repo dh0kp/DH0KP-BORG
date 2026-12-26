@@ -153,7 +153,7 @@ static bool ptt_start(void)
     };
     return gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
            uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
-           xTaskCreate(ptt_task, "ptt", 3072, NULL, 10, NULL) == pdPASS;
+           xTaskCreate(ptt_task, "ptt", 4096, NULL, 10, NULL) == pdPASS;
 }
 
 void app_main(void)

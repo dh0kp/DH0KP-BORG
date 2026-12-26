@@ -58,7 +58,7 @@ A buffer shallower than the jitter turns jitter into late packets. That is the t
 These are simulation numbers. They say nothing about a real network, sound card or radio.
 
 ## PTT and safety
-- The audio path (`packet`, `jitter`, `sim`) has no PTT logic and never calls the guard. The operator-keyed TX of the RX monitor (`borg.radio_tx`, ADR-0014) is separate from this path. A test checks the source for this. There is no VOX. `SimulatedRadio` only *reads* a PTT callable (normally `TxGuard.ptt`). TX audio fed to it while PTT is off is discarded and counted, never "sent".
+- The audio path (`packet`, `jitter`, `sim`) has no PTT logic and never calls the guard. A test checks the source for this. There is no VOX. The operator-keyed TX of the RX monitor (`borg.radio_tx`, ADR-0014) is separate from this path. `SimulatedRadio` only *reads* a PTT callable (normally `TxGuard.ptt`). TX audio fed to it while PTT is off is discarded and counted, never "sent".
 - `ControlSession` (its own socket via `ControlEndpoint`, separate from audio) passes PTT requests to a given `TxGuard` with a network source. It refuses the source `local`, so it cannot authorize, revoke or clear a lockout. Keying happens only inside a valid local authorization (docs/GUARD.md).
 - Only valid control heartbeats feed the guard link watchdog. Audio and malformed messages do not.
 - Fail-safe: if the control link is silent longer than `timeout_s`, PTT is released. `timeout_s` must not exceed the guard link time-out. `close()` also releases. The guard link watchdog and the hardware interlocks H1–H3 stay in force on top.

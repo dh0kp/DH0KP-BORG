@@ -158,6 +158,25 @@ class TxTests(unittest.TestCase):
         self.assertNotIn("PTT K", self.link.lines())
         self.assertEqual(self.link.lines()[-1], "PTT U")
 
+    def test_release_before_the_worker_keys_never_keys(self):
+        """#129 review: a stop that arrives before the first PTT K means no keying at all."""
+        gate = threading.Event()
+
+        def slow():
+            gate.wait(2)
+            return Sink()
+        tx = T.Transmitter(self.link, slow)
+        self.assertTrue(tx.voice(b"\0" * 640, press=1))
+        tx.stop(press=1)
+        gate.set()
+        self.assertTrue(wait_idle(tx))
+        self.assertNotIn("PTT K", self.link.lines())
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
+    def test_serial_eof_after_hangup_marks_link_dead(self):
+        src = (ROOT / "src/borg/radio_tx.py").read_text()
+        self.assertIn("if not os.path.exists(self.path):", src)
+
     def test_level_is_clamped(self):
         self.assertAlmostEqual(T.db_to_amp(0), 10 ** (-6 / 20))
         self.assertAlmostEqual(T.db_to_amp(-99), 10 ** (-60 / 20))
@@ -225,6 +244,7 @@ class HttpTests(unittest.TestCase):
     def test_sigterm_releases(self):
         src = (ROOT / "tools/rx_monitor.py").read_text()
         self.assertIn('signal.signal(signal.SIGTERM, _term)', src)
+        self.assertIn('signal.signal(signal.SIGINT, _term)', src)
         self.assertIn('tx.link.send("PTT U")', src)
 
 

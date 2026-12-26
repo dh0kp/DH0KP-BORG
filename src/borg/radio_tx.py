@@ -65,6 +65,7 @@ class SerialLink:
             os.close(fd)
             raise
         self.fd = fd
+        self.path = path
         self.lines = collections.deque(maxlen=50)
         self.alive = True
         self.ptt_confirmed = False
@@ -88,7 +89,10 @@ class SerialLink:
                 self.alive = False            # device gone (USB unplugged): no new transmission starts
                 return
             if not d:
-                time.sleep(0.05)              # VTIME timeout or EOF: do not spin
+                if not os.path.exists(self.path):
+                    self.alive = False        # EOF after a hangup: the device node is gone
+                    return
+                time.sleep(0.05)              # VTIME timeout: do not spin
                 continue
             buf += d
             while b"\n" in buf:
@@ -209,6 +213,8 @@ class Transmitter:
         reason = "end"
         try:
             sink = self.sink_factory()
+            if self._stop.is_set():          # released before the worker started: never key
+                return
             self.link.send("PTT K")
             last_k = self.clock()
             pre = iter([silence(CHUNK / RATE)] * int(KEYUP_S * RATE / CHUNK))

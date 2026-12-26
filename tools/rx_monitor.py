@@ -323,13 +323,14 @@ def main(argv=None) -> int:
         tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
                                   lambda: Playback(a.tx_device, radio_tx.RATE, 2))
 
-        def _term(signum, frame):            # kill/systemd stop: release before exiting
+        def _term(signum, frame):            # kill, systemd stop, Ctrl-C: release before exiting
             try:
                 tx.link.send("PTT U")
             finally:
                 os._exit(1)
         signal.signal(signal.SIGTERM, _term)
         signal.signal(signal.SIGHUP, _term)
+        signal.signal(signal.SIGINT, _term)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()

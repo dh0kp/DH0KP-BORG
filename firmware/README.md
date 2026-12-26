@@ -47,17 +47,17 @@ Exit codes: 0 pass, 1 problems found, 2 unreadable input.
 **What a pass shows:** that the board boots and reports. It is **not** evidence for RF, PTT, the guard, Wi-Fi or any pin.
 
 ## Flashing
-Flashing is covered by the operator's general flash approval of 2026-12-26 (#23; before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
+Flashing is covered by the operator's general flash approval of 2026-12-26 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8100441686); before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
 
-## Build record, firmware 0.3.0 (2026-12-26, local, not CI)
+## Build record, firmware 0.3.1 (2026-12-26, local, not CI)
 
 A software build only; on its own not evidence that the image works on BORG-01.
 
 - **Image:** `docker.io/espressif/idf:v5.5.7`, pinned as `docker.io/espressif/idf@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe`. It was pulled once with user rights, is used only to build and is not redistributed.
 - **Licence:** registry entry `espressif-esp-idf` is `approved-for-simulation` (ADR-0005), Apache-2.0 (#124).
 - **Result:** `Project build complete`. `borg-node.bin` is 181 328 bytes; the smallest app slot is 0x1E0000.
-- **Reproducible:** two builds from the same sources (`CONFIG_APP_REPRODUCIBLE_BUILD=y`) gave byte-identical files, all four hashes below.
-- **Symbols:** not checked again with `nm` for 0.3.0. The map file lists `gpio_config` and `gpio_set_level` (PTT on GPIO27). The `esp_efuse_write*` sections that appear in it come from the linked efuse component; no BORG source calls them, and whether the linker kept them is not checked. No Wi-Fi or Bluetooth init is called in the sources.
+- **Reproducible:** for 0.3.0 two builds from the same sources (`CONFIG_APP_REPRODUCIBLE_BUILD=y`) gave byte-identical files. 0.3.1 (PTT task stack 4096, version) was built once; bootloader, partition table and OTA data are identical to 0.3.0, only the app differs.
+- **Symbols:** not checked again with `nm` for 0.3.x. The map file lists `gpio_config` and `gpio_set_level` (PTT on GPIO27). The `esp_efuse_write*` sections that appear in it come from the linked efuse component; no BORG source calls them, and whether the linker kept them is not checked. No Wi-Fi or Bluetooth init is called in the sources.
 - **Flash layout** (`flash_args`: `--flash_mode dio --flash_freq 40m --flash_size 4MB`):
 
 | Offset | File | SHA-256 |
@@ -65,8 +65,8 @@ A software build only; on its own not evidence that the image works on BORG-01.
 | 0x1000 | bootloader/bootloader.bin | 49c3e924d7363fe529b7f2ef6b1490eaeb307d6fa747e9611af2d58071dab2ce |
 | 0x8000 | partition_table/partition-table.bin | 02950cdff530958049631ea5715df4c3580ab7bfa59681b239b352772241b0c8 |
 | 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
-| 0x10000 | borg-node.bin | 0ca1859bc4774ed4d514f1a9537ae1b63d8d6a616769180c38ce7920272402a2 |
+| 0x10000 | borg-node.bin | 6bdb86d6bb2c77e8b8d27b115991696d814be3a51a011c076e524ebbb67e96ae |
 
-**On BORG-01:** the 2026-12-26 flash used an earlier 0.3.0 build (app 40fed931…, before the RXD line was made one `printf`), see the bench report in #23. The 0.1.0 skeleton build (app 8e049c11…) was not reproducible.
+**On BORG-01:** the first TX flash of 2026-12-26 used a development build, then also called 0.3.0 (app 40fed931…, before the RXD line was made one `printf`), see the bench report in #23. It is not this head; the version was raised to 0.3.1 so that the names differ. Since 21:35 BORG-01 runs a 0.4.0 test build of the Wi-Fi branch (#22, not merged). The 0.1.0 skeleton build (app 8e049c11…) was not reproducible.
 
 **Build profile:** `tools/build_firmware.sh` runs `tools/check_build.py` on `hardware/builds/borg-node-esp32-classic-ota.json` before the container starts. It also refuses to build when `sdkconfig.defaults` does not name the profile's partition table.
