@@ -16,15 +16,27 @@ from datetime import datetime, timezone
 from .model import Entry, Kind, Path
 
 ADIF_VERSION = "3.1.4"
-PROGRAM_ID = "BORG-LOGBOOK"
+PROGRAM_ID = "BORG"
 # Fields mapped into Entry attributes on import; every other field (including
 # QSL_RCVD of an unconfirmed candidate, or BAND without a frequency) is kept
 # verbatim in Entry.extra and written back on export unless already emitted.
 _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
-             "FREQ", "FREQ_RX", "MODE", "RST_SENT", "RST_RCVD", "SWL"}
+             "MODE", "RST_SENT", "RST_RCVD", "SWL", "PROP_MODE", "APP_BORG_PATH",
+             "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX are handled per record kind
+_FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+# Path -> ADIF PROP_MODE. DIRECT/UNKNOWN set none: no propagation is claimed.
+_PROP_MODE = {Path.REPEATER: "RPT", Path.NETWORK_LINKED: "INTERNET"}
+_PROP_TO_PATH = {"RPT": Path.REPEATER, "INTERNET": Path.NETWORK_LINKED}
+
+
+def _is_qsl_claim(name: str) -> bool:
+    """Foreign QSL/confirmation fields (QSL_RCVD, LOTW_QSL_RCVD, EQSL_QSL_RCVD, QSLRDATE, ...)."""
+    return "QSL" in name.upper()
 
 
 def _field(name: str, value) -> str:
+    if not _FIELD_NAME.fullmatch(name):
+        raise ValueError(f"invalid ADIF field name {name!r}")
     s = str(value)
     if not s.isascii():
         raise ValueError(f"ADIF field {name} must be ASCII")
@@ -61,13 +73,20 @@ def export(entries) -> str:
         for name, val in (("MODE", e.mode), ("RST_SENT", e.rst_sent), ("RST_RCVD", e.rst_rcvd)):
             if val:
                 f.append(_field(name, val))
+        if e.path in _PROP_MODE:
+            f.append(_field("PROP_MODE", _PROP_MODE[e.path]))
+        f.append(_field("APP_BORG_PATH", e.path.value))  # never pass network-linked off as RF
+        if e.repeater_id:
+            f.append(_field("APP_BORG_REPEATER_ID", e.repeater_id))
         if e.kind is Kind.SWL:
             f.append(_field("SWL", "Y"))
         else:
             f.append(_field("QSL_RCVD", "Y" if e.qsl_rcvd else "N"))
         emitted = {x[1:x.index(":")] for x in f}
         for k, v in sorted(e.extra.items()):
-            if k.upper() not in emitted:
+            # Foreign QSL claims stay in the database but are not re-exported:
+            # only this log's own qsl_rcvd is written.
+            if k.upper() not in emitted and not _is_qsl_claim(k):
                 f.append(_field(k.upper(), v))
         out.append(" ".join(f) + " <EOR>\n")
     return "".join(out)
@@ -78,6 +97,8 @@ _TAG = re.compile(r"<([A-Za-z0-9_]+)(?::(\d+)(?::[A-Za-z])?)?>")
 
 def parse(text: str) -> list[dict]:
     """Parse ADI text into a list of {FIELD: value} dicts (header skipped)."""
+    if not text.isascii():
+        raise ValueError("ADI must be ASCII (lengths are byte counts); use ADX for non-ASCII")
     pos, records, cur = 0, [], {}
     if not text.lstrip().startswith("<"):
         eoh = re.search(r"<eoh>", text, re.IGNORECASE)
@@ -120,31 +141,50 @@ def record_to_entry(r: dict) -> Entry:
     swl = r.get("SWL", "").upper() == "Y"
     freq = float(r["FREQ"]) if r.get("FREQ") else None
     freq_rx = float(r["FREQ_RX"]) if r.get("FREQ_RX") else None
+    used = set(_IMPORTED)
+    if swl:  # an SWL report only has a receive frequency
+        rx, tx = (freq_rx, None) if freq_rx is not None else (freq, None)
+        used.add("FREQ_RX" if freq_rx is not None else "FREQ")
+    else:
+        rx, tx = freq_rx, freq
+        used |= {"FREQ", "FREQ_RX"}
+    try:
+        path = Path(r["APP_BORG_PATH"]) if r.get("APP_BORG_PATH") else \
+            _PROP_TO_PATH.get(r.get("PROP_MODE", "").upper(), Path.UNKNOWN)
+    except ValueError:
+        path = Path.UNKNOWN
     return Entry(
         kind=Kind.SWL if swl else Kind.QSO_CANDIDATE,
         call_raw=r.get("CALL"),
         own_call=r.get("STATION_CALLSIGN") or None,
         start_utc=_dt(r.get("QSO_DATE"), r.get("TIME_ON")),
         end_utc=_dt(r.get("QSO_DATE_OFF"), r.get("TIME_OFF")),
-        rx_mhz=freq if swl else freq_rx,
-        tx_mhz=None if swl else freq,
+        rx_mhz=rx,
+        tx_mhz=tx,
         mode=r.get("MODE") or None,
         rst_sent=r.get("RST_SENT") or None,
         rst_rcvd=r.get("RST_RCVD") or None,
-        path=Path.UNKNOWN,
+        path=path,
+        repeater_id=r.get("APP_BORG_REPEATER_ID") or None,
         source="adif-import",
-        extra={k: v for k, v in r.items() if k not in _IMPORTED},
+        extra={k: v for k, v in r.items() if k not in used},
     ).validated()
 
 
 def import_into(logbook, text: str, by: str = "adif-import") -> dict:
-    """Import ADI text; skip duplicates. Returns counts."""
-    added = dup = 0
-    for r in parse(text):
-        e = record_to_entry(r)
-        if logbook.find_duplicate(e):
+    """Import ADI text atomically: any invalid record aborts the whole import
+    before anything is written. Duplicates (also within the file) are skipped."""
+    new, dup, seen = [], 0, set()
+    for i, r in enumerate(parse(text)):
+        try:
+            e = record_to_entry(r)
+        except (ValueError, KeyError) as exc:
+            raise ValueError(f"ADIF record {i + 1}: {exc}") from exc
+        key = (e.call, e.start_utc.isoformat()[:16], e.band, (e.mode or "").upper())
+        if key in seen or logbook.find_duplicate(e):
             dup += 1
             continue
-        logbook.add(e, by=by, reason="ADIF import")
-        added += 1
-    return {"added": added, "duplicates": dup}
+        seen.add(key)
+        new.append(e)
+    logbook.add_many(new, by=by, reason="ADIF import")
+    return {"added": len(new), "duplicates": dup}

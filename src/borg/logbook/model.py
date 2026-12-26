@@ -103,7 +103,13 @@ class Entry:
 
     @property
     def band(self) -> str | None:
-        return band_for_mhz(self.rx_mhz if self.rx_mhz is not None else self.tx_mhz)
+        """ADIF semantics: BAND is the transmit band. Falls back to the RX
+        frequency (SWL), then to an imported BAND field without frequency."""
+        mhz = self.tx_mhz if self.tx_mhz is not None else self.rx_mhz
+        if mhz is not None:
+            return band_for_mhz(mhz)
+        b = self.extra.get("BAND") if isinstance(self.extra, dict) else None
+        return b.lower() if isinstance(b, str) and b else None
 
     def validated(self) -> "Entry":
         """Return a normalized copy or raise ValueError on rule violations."""
@@ -119,7 +125,7 @@ class Entry:
         if e.call_raw:
             e.call  # raises if malformed
         if e.own_call:
-            normalize_call(e.own_call)
+            e = replace(e, own_call=normalize_call(e.own_call))
         if e.confidence is not None and not 0.0 <= e.confidence <= 1.0:
             raise ValueError("confidence must be within 0..1")
         confirmed = bool(e.operator_confirmed_by) and e.operator_confirmed_at is not None

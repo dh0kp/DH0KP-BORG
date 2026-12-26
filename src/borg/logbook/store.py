@@ -80,10 +80,17 @@ class Logbook:
         (version,) = self.db.execute("PRAGMA user_version").fetchone()
         if version > SCHEMA_VERSION:
             raise LogbookError(f"database schema {version} is newer than supported {SCHEMA_VERSION}")
-        with self.db:
-            for v in range(version + 1, SCHEMA_VERSION + 1):
-                self.db.executescript(_MIGRATIONS[v])
+        for v in range(version + 1, SCHEMA_VERSION + 1):
+            # One transaction per step (no executescript: it commits implicitly).
+            self.db.execute("BEGIN")
+            try:
+                for stmt in filter(str.strip, _MIGRATIONS[v].split(";")):
+                    self.db.execute(stmt)
                 self.db.execute(f"PRAGMA user_version = {v}")
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
 
     # -- write ----------------------------------------------------------------
     def _write(self, e: Entry, by: str, reason: str, before: str | None) -> None:
@@ -97,14 +104,34 @@ class Logbook:
         self.db.execute("INSERT INTO revisions (entry_id, at_utc, by, reason, before, after)"
                         " VALUES (?,?,?,?,?,?)", (e.id, now, by, reason, before, data))
 
-    def add(self, entry: Entry, by: str = "operator", reason: str = "created") -> str:
+    @staticmethod
+    def _no_direct_qso(e: Entry) -> None:
+        if e.kind is Kind.QSO or e.operator_confirmed_by or e.operator_confirmed_at:
+            raise LogbookError("a QSO can only be created with confirm_qso()")
+
+    def _prepare_new(self, entry: Entry) -> Entry:
         e = entry.validated()
+        self._no_direct_qso(e)
         e = replace(e, id=e.id or str(uuid.uuid4()))
         if self.db.execute("SELECT 1 FROM entries WHERE id=?", (e.id,)).fetchone():
             raise LogbookError(f"entry {e.id} exists")
+        return e
+
+    def add(self, entry: Entry, by: str = "operator", reason: str = "created") -> str:
+        e = self._prepare_new(entry)
         with self.db:
             self._write(e, by, reason, None)
         return e.id
+
+    def add_many(self, entries, by: str, reason: str) -> list[str]:
+        """All or nothing: validate every entry first, then write in one transaction."""
+        prepared = [self._prepare_new(e) for e in entries]
+        if len({e.id for e in prepared}) != len(prepared):
+            raise LogbookError("duplicate ids in batch")
+        with self.db:
+            for e in prepared:
+                self._write(e, by, reason, None)
+        return [e.id for e in prepared]
 
     def correct(self, entry_id: str, by: str, reason: str, **changes) -> Entry:
         """Manual correction; the previous state is kept in the revision history."""
@@ -113,21 +140,29 @@ class Logbook:
         old_row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
         if not old_row:
             raise LogbookError(f"no entry {entry_id}")
-        if "id" in changes:
-            raise LogbookError("id cannot be changed")
-        new = replace(_load(old_row[0]), **changes).validated()
+        for k in ("id", "kind", "operator_confirmed_by", "operator_confirmed_at"):
+            if k in changes:
+                raise LogbookError(f"{k} cannot be changed by a correction; use confirm_qso()")
+        return self._apply(entry_id, old_row[0], by, reason, changes)
+
+    def _apply(self, entry_id, before: str, by: str, reason: str, changes: dict) -> Entry:
+        new = replace(_load(before), **changes).validated()
         with self.db:
-            self._write(new, by, reason, old_row[0])
+            self._write(new, by, reason, before)
         return new
 
     def confirm_qso(self, entry_id: str, operator: str, own_call: str, at=None) -> Entry:
         """The only way a candidate becomes a QSO: explicit operator confirmation."""
-        e = self.get(entry_id)
-        if e.kind is not Kind.QSO_CANDIDATE:
-            raise LogbookError(f"only a qso_candidate can be confirmed, not {e.kind.value}")
-        return self.correct(entry_id, by=operator, reason="operator confirmed QSO",
-                            kind=Kind.QSO, own_call=own_call, operator_confirmed_by=operator,
-                            operator_confirmed_at=at or datetime.now(timezone.utc))
+        if not isinstance(operator, str) or not operator.strip():
+            raise LogbookError("confirm_qso needs the confirming operator")
+        row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
+        if not row:
+            raise LogbookError(f"no entry {entry_id}")
+        if _load(row[0]).kind is not Kind.QSO_CANDIDATE:
+            raise LogbookError(f"only a qso_candidate can be confirmed, not {_load(row[0]).kind.value}")
+        return self._apply(entry_id, row[0], operator, "operator confirmed QSO",
+                           dict(kind=Kind.QSO, own_call=own_call, operator_confirmed_by=operator,
+                                operator_confirmed_at=at or datetime.now(timezone.utc)))
 
     # -- read -----------------------------------------------------------------
     def get(self, entry_id: str) -> Entry:

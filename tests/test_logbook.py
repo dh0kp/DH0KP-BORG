@@ -88,8 +88,8 @@ class StoreTests(unittest.TestCase):
 
     def test_confirm_is_the_only_promotion(self):
         a = self.lb.add(candidate())
-        with self.assertRaises(ValueError):
-            self.lb.correct(a, by="op", reason="try", kind=Kind.QSO)  # no confirmation fields
+        with self.assertRaises(LogbookError):
+            self.lb.correct(a, by="op", reason="try", kind=Kind.QSO)
         q = self.lb.confirm_qso(a, operator="op", own_call=OWN, at=T0 + timedelta(minutes=5))
         self.assertIs(q.kind, Kind.QSO)
         self.assertEqual(len(self.lb.entries(Kind.QSO)), 1)
@@ -98,6 +98,52 @@ class StoreTests(unittest.TestCase):
         s = self.lb.add(Entry(kind=Kind.SWL, call_raw="Q1TEST", start_utc=T0))
         with self.assertRaises(LogbookError):
             self.lb.confirm_qso(s, operator="op", own_call=OWN)  # SWL cannot become a QSO
+
+    def test_no_qso_without_confirm_qso(self):
+        """Review #34: add() and correct() must not create a QSO by other means."""
+        full = dict(kind=Kind.QSO, own_call=OWN, operator_confirmed_by="op", operator_confirmed_at=T0)
+        with self.assertRaises(LogbookError):
+            self.lb.add(candidate(**full))
+        with self.assertRaises(LogbookError):
+            self.lb.add_many([candidate(**full)], by="x", reason="x")
+        swl = self.lb.add(Entry(kind=Kind.SWL, call_raw="Q1TEST", start_utc=T0))
+        rx = self.lb.add(Entry(kind=Kind.RX_EVENT, start_utc=T0))
+        for eid in (swl, rx):
+            with self.subTest(eid=eid), self.assertRaises(LogbookError):
+                self.lb.correct(eid, by="op", reason="x", **full)
+        a = self.lb.add(candidate())
+        for k, v in (("operator_confirmed_by", "op"), ("operator_confirmed_at", T0), ("kind", Kind.SWL)):
+            with self.subTest(field=k), self.assertRaises(LogbookError):
+                self.lb.correct(a, by="op", reason="x", **{k: v})
+        with self.assertRaises(LogbookError):
+            self.lb.confirm_qso(a, operator=" ", own_call=OWN)
+        self.assertEqual(self.lb.entries(Kind.QSO), [])
+
+    def test_add_many_is_atomic(self):
+        good, bad = candidate(), candidate(call_raw="Q5TEST", kind=Kind.QSO, own_call=OWN,
+                                           operator_confirmed_by="op", operator_confirmed_at=T0)
+        with self.assertRaises(LogbookError):
+            self.lb.add_many([good, bad], by="x", reason="x")
+        self.assertEqual(self.lb.entries(), [])
+
+    def test_own_call_normalized(self):
+        a = self.lb.add(candidate())
+        self.assertEqual(self.lb.confirm_qso(a, operator="op", own_call=" n0call ", at=T0).own_call, OWN)
+
+    def test_failed_migration_rolls_back(self):
+        from borg.logbook import store
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "log.sqlite")
+            orig = store._MIGRATIONS[1]
+            store._MIGRATIONS[1] = orig + "; CREATE TABLE broken (;"
+            try:
+                with self.assertRaises(Exception):
+                    Logbook(db)
+            finally:
+                store._MIGRATIONS[1] = orig
+            lb = Logbook(db)  # retry must work: nothing half-applied
+            self.assertEqual(lb.entries(), [])
+            lb.close()
 
     def test_corrections_keep_history(self):
         a = self.lb.add(candidate())
@@ -184,6 +230,81 @@ class AdifTests(unittest.TestCase):
         self.assertIs(e.kind, Kind.QSO_CANDIDATE)
         self.assertEqual(e.extra, {"BAND": "70cm", "MY_GRIDSQUARE": "AA00", "QSL_RCVD": "Y"})
         self.assertFalse(e.qsl_rcvd)  # a foreign QSL flag does not confirm anything here
+        lb.close()
+
+    def test_path_exported_and_reimported(self):
+        text = adif.export(self.lb.entries())
+        q = next(r for r in adif.parse(text) if r["CALL"] == "Q0TEST")
+        self.assertEqual((q["PROP_MODE"], q["APP_BORG_PATH"], q["APP_BORG_REPEATER_ID"]),
+                         ("RPT", "repeater", "REPEATER-TEST"))
+        lb = Logbook()
+        a = lb.add(candidate(call_raw="Q6TEST", path=Path.NETWORK_LINKED, repeater_id=None))
+        lb.confirm_qso(a, operator="op", own_call=OWN, at=T0)
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual((r["PROP_MODE"], r["APP_BORG_PATH"]), ("INTERNET", "network-linked"))
+        other = Logbook()
+        adif.import_into(other, adif.export(lb.entries()))
+        self.assertIs(other.entries()[0].path, Path.NETWORK_LINKED)
+        foreign = "<CALL:6>Q7TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <PROP_MODE:8>INTERNET <EOR>"
+        adif.import_into(other, foreign)
+        self.assertIs(next(e for e in other.entries() if e.call == "Q7TEST").path, Path.NETWORK_LINKED)
+        for x in (lb, other):
+            x.close()
+
+    def test_band_only_records_not_deduplicated_across_bands(self):
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <BAND:2>2m <MODE:2>FM <EOR>"
+                "<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <BAND:4>70cm <MODE:2>FM <EOR>"
+                "<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <BAND:4>70CM <MODE:2>FM <EOR>")
+        lb = Logbook()
+        self.assertEqual(adif.import_into(lb, text), {"added": 2, "duplicates": 1})
+        lb.close()
+
+    def test_band_is_tx_band(self):
+        e = candidate(rx_mhz=438.95, tx_mhz=145.5)  # crossband
+        self.assertEqual(e.band, "2m")
+
+    def test_swl_freq_rx_kept(self):
+        lb = Logbook()
+        adif.import_into(lb, "<CALL:6>Q4TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <SWL:1>Y "
+                             "<FREQ_RX:7>438.950 <EOR>")
+        e = lb.entries()[0]
+        self.assertEqual((e.kind, e.rx_mhz, e.band), (Kind.SWL, 438.95, "70cm"))
+        lb.close()
+
+    def test_foreign_qsl_claims_not_reexported(self):
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <FREQ:7>431.350 <MODE:2>FM "
+                "<QSL_RCVD:1>Y <LOTW_QSL_RCVD:1>Y <EQSL_QSL_RCVD:1>Y <EOR>")
+        lb = Logbook()
+        adif.import_into(lb, text)
+        e = lb.entries()[0]
+        self.assertIn("LOTW_QSL_RCVD", e.extra)  # kept in the database
+        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0)
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual(r["QSL_RCVD"], "N")
+        self.assertNotIn("LOTW_QSL_RCVD", r)
+        self.assertNotIn("EQSL_QSL_RCVD", r)
+        lb.close()
+
+    def test_import_is_atomic(self):
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <MODE:2>FM <EOR>"
+                "<CALL:6>Q4TEST <QSO_DATE:8>20261299 <TIME_ON:4>1900 <MODE:2>FM <EOR>")
+        lb = Logbook()
+        with self.assertRaises(ValueError):
+            adif.import_into(lb, text)
+        self.assertEqual(lb.entries(), [])
+        with self.assertRaises(ValueError):
+            adif.import_into(lb, "<CALL:6>Q3TEST <QSO_DATE:8>20261227 <FREQ:3>abc <EOR>")
+        self.assertEqual(lb.entries(), [])
+        lb.close()
+
+    def test_non_ascii_import_and_bad_field_names_rejected(self):
+        with self.assertRaises(ValueError):
+            adif.parse("<CALL:6>Q3TEST <COMMENT:5>Grüße <EOR>")
+        lb = Logbook()
+        a = lb.add(candidate(extra={"bad name": "x"}))
+        lb.confirm_qso(a, operator="op", own_call=OWN, at=T0)
+        with self.assertRaises(ValueError):
+            adif.export(lb.entries())
         lb.close()
 
     def test_parse_errors(self):
