@@ -10,6 +10,7 @@ accepted and does nothing on the rig, because this adapter never keys.
 from __future__ import annotations
 
 import time
+from collections import deque
 
 from ..identity import envelope as ev
 from ..identity.lease import LeaseManager
@@ -21,7 +22,7 @@ TUNE_OPS = frozenset({"set_freq", "set_mode"})
 
 class RigCommandService:
     def __init__(self, client: RigctldClient, leases: LeaseManager, resource: str,
-                 clock=time.time):
+                 clock=time.time, journal_max: int = 1000):
         if not isinstance(client, RigctldClient):
             raise TypeError("client must be a RigctldClient")
         if not (isinstance(resource, str) and resource.startswith("radio:")):
@@ -30,7 +31,8 @@ class RigCommandService:
         self.replay = ev.ReplayGuard()
         # Tune ops are offered only if the client itself was built with allow_tune=True.
         self.allowed_ops = READ_OPS | (TUNE_OPS if client.allow_tune else frozenset())
-        self.journal: list[tuple[float, str, str, str]] = []  # (now, principal, op, outcome)
+        # (now, principal, op, outcome); bounded so a long-running service cannot grow it.
+        self.journal: deque[tuple[float, str, str, str]] = deque(maxlen=journal_max)
 
     def _log(self, now, env, outcome):
         d = env if isinstance(env, dict) else {}
@@ -39,6 +41,11 @@ class RigCommandService:
 
     def handle(self, env) -> dict:
         now = self.clock()
+        # Resource check before check(), so a foreign-resource envelope does not use up its seq.
+        if not ev.validate(env) and env["op"] not in ev.SAFE_OPS \
+                and env["lease"]["resource"] != self.resource:
+            self._log(now, env, "refused")
+            return {"ok": False, "reason": "envelope is for another resource"}
         v = ev.check(env, self.leases, now, allowed_ops=self.allowed_ops, replay=self.replay)
         if not v:
             self._log(now, env, "refused")
@@ -47,9 +54,6 @@ class RigCommandService:
         if op in ev.SAFE_OPS:
             self._log(now, env, "safe")
             return {"ok": True, "result": "safe: this adapter never keys"}
-        if env["lease"]["resource"] != self.resource:
-            self._log(now, env, "refused")
-            return {"ok": False, "reason": "envelope is for another resource"}
         try:
             result = self._dispatch(op, env.get("args", {}))
         except (HamlibError, ValueError, TypeError) as e:

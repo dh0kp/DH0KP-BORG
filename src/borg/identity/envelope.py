@@ -42,7 +42,7 @@ FORBIDDEN_PARTS = frozenset({"ptt", "tx", "transmit", "key", "keying", "keyer", 
 # Unambiguous substrings, so that run-together names (setptt, sendmorse) are caught too.
 FORBIDDEN_SUBSTRINGS = ("ptt", "transmit", "morse", "keyer", "keying", "carrier", "firmware",
                         "flash", "actuat", "azimuth", "elevation", "rotat", "provision",
-                        "authoriz", "factory")
+                        "authoriz", "factory", "tune")
 FORBIDDEN_OPS = LOCAL_ONLY_OPS | KEYING_OPS
 _FIELDS = {"contract", "version", "principal_id", "session_id", "lease", "seq", "issued_at", "op",
            "args"}
@@ -56,20 +56,19 @@ def _int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-# Read-only ops (get_…, read_…) may name what they read, e.g. get_ptt. They are exempt
-# from the name-part heuristic only; exact forbidden names still apply, and a receiver
-# must still implement them without side effects.
-READ_PREFIXES = ("get_", "read_")
+# Read-only ops that name what they read (e.g. get_ptt) and would otherwise trip the
+# heuristics. Exact list, not a prefix: get_set_ptt or read_then_transmit stay forbidden.
+# A receiver must implement these without side effects.
+READ_EXEMPT_OPS = frozenset({"get_ptt", "get_tx_power", "get_azimuth", "get_elevation",
+                             "get_position", "read_position"})
 
 
 def forbidden(op: str) -> bool:
     """True for local-only ops and anything that could key, tune, move or flash."""
-    if op in SAFE_OPS:
+    if op in SAFE_OPS or op in READ_EXEMPT_OPS:
         return False
     if op in FORBIDDEN_OPS:
         return True
-    if op.startswith(READ_PREFIXES):
-        return False
     return bool(FORBIDDEN_PARTS & set(_PARTS.split(op))) \
         or any(sub in op for sub in FORBIDDEN_SUBSTRINGS)
 
