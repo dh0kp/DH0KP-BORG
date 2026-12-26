@@ -28,7 +28,7 @@
 - **Breakout labels** are not verified. The terminal is meant by its GPIO number (often printed as `27`, `G27` or `IO27`).
 
 ## Why these pins
-- **IO27** is no strapping pin and is not used by the console. At boot, reset and flashing it stays high-impedance, so the radio's own pull-up keeps BLAU high and the radio does not key.
+- **IO27** is no strapping pin and is not used by the console. At boot and reset it stays high-impedance (flashing: per data sheet, not checked), so the radio's own pull-up keeps BLAU high and the radio does not key.
 - **IO35** is input only. The ESP32 can never drive the radio's serial output.
 - **Not to be used:** IO0, 2, 5, 12, 15 (strapping), IO1/IO3 (USB console), IO6–11 (flash).
 
@@ -37,7 +37,7 @@
 - **Serial to the radio:** UART TX on IO27 with normal polarity. Every start bit pulls BLAU low, so it keys the radio unless the radio is in programming mode. Reading the radio's memory also needs this. **Only with an operator GO.**
 - **No defect expected** from the plan as drawn, provided BLAU and BRAUN are at most 3.3 V (measure first, below). The ESP32's absolute maximum on a pin is 3.6 V.
 - **PTT inactive:**
-  - **By hardware:** ESP32 boot, reset and flashing (IO27 floats), and radio off.
+  - **By hardware:** ESP32 boot and reset (IO27 floats), and radio off. Flashing: per data sheet, not checked.
   - **Needs firmware:** network loss while the ESP32 keeps its power, firmware crash or hang. That needs a watchdog with reset (#5); the skeleton firmware never touches IO27.
   - **Not inactive:** an ESP32 **without power** while the radio is on: its protection diodes probably pull BLAU low, and the radio transmits until it is switched off. **This includes an unexpected host failure:** the ESP32 is powered over USB from a host, so a host shutdown, reboot, a USB port switched off or a pulled cable keys the radio. No firmware can prevent that. In V1.1 only the radio's own time-out timer limits it.
 - **Operating rule:**
@@ -46,7 +46,7 @@
   - ESP32 powered first, radio on last; radio off first. **Never unattended:** switch the radio off when nobody watches it.
   - No firmware PTT and no UART TX on IO27 without the operator TX GO (#30) and the guard (#5).
   - These conditions are binding by [ADR-0013](../../docs/adr/0013-k1-adapter-direct-ptt-exception.md).
-  - With the radio on, a dummy load instead of the antenna, until #30 allows otherwise.
+  - **Antenna:** a dummy load whenever BLAU is connected and the radio is on. ADR-0013 condition 3 allows the antenna for attended receive operation once the operator has confirmed the corrected risk (a host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30).
   - **Removing this risk** needs a later change: a switching stage that stays off without power (as in the stage proposal of V1.0), or a supply of the ESP32 that does not depend on the host.
 - **Audio levels:** set only by volume. Sound card output very low (too much overmodulates and splatters when transmitting). Radio volume low, so the sound card's mic input is not overdriven.
 - **Licence:** this page CC-BY-SA-4.0, the wiring and pin data in `hardware/boards/examples/` GPL-3.0-or-later (LICENSING.md, #3).
