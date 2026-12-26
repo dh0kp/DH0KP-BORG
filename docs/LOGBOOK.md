@@ -79,3 +79,25 @@ Rules confirmed or added in the process:
 Limits:
 - No real exports from other programs were tested. The fixtures only follow the specification.
 - ADX (XML) is not supported.
+
+## Packet SWL entries (`borg.station.PacketCapture`, #31, #46)
+
+`PacketCapture(logbook, channel).capture(frame, at_utc)` turns an AX.25 frame that passed the FCS check in `borg.packet.demod` into an **SWL entry**. It is **never** a QSO or a QSO candidate.
+
+**What is stored:**
+- **Callsign:** the source callsign without SSID; the SSID goes into `APP_BORG_AX25_SSID`.
+- **Mode and frequency:** mode `PKT`, frequency from the channel.
+- **Origin:** `source` is `packet-decode`, or `packet-decode-sim` for a simulated radio profile. Confidence is 1.0, since the FCS was correct.
+- **Frame details:** destination, digipeater path and info length, as APP fields.
+
+**What is not stored:** the **info field itself**, so no third-party APRS positions, messages or comments.
+
+**Path:** a frame that a digipeater has repeated is logged as `repeater`, with the last repeating digipeater as `repeater_id`. Otherwise the channel's path is used. This says nothing about iGates or internet links.
+
+**Duplicates:** the same frame (source, destination and info) heard again within 30 s, typically a digipeated copy, is logged once. Ids are deterministic, so re-running a capture adds nothing.
+
+**Skipped:** sources that are not callsign-shaped (tactical calls, `WX`, …) are counted in `stats.non_callsign` and not logged.
+
+**Limits:**
+- **Time:** the capture time comes from the caller. The demodulator gives no per-frame timestamps yet.
+- **Not physical:** everything here has been checked in simulation only.
