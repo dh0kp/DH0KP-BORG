@@ -280,7 +280,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "PoC adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46 PoC 1)"
   },
   {
    "id": "jbdubbs-rig-control-web",

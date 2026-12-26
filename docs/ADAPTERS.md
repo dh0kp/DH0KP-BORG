@@ -1,0 +1,80 @@
+# Adapters to upstream software (#46)
+
+Status: simulation only. No real radio or rotor was connected, nothing was transmitted and nothing was moved.
+
+## PoC 1: Hamlib rigctld/rotctld (`src/borg/adapters/hamlib.py`)
+The adapter speaks the documented rigctld/rotctld TCP text protocol to a separately started daemon. It does not import or link any Hamlib code; the process boundary is the integration path. The registry entry `hamlib-hamlib` stays `discovered`, because the licence is not verified yet (ADR-0005).
+
+### Protocol scope
+Every command is sent in the Extended Response form with a `+` prefix, for example `+f`. The reply then has:
+- a header line `<long_name>:`, for set commands followed by the echoed arguments
+- `Key: value` lines
+- always a final `RPRT <code>` line
+
+The adapter uses this form because it gives an explicit end marker and named fields for every command. In the default form a successful get command answers with bare value lines and no `RPRT`, so the client would have to rely on a line count.
+
+| Client | Command | Method | Allowed |
+|---|---|---|---|
+| `RigctldClient` | `f` get_freq | `get_frequency()` → Hz (int) | always |
+| `RigctldClient` | `m` get_mode | `get_mode()` → `Mode(mode, passband_hz)` | always |
+| `RigctldClient` | `t` get_ptt | `get_ptt()` → bool (read-only state) | always |
+| `RigctldClient` | `F` set_freq | `set_frequency(hz)` | only with `allow_tune=True` |
+| `RigctldClient` | `M` set_mode | `set_mode(mode, passband_hz)` | only with `allow_tune=True` |
+| `RotctldClient` | `p` get_pos | `get_position()` → `Position(az, el)` | always |
+
+The parser is strict. Each of these raises an exception and drops the connection, and the next call opens a new one:
+- a missing or wrong header
+- an unknown, duplicate or missing field
+- a malformed value
+- data after `RPRT`
+- a reply over 4096 bytes or 16 lines
+- non-ASCII text
+
+| Exception | Raised for |
+|---|---|
+| `HamlibRprtError` | a negative `RPRT` (`.code`) |
+| `HamlibTimeout` | no complete reply within `timeout` |
+| `HamlibProtocolError` | any other unexpected reply |
+| `SafetyRefusal` | a command refused locally; nothing was sent |
+
+### Safety boundaries
+- **No PTT.** The adapter has no PTT command. `set_ptt()` exists only to raise `SafetyRefusal`. All commands go through an allowlist, so `T`, `\set_ptt`, `\x87` and every other command not in the table are refused before any byte is sent. PTT goes only through the local guard (`borg.guard.TxGuard`, source `LOCAL`) and a separate, gate-checked path that is not built yet.
+- **No rotor movement.** `set_position`, `move`, `park` and `stop` raise `SafetyRefusal`. Rotor actuation is not released. Stopping a real rotor belongs to the local `MotorGuard` and the hardware, not to this adapter.
+- **Loopback only.** The host must be a loopback IP literal (`127.0.0.0/8` or `::1`). Names, including `localhost`, and all other addresses raise `ValueError` before any socket is opened.
+- **Tuning is opt-in.** Only `allow_tune=True` enables `F`/`M`; a truthy non-`True` value does not. Arguments are validated, so they cannot carry a second command.
+
+### Capability manifest
+`capability_manifest()` declares only `borg.radio.status`, which is exempt from rule S3 as read-only. Its fields:
+- module `BORG-ADAPTER-HAMLIB-01`
+- safety class `none`, default state `idle`
+- status `simulated`, with evidence of kind `simulation`
+
+Two things are deliberately left out:
+- **Tuning:** `borg.radio.*` setters are bound to safety class `tx` and need a guard.
+- **Rotor position:** `borg.rotor.*`, including position, is bound to `actuator`.
+
+Declaring either one needs a guard-backed design, or a justified exemption in a separate PR.
+
+### Test matrix
+| Environment | Peer | Covered |
+|---|---|---|
+| local and CI | `tests/fake_rigctld.py` on `127.0.0.1:0` | reads, `RPRT -1`, garbage, missing header, bad values, timeout and reconnect, non-loopback refused, tune only with `allow_tune`, PTT and rotor commands never reach the daemon (checked in the fake's log), manifest valid |
+| CI only (`ubuntu-latest`, package `libhamlib-utils`) | `rigctld -m 1 -T 127.0.0.1 -t <port>` (dummy rig) | read frequency, mode and PTT; set and read back frequency and mode |
+| CI only | `rotctld -m 1 -T 127.0.0.1 -t <port>` (dummy rotor) | read position; motion refused |
+
+Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
+
+### Limits and open points
+- **The CI dummy is not a radio.** Hamlib model 1 is a software dummy. A pass proves only protocol compatibility with the Hamlib version Ubuntu ships. It is no hardware or bench evidence.
+- **Not yet checked by a CI run:**
+  - the rigctld/rotctld options `-m`, `-T` and `-t`
+  - the exact reply format of that version (frequency as an integer, `PTT: 0`, `Azimuth:`/`Elevation:`)
+  - the header line on error replies
+
+  These rest on the rigctld/rotctld documentation, because Hamlib is not installed locally.
+- **No VFO argument.** The client assumes rigctld runs without `--vfo`; with `--vfo` the commands need a VFO argument and the replies differ.
+- **CI runs Hamlib.** CI installs a distribution package and runs it as a test peer on loopback. This is outside the discovery rule "nothing is downloaded or executed", which applies to collecting registry data.
+- **No authentication or TLS.** rigctld offers neither, which is a further reason for loopback only.
+
+## Findings from the real Hamlib dummy in CI
+- `get_ptt` on `rigctld -m 1` answers `RPRT -11` (RIG_ENAVAIL, feature not available). The adapter returns `None`, meaning "unknown". `None` is never read as "released". Any other negative `RPRT` stays an error.
