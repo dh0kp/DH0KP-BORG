@@ -1,0 +1,20 @@
+{
+  "contract": "borg.station.repeaters",
+  "version": 1,
+  "note": "Planning values for receive planning only (#30). An 'unverified' profile may be used for RX planning, never for TX planning. Frequencies in Hz; shift_hz = input_hz - output_hz. Nothing in this file opens a repeater automatically.",
+  "repeaters": [
+    {
+      "id": "DB0SE",
+      "output_hz": 438950000,
+      "input_hz": 431350000,
+      "shift_hz": -7600000,
+      "mode": "FM",
+      "tone_access": null,
+      "tone_access_note": "to be verified with current repeater data; no automatic opening",
+      "status": "unverified",
+      "verified_on": null,
+      "verified_by": null,
+      "note": "Planning values from issue #30, not checked against current repeater data. Operating state and permitted parameters must be verified before any real use."
+    }
+  ]
+}

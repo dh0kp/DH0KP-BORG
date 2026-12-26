@@ -1,0 +1,54 @@
+# FIRST CONTACT, receive chain (#30)
+
+Status: **simulation only.** `src/borg/station/` and the logbook CLI `python3 -m borg.logbook`, tests in `tests/test_station_rx.py`.
+No radio, no sound card and no ESP32 were connected. Nothing was received over the air and nothing was transmitted. A green test run is no physical acceptance.
+
+## Chain
+```
+PCM16 frames (borg.audio Packet or bytes, simulated)
+  -> ActivityDetector   energy in dBFS, squelch with hysteresis, minimum duration, hang time
+  -> Segment            start/end UTC, peak and mean level, confidence
+  -> RxCapture          one logbook rx_event per segment, frequency/mode/path from the active profile
+  -> Logbook (#31)      rx_event only; SWL and QSO entries stay manual / operator actions
+manual fallback: python3 -m borg.logbook --db PATH add-rx | add-swl | list | export-adif
+```
+
+| File | Role |
+|------|------|
+| `station/profiles.py` | versioned radio and repeater profiles, RX/TX planning check |
+| `station/path.py` | path categories `direct` / `repeater` / `internet-linked`, mapped onto `borg.logbook.Path` |
+| `station/rx.py` | `ActivityDetector`, `Segment`, `ActiveChannel`, `RxCapture` |
+| `logbook/__main__.py` | manual CLI for `rx_event` and `swl` |
+| `contracts/station/repeaters.v1.json` | repeater profiles (contract `borg.station.repeaters`, version 1) |
+
+## Rules
+- **R1** Repeater profiles are data with frequencies in whole Hz. `shift_hz` is stored in the contract and must equal `input_hz - output_hz`. A mismatch (value or sign) rejects the file.
+- **R2** `status` is `unverified` or `operator-verified`. `operator-verified` needs `verified_on` (ISO date) and `verified_by`. `unverified` must not carry either. `plan(profile, "tx")` refuses an unverified profile. RX planning (listening on the output frequency) is allowed.
+- **R3** A TX plan is information, not permission. Keying stays with the local guard (#5, docs/GUARD.md) and the release gates (#17). Nothing in `borg.station` sends a 1750 Hz tone call or CTCSS, so nothing opens a repeater. `tone_access` is `null`, `"1750"` or `"ctcss:<Hz>"` and is only shown to the operator.
+- **R4** Path categories: `direct`, `repeater`, `internet-linked`. They map 1:1 onto the logbook values `direct`, `repeater`, `network-linked`. The logbook was not changed. `unknown` maps to no category and is not guessed. `direct_rf_distance_km` returns a distance only for `direct`. For a repeater, internet-linked or unknown path it returns `None`, so an internet contact is never reported as direct RF reach.
+- **R5** `RxCapture` writes only `rx_event`. It never sets a callsign, own callsign or locator, and never writes `swl`, `qso_candidate` or `qso`. Energy above squelch says nothing about who transmitted.
+- **R6** Frequency, mode, path and repeater ID come from the active channel (`ActiveChannel.from_repeater`, which goes through RX planning). Band follows from the frequency (logbook rule). `source` is `rx-capture-sim` for a simulated radio profile, `rx-capture` otherwise. `extra` carries the radio profile, detector version and levels.
+- **R7** Dedupe: the entry ID is a UUIDv5 over source, RX frequency, path, repeater and the start/end time in whole seconds (the logbook stores whole seconds). Capturing the same segment again is skipped. The logbook's `find_duplicate` (call/band/mode/minute) is not used here, because it would merge different segments within the same minute. The CLI uses it for manual entries (`--allow-duplicate` overrides).
+- **R8** Times come from an injected UTC clock, read once at the first frame. Afterwards they follow the sample count. A naive datetime is refused.
+- **R9** The CLI adds only `rx_event` and `swl`. `add-rx` with `--call` is refused (use `add-swl`). There is no command that creates or confirms a QSO. `confirm_qso()` stays a separate operator action (docs/LOGBOOK.md). `export-adif` writes SWL and confirmed QSOs only, as before.
+
+## Activity detection
+- Level: RMS in dBFS relative to 32768 over a sliding window of `window_frames` frames (default 5, i.e. 100 ms at 20 ms frames). A full-scale square wave is 0 dBFS, a full-scale sine about −3 dBFS. Digital silence is reported as −120 dBFS.
+- Squelch: open at `open_dbfs` (default −35), stay open while the level is at least `close_dbfs` (default −42). `close_dbfs < open_dbfs` is enforced (hysteresis).
+- Hang time: gaps below `close_dbfs` up to `hang_s` (default 0.3 s) are bridged. The segment ends at the last frame above `close_dbfs`, not at the end of the hang time.
+- Minimum duration: segments shorter than `min_duration_s` (default 0.3 s) are dropped.
+- Resolution: start and end are frame-accurate, but the energy window smears the end by up to `window_frames − 1` frames.
+- Confidence: `c = clamp((mean_dbfs − close_dbfs) / confidence_span_db, 0, 1)` with `confidence_span_db` = 20 dB. `mean_dbfs` is the energy mean over the active frames of the segment. 0 means at the closing threshold, 1 means 20 dB or more above it. It measures how clearly the energy exceeds the squelch. It says nothing about speech, a station or the repeater.
+- Default thresholds are placeholders, not measured values. Real values depend on the radio's audio level at K1 and the ADC (#23, #9) and need bench evidence.
+
+## DB0SE planning values
+`contracts/station/repeaters.v1.json` holds exactly one entry, DB0SE, with the planning values from the issue: output 438.950 MHz (our RX), input 431.350 MHz (our TX), shift −7.600 MHz, FM. These values are **unverified**. `status` is `unverified`, and `tone_access` is `null` with the note "to be verified with current repeater data; no automatic opening". Before any real use the operator verifies current repeater data, operating state, permitted parameters and access (1750 Hz tone call or CTCSS). Only then may the profile be set to `operator-verified`, with date and name. Even then TX needs the #5/#17 gates.
+
+## Radio profile
+`uv5r-class-sim` is simulated. It assumes only the K1 audio/PTT interface named in the issue and manual frequency setting on the radio. No CAT is assumed. It claims nothing about a real device's ranges, power or behaviour.
+
+## Limits
+- No hardware, no real audio input, no reception over the air. No transmission, no PTT, no access tone, no repeater opening.
+- Simulation ≠ acceptance. Thresholds, hang time and minimum duration are unmeasured.
+- Energy detection only: no CTCSS decoding, no speech/carrier discrimination, no repeater-ID or callsign recognition (ASR stays on the core, #20).
+- Real RX depends on #23 (Baofeng/ESP32 interface), and TX tests on #5/#17 releases. The SWL step needs an operator who identifies the station and enters it with `add-swl`.
