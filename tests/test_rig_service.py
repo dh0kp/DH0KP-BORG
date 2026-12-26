@@ -131,8 +131,6 @@ class ServiceTests(unittest.TestCase):
             RigCommandService(object(), self.lm, RES)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RotServiceTests(unittest.TestCase):
@@ -180,3 +178,7 @@ class RotServiceTests(unittest.TestCase):
             RotCommandService(object(), self.lm, self.res)
         with self.assertRaises(TypeError):
             RigCommandService(self.svc.client, self.lm, RES)  # a rotor client is no rig client
+
+
+if __name__ == "__main__":
+    unittest.main()
