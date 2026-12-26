@@ -53,3 +53,12 @@ The first profile is [ESP32-CLASSIC-4M-UFL](boards/esp32-classic-4m-ufl.v1.json)
 **Limits:**
 - Numeric custom types and subtypes are not supported.
 - `esp32-classic-4m-ota.partitions.csv` is a proposal with two 1.875 MiB OTA slots. Whether real BORG firmware fits and boots from it is **open**. Only a build and a bench test with its own GO can show that; passing this check is no hardware acceptance.
+
+## Build profiles (`hardware/builds/`, #22)
+
+A build profile (`borg.build-profile` v1) names one firmware build: its target, board profile, partition table, PSRAM need and, once built, its app image size. `tools/check_build.py BUILD.json …` reads files only and checks the profile against the board and the table:
+- **Board:** the board profile exists, and `target` matches its chip, e.g. `esp32` for ESP32-D0WD-V3.
+- **PSRAM:** `psram: required` passes only if the board profile says `psram: present`. Today it says `unknown`, so such a build is refused; there is no PSRAM assumption.
+- **Partitions:** the table passes `tools/check_partitions.py` for that board, including the app image with a 10 % reserve.
+
+Without `app_image_bytes` the budget is reported as `unknown`, because nothing has been built. Every committed build profile is checked in CI. Passing is no hardware acceptance.
