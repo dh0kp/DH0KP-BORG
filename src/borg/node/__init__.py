@@ -8,5 +8,6 @@ callable. Passing these tests is simulation evidence only (docs/NODE.md).
 """
 from .agent import USB, Node, NodeConfig, NodeState, backoff_delay  # noqa: F401
 from .config import ConfigError, ConfigStore  # noqa: F401
-from .ota import OtaError, OtaManager, SlotState, build_image  # noqa: F401
+from .ota import (OtaError, OtaManager, SlotState, build_image, image_board,  # noqa: F401
+                  slot_limit)
 from .profiles import PROFILES, check_manifest, guard_manifest, manifest_for  # noqa: F401

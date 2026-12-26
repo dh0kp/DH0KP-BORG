@@ -10,7 +10,7 @@ BOOT -> UNPROVISIONED (USB provisioning only here) -> CONNECTING -> ONLINE
 ONLINE <-> DEGRADED (reconnect with capped exponential backoff, seeded jitter)
 watchdog / unplanned reset -> RECOVERY -> BOOT; boot loop -> SAFE (local exit only)
 
-Rules N1..N16 are listed in docs/NODE.md and tested in tests/test_node.py.
+Rules N1..N17 are listed in docs/NODE.md and tested in tests/test_node.py.
 """
 from __future__ import annotations
 

@@ -54,6 +54,7 @@ Every transition into BOOT, RECOVERY, DEGRADED and SAFE puts both guards into RX
 | N14 | Interrupted update (power loss or link loss during the download): the target slot is INVALID and the old slot boots. |
 | N15 | Configuration: MAC over the raw message bytes (injected `verify_mac`), matching `node_id`, and a strictly increasing counter. The counter is consumed once a message is authenticated, so a rejected message cannot be replayed later. Unknown keys are rejected and changes are all-or-nothing. Over the network, safety fields move only in the safe direction: time-outs shorter, reverse dead time longer. The other direction needs `local`. |
 | N16 | Reports: on connect the node sends its manifest and its local guard manifest (`register`), and then periodic `heartbeat` messages with `borg.node.health` 0.1 (node id, state, firmware/board, slot, resets, guard states, telemetry counters). Both fit `borg.core.Registry.register` / `heartbeat`. |
+| N17 | Board binding: an `OtaManager` with `board_profile` accepts only v2 images whose signed header names exactly that board profile. A v1 image, a malformed header or another profile fails with `wrong-board`, and the target slot becomes INVALID. `slot_limit(summary["app_slots"])` derives `max_image_bytes` from a partition table checked by `borg.partitions`. The default of 2 MiB is larger than the 1.875 MiB slots of the 4 MB proposal. |
 
 ## Profiles
 | Profile | Capabilities (interface, safety class) |
