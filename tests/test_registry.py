@@ -31,8 +31,8 @@ class RegistryTests(unittest.TestCase):
             self.assertTrue((ROOT / name).is_file(), name)
         licensing = (ROOT / "LICENSING.md").read_text(encoding="utf-8")
         self.assertIn("CC-BY-SA-4.0", licensing)
-        rows = [line for line in licensing.splitlines()
-                if line.startswith("|") and not line.startswith("|--") and "Content" not in line]
+        table = [line for line in licensing.splitlines() if line.startswith("|")]
+        rows = table[2:]  # skip header row and separator by position
         self.assertGreaterEqual(len(rows), 4)
         for row in rows:  # every row names an SPDX licence, none is left undecided
             with self.subTest(row=row[:40]):
