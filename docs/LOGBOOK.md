@@ -43,6 +43,8 @@ Statistics (`stats`):
 - **Last line:** received entries (`rx_event` + `swl`), candidates, operator-confirmed QSOs and QSLs received, each counted separately.
 - **Local only:** this view is for the operator at the station. It does not suppress small counts, and modes show as logged. It is **not an export**: the only logbook data meant to leave the station is `aggregate` (ADR-0009).
 
+Short identifier fields (`mode`, `repeater_id`, `source`, `rst_sent`, `rst_rcvd`) may not contain control characters such as tab or newline; notes may. A logbook written before this rule that already holds such a value fails loudly in `stats`, `aggregate` and when that entry is corrected, instead of printing broken lines. Correct the value by hand in that case. No such data is known, since everything so far runs in simulation.
+
 The CLI is a **local tool for the station operator**. Access is limited by the database file permissions, not by RBAC. Checks per user exist only through `borg.identity.authz` (`readable_entries`, `export_log`).
 
 ## Not yet included
