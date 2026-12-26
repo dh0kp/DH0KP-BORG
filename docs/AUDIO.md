@@ -1,0 +1,74 @@
+# Audio over IP with a simulated radio (#9, M4)
+
+Status: **simulation only.** `src/borg/audio/` with tests in `tests/test_audio.py`.
+There is no hardware acceptance. No sound card, no I²S or codec hardware and no radio were tested. Nothing was transmitted.
+This document makes no claim of wideband I/Q capability for the Baofeng or any other radio. The link carries narrowband PCM audio only.
+
+## Modules
+| File | Role |
+|------|------|
+| `packet.py` | versioned packet format, strict parser |
+| `jitter.py` | fixed-depth jitter buffer, silence concealment, statistics |
+| `sim.py` | simulated radio, seeded simulated channel, UDP link on 127.0.0.1, measurement |
+| `control.py` | separate control channel (heartbeat, PTT request) to a `TxGuard` |
+
+Standard library only, Python 3.13.
+
+## Packet format (version 1)
+Network byte order, 16-byte header, then the payload.
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0 | 2 | magic `BA` |
+| 2 | 1 | version `1` |
+| 3 | 1 | codec: `1` = PCM16 LE mono 8000 Hz, `2` = PCM16 LE mono 16000 Hz |
+| 4 | 4 | stream ID |
+| 8 | 2 | sequence number, wraps at 2¹⁶ |
+| 10 | 4 | timestamp of the first sample, in samples, wraps at 2³² |
+| 14 | 2 | payload length in bytes, must equal the rest of the datagram |
+| 16 | n | payload, whole samples, at most 1920 bytes (60 ms at 16 kHz) |
+
+`Packet.decode` raises only `PacketError` for any input: wrong length, magic, version, unknown codec, odd payload size. A fuzz test with 5000 seeded random and mutated inputs checks this, and that every accepted input re-encodes to the same bytes.
+Sequence numbers are compared on the 16-bit circle (`seq_diff`). The jitter buffer unwraps them, so a stream that starts just below 65535 plays straight through the wrap.
+
+## Jitter model
+- **Channel** (`SimulatedChannel`, deterministic per seed): fixed delay, extra uniform delay 0..`jitter_ms`, loss probability, reordering (extra `reorder_ms` delay with a set probability) and duplication. Time is virtual in whole milliseconds. Only the datagrams really cross a UDP socket on 127.0.0.1.
+- **Buffer** (`JitterBuffer`): one stream and one frame size. It locks onto the first stream ID and rejects other streams, codecs and frame sizes. Playout starts once `target_depth` frames are buffered. After that one frame is played per frame period. The depth never adapts and there is no time-stretching.
+- **Concealment**: a missing frame is played as silence.
+- **Statistics**: `received`, `lost` (frames concealed at playout), `late` (arrived after its slot was played), `duplicate`, `reordered`, `overflow` (too far ahead), `rejected`, `played`.
+
+## Measured values
+`run_loopback` returns a `StreamReport` per direction:
+- `loss_rate`: 1 − unique arrived packets / sent packets, measured at the receiver.
+- `concealed_rate`: concealed frames / all frames played out (real and concealed).
+- `transit_ms`: arrival − capture time (from the packet timestamp). Min/mean/max/stdev.
+- `latency_ms`: playout − capture time, end to end including the buffer. Min/mean/max/stdev.
+
+Capture time comes from the timestamp, on a clock shared by sender and receiver in the simulation. A real link would need clock synchronization or a round-trip measurement for this.
+
+Values the tests measure (virtual time, 20 ms frames at 8 kHz, 500 frames, channel delay 40 ms, jitter 0–30 ms, loss 5 %, seed 9). They are deterministic for this seed:
+
+| Target depth | `loss_rate` | transit min/mean/max | end-to-end latency | late | concealed |
+|---|---|---|---|---|---|
+| 4 | 0.058 | 40 / 54.0 / 70 ms | 120 ms, constant | 0 | 29 of 500 |
+| 1 | 0.058 | 40 / 54.0 / 70 ms | 60 ms, constant | 132 | 161 of 500 |
+
+The tests check these values only within tolerances, plus exact consistency: concealed = lost in the channel + late, and every frame is either played or concealed.
+A buffer shallower than the jitter turns jitter into late packets. That is the trade-off between latency and concealment.
+These are simulation numbers. They say nothing about a real network, sound card or radio.
+
+## PTT and safety
+- The audio path (`packet`, `jitter`, `sim`) has no PTT logic and never calls the guard. A test checks the source for this. There is no VOX. `SimulatedRadio` only *reads* a PTT callable (normally `TxGuard.ptt`). TX audio fed to it while PTT is off is discarded and counted, never "sent".
+- `ControlSession` (its own socket via `ControlEndpoint`, separate from audio) passes PTT requests to a given `TxGuard` with a network source. It refuses the source `local`, so it cannot authorize, revoke or clear a lockout. Keying happens only inside a valid local authorization (docs/GUARD.md).
+- Only valid control heartbeats feed the guard link watchdog. Audio and malformed messages do not.
+- Fail-safe: if the control link is silent longer than `timeout_s`, PTT is released. `timeout_s` must not exceed the guard link time-out. `close()` also releases. The guard link watchdog and the hardware interlocks H1–H3 stay in force on top.
+
+Tests cover: audio alone never keys, even while armed with a live link. A control time-out releases PTT. A shadow source without local authorization never keys, also not with an injected `authorize` message. Malformed control data never keys. Binding to anything but 127.0.0.1 is refused.
+
+## Limits and open points
+- Only 127.0.0.1. No IPv6, no remote endpoints, no authentication or encryption on audio or control. A real deployment needs them first.
+- No real-time audio I/O, no resampling, no codec other than PCM16. The fixed jitter depth does not adapt.
+- Concealment is plain silence.
+- The duplicate window is limited. A very old copy is counted as late.
+- One stream per buffer. A sender restart with a new stream ID needs a new buffer.
+- Physical acceptance (sound card or I²S codec, radio audio levels, PTT timing) is awaiting bench evidence.
