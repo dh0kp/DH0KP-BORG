@@ -120,3 +120,21 @@ Checks (`tests/test_ax25_afsk.py`):
 Limits:
 - This is a generator for test signals and has no receive path. Decoding of received audio, and APRS content, are not part of it.
 - Only files are produced. Playing them over a radio would be a transmission and needs the TX acceptance (#5/#17) and a separate GO for each transmission.
+
+### Receive direction: `borg.packet.demod` (#46)
+
+`decode_samples(samples, rate)` and `decode_wav(path)` turn AFSK1200 audio back into AX.25 UI frames:
+
+1. **Discrimination:** sliding one-bit I/Q correlators at 1200 Hz and 2200 Hz.
+2. **Bit clock:** a digital PLL that locks to tone transitions. It also works with a non-integer number of samples per bit (44.1 kHz) and with a sender clock that is off by ±1 %.
+3. **Framing:** NRZI decode, flag search, removal of stuffed zeros.
+4. **FCS check:** frames with a wrong FCS are counted in `DecodeStats.bad_fcs` and never returned.
+
+Checks (`tests/test_afsk_demod.py`):
+- **Locally, against our own encoder:** two frames; noise, a quiet signal, a time offset, inverted polarity and DC; 9.6, 22.05, 24, 44.1 and 48 kHz; sender clock at ±1 %. A corrupted FCS gives no frame, and silence or noise gives nothing.
+- **Independent source on the hosted CI runner:** Dire Wolf `gen_packets` (distribution package) writes WAV files at 44.1 and 48 kHz, which the demodulator decodes to the expected frames.
+
+Limits:
+- **Receive only:** samples and files only, no live audio device yet.
+- **UI frames only:** frames without digipeater paths. APRS content is not parsed.
+- **No fixed sensitivity:** there is no measured threshold for weak signals, and the receiver has not been compared with Dire Wolf on real recordings.
