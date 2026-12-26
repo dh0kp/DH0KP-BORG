@@ -46,7 +46,7 @@
   - ESP32 powered first, radio on last; radio off first. **Never unattended:** switch the radio off when nobody watches it.
   - No firmware PTT and no UART TX on IO27 without the operator TX GO (#30) and the guard (#5).
   - These conditions are binding by [ADR-0013](../../docs/adr/0013-k1-adapter-direct-ptt-exception.md).
-  - **Antenna:** a dummy load whenever BLAU is connected and the radio is on. ADR-0013 condition 3 allows the antenna for attended receive operation once the operator has confirmed the corrected risk (a host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30).
+  - **Antenna:** allowed for attended operation with BLAU connected (ADR-0013 condition 3, confirmed by the operator with the corrected risk: a host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30).
   - **Removing this risk** needs a later change: a switching stage that stays off without power (as in the stage proposal of V1.0), or a supply of the ESP32 that does not depend on the host.
 - **Audio levels:** set only by volume. Sound card output very low (too much overmodulates and splatters when transmitting). Radio volume low, so the sound card's mic input is not overdriven.
 - **Licence:** this page CC-BY-SA-4.0, the wiring and pin data in `hardware/boards/examples/` GPL-3.0-or-later (LICENSING.md, #3).

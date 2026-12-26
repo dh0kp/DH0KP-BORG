@@ -83,7 +83,7 @@ class K1AdapterTests(unittest.TestCase):
             self.assertIn("repeater", text)
         self.assertNotIn("until #30 allows otherwise", doc)
         self.assertNotIn("receive frequency.", adr)
-        self.assertIn("renewed confirmation", adr)
+        self.assertIn("renewed the confirmation", adr)
 
     def test_checklist_does_not_key(self):
         checklist = DOC[DOC.index("## Checklist before the first test"):DOC.index("## Needs a separate")]
