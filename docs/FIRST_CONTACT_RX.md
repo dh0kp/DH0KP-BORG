@@ -80,12 +80,13 @@ Receive only. Nothing in the chain keys PTT, sends audio towards the radio or op
 - `stroke`/`slash`/`portable`/`mobile`.
 
 Rules:
-- **Never guessed.** Wherever the transcript does not determine where a callsign begins or ends, the candidate is `ambiguous`. It lists every reading in `alternatives`, its `call` is `None` and its confidence is divided between the readings. That covers three cases:
-  - digits right before it, which may be a report (`five nine Delta Lima one …` → `9DL1ABC` or `DL1ABC`). If a valid callsign starts right at the start of the run, no digit is taken off it: `Nine Alfa one Alfa Alfa` gives `9A1AA` alone;
-  - letters right after it: two callsigns spoken back to back with no word between them, or a suffix longer than four letters;
-  - letters before it that cannot start a callsign (`Kilo Delta Lima one …` → `DL1ABC` or `L1ABC`).
+- **Never guessed.** A run of spoken symbols is read as callsigns and digit fillers (a report or a serial number) that together cover it, and no letter is ever left out. If exactly one such reading exists, its callsigns are certain. Otherwise the candidate is `ambiguous`: it lists every reading in `alternatives`, its `call` is `None`, and its confidence is divided between the readings. Some cases:
+  - `five nine Delta Lima one …` → `9DL1ABC` or `DL1ABC`;
+  - `Nine Alfa one Alfa Alfa` → `9A1AA` or `A1AA`, because a leading digit could also be a number. A callsign that begins with a digit is therefore always ambiguous when it is spoken digit by digit;
+  - two callsigns without a word between them → `DL1ABC DL2XYZ` or `DL1ABCD L2XYZ`;
+  - a letter that fits no callsign (`Mike Nine Alfa one Alfa Alfa`) → the readings that leave the fewest letters out, always ambiguous, with the confidence halved.
 - **Punctuation ends a run.** The English words `I` and `a` at the edge of a run count as words, not letters, so callsigns with those letters have to be spelled (`India`, `Alfa`).
-- **Shape only.** The check is an ITU-like shape, never licence or country.
+- **Shape only.** The check is an ITU-like shape, never licence or country. Whole tokens with that shape that are not callsigns (`B2B`, `P2P`, `H2O`) are found as candidates too.
 - **Confidence is a ranking aid.** It is the lowest word confidence times a factor for how the callsign was spoken (spelling word 1.0, token 0.9, bare letter 0.7). It is not a calibrated probability.
 - **Writes nothing.** The module imports only `re`, `dataclasses` and the academy spelling tables, and a test checks that. Whether a candidate becomes an SWL or QSO entry is the operator's decision (#31).
 

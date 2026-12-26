@@ -21,10 +21,17 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(c, [Candidate("DL1ABC", 4, 9, 1.0)])
 
     def test_round_trip_with_academy_spelling(self):
-        for call in ("DL1ABC", "G4KLM", "9A1AA", "2E0XYZ", "VK2ABC", "OE3XYZ/P"):
+        for call in ("DL1ABC", "G4KLM", "VK2ABC", "OE3XYZ/P"):
             for icao in (False, True):
                 with self.subTest(call=call, icao=icao):
                     self.assertEqual(calls(spell_callsign(call, icao)), [call])
+        # A leading digit could also be a number spoken before the callsign: both
+        # readings, never one guessed.
+        for call, other in (("9A1AA", "A1AA"), ("2E0XYZ", "E0XYZ")):
+            with self.subTest(call=call):
+                c = candidates(spell_callsign(call))
+                self.assertEqual([(x.call, x.alternatives) for x in c],
+                                 [(None, (call, other))])
 
     def test_variants_german_digits_bare_letters_tokens(self):
         self.assertEqual(calls("Delta Lima zwo X-ray Yankee Zulu stroke portable"),
@@ -45,8 +52,6 @@ class CandidateTests(unittest.TestCase):
         self.assertIsNone(c[0].call)              # no reading to take by accident
         self.assertEqual(c[0].alternatives, ("9DL1ABC", "DL1ABC"))
         self.assertEqual(c[0].confidence, 0.5)
-        # a callsign that itself starts with a digit, at the start of a run, keeps it
-        self.assertEqual(calls("Nine Alfa one Alfa Alfa"), ["9A1AA"])
         self.assertEqual(candidates("five nine Nine Alfa one Alfa Alfa")[0].alternatives,
                          ("9A1AA", "A1AA"))
         # with a word in between there is nothing to decide
@@ -56,10 +61,8 @@ class CandidateTests(unittest.TestCase):
     def test_letters_after_a_callsign_are_ambiguous_not_guessed(self):
         # review of #86: two callsigns back to back, without a word between them
         c = candidates("Delta Lima one Alfa Bravo Charlie Delta Lima two X-ray Yankee Zulu")
-        self.assertEqual([x.call for x in c], [None, None])
-        self.assertIn("DL1ABC", c[0].alternatives)
-        self.assertIn("DL1ABCD", c[0].alternatives)
-        self.assertEqual(c[1].alternatives, ("DL2XYZ", "L2XYZ"))
+        self.assertEqual([(x.call, x.alternatives) for x in c],
+                         [(None, ("DL1ABC DL2XYZ", "DL1ABCD L2XYZ"))])
         # suffix longer than four letters: no letter silently dropped
         c = candidates("Delta Lima one Alfa Bravo Charlie Delta Echo")
         self.assertEqual(len(c), 1)
@@ -68,7 +71,24 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(c[0].last_word, 6)
         # a letter before it that cannot start a callsign
         c = candidates("Kilo Delta Lima one Alfa Bravo Charlie")
-        self.assertEqual(c[0].alternatives, ("DL1ABC", "L1ABC"))
+        self.assertEqual([(x.call, x.alternatives, x.confidence) for x in c],
+                         [(None, ("DL1ABC",), 0.5)])      # K left out: never certain
+
+    def test_letter_before_a_callsign_that_starts_with_a_digit(self):
+        # second review of #86: these used to give M9A, KK9A and G2E as certain
+        c = candidates("this is Mike Nine Alfa one Alfa Alfa")
+        self.assertEqual([(x.call, x.alternatives) for x in c], [(None, ("9A1AA", "A1AA"))])
+        c = candidates("Kilo Kilo Nine Alfa one Alfa Alfa")
+        self.assertIsNone(c[0].call)
+        self.assertIn("9A1AA", c[0].alternatives)
+        c = candidates("Golf two Echo zero X-ray Yankee Zulu")
+        self.assertEqual([(x.call, x.alternatives) for x in c], [(None, ("2E0XYZ", "E0XYZ"))])
+
+    def test_long_runs_stay_bounded(self):
+        import time
+        t = time.monotonic()
+        self.assertEqual(candidates(" ".join(["Alfa"] * 40 + ["one"] * 40)), [])
+        self.assertLess(time.monotonic() - t, 2.0)
 
     def test_punctuation_and_english_words_i_and_a(self):
         for text in ("Delta Lima one Alfa Bravo Charlie, I copy you",
@@ -105,6 +125,7 @@ class CandidateTests(unittest.TestCase):
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         self.assertEqual(mods, {"__future__", "re", "dataclasses", "borg.academy.phonetic"})
         self.assertNotIn("open", {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)})
+
 
 if __name__ == "__main__":
     unittest.main()

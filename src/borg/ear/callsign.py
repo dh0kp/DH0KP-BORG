@@ -5,14 +5,16 @@
 `candidates(transcript)` finds callsigns spoken as ICAO/NATO spelling words,
 English or German digit words, bare letters/digits or whole tokens (`DL1ABC`),
 with `stroke`/`slash`/`portable`/`mobile`. It returns candidates with a confidence;
-it never guesses. Wherever a callsign boundary is not determined by the transcript,
-the candidate is `ambiguous`, lists every reading in `alternatives` and has
-`call = None`, so a caller cannot take a reading by accident:
-- digits right before it (`five nine Delta Lima one …` -> `9DL1ABC` or `DL1ABC`);
-  a callsign that starts right at the start of a run keeps its digit (`9A1AA`);
-- letters right after it (`… Alfa Bravo Charlie Delta Lima two …`: two callsigns
-  without a word between them, or a suffix longer than four letters);
-- letters right before it that cannot start a callsign (`Kilo Delta Lima one …`).
+it never guesses. A run of symbols is read as callsigns and digit fillers (a
+report or serial number) that together cover it; a letter is never left out. If
+exactly one such reading exists, its callsigns are certain. Otherwise the
+candidate is `ambiguous`, lists every reading in `alternatives` (callsigns spoken
+back to back are joined by a space) and has `call = None`, so a caller cannot take
+a reading by accident. Examples: `five nine Delta Lima one …` -> `9DL1ABC` or
+`DL1ABC`; `Nine Alfa one Alfa Alfa` -> `9A1AA` or `A1AA` (the leading digit could
+be a number); two callsigns without a word between them -> each split. If some
+letter fits no callsign at all (`Mike Nine Alfa one Alfa Alfa`), the readings that
+leave the fewest letters out are listed, and the candidate is always ambiguous.
 Punctuation ends a run. The English words `I` and `a` as bare letters at the edge
 of a run are taken as words, not letters (spell them `India`/`Alfa`). It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
@@ -20,7 +22,7 @@ decision (#31).
 
 Confidence = lowest word confidence x a factor for how it was spoken (spelling
 word 1.0, digit word 1.0, whole token 0.9, bare letter 0.7), divided by the number
-of readings when ambiguous. It is a ranking aid, not a calibrated probability.
+of readings when ambiguous, and halved when letters had to be left out. It is a ranking aid, not a calibrated probability.
 """
 from __future__ import annotations
 
@@ -131,54 +133,65 @@ def candidates(transcript) -> list[Candidate]:
     return out
 
 
+_MAX_CALL = 14            # longest shape: 3 + 1 + 4 + "/" + 4 = 13, with margin
+_MAX_PARSES = 256
+
+
 def _ends(text: str, k: int) -> list[int]:
-    """Possible end positions of a callsign starting at k. When the longest one is
-    followed by a letter, the boundary is not determined and all are possible."""
-    ends = [j for j in range(k + 1, len(text) + 1) if _SHAPE.fullmatch(text, k, j)]
-    if not ends:
-        return []
-    last = ends[-1]
-    if last == len(text) or not text[last].isalpha():
-        return [last]
-    return ends
+    return [j for j in range(k + 1, min(len(text), k + _MAX_CALL) + 1)
+            if _SHAPE.fullmatch(text, k, j)]
+
+
+def _parses(text: str, drop_letters: bool):
+    """Every way to cover the run with callsigns and digit fillers (a report or a
+    serial number); with drop_letters, letters may also be left over (counted).
+    -> list of (callsign spans, letters dropped), at most _MAX_PARSES."""
+    memo: dict[int, list] = {}
+
+    def go(i):
+        if i == len(text):
+            return [((), 0)]
+        if i in memo:
+            return memo[i]
+        res = []
+        for j in _ends(text, i):
+            res.extend((((i, j),) + segs, d) for segs, d in go(j))
+        if text[i].isdigit() or text[i] == "/":
+            res.extend(go(i + 1))
+        elif drop_letters:
+            res.extend((segs, d + 1) for segs, d in go(i + 1))
+        memo[i] = res[:_MAX_PARSES]
+        return memo[i]
+
+    return go(0)
 
 
 def _scan(run) -> list[Candidate]:
     text = "".join(s for s, _, _ in run)
-    found: list[Candidate] = []
-    froms = {0}                                   # where the next callsign may begin
-    while froms:
-        p = min(froms)
-        if p >= len(text):
-            break
-        readings = set()
-        for f in froms:
-            here = {(f, j) for j in _ends(text, f)}
-            if here:                              # a callsign starts right here: no
-                readings |= here                  # digit of it is dropped
-                continue
-            k = f                                 # otherwise leading digits may be a
-            while k < len(text) and text[k].isdigit():   # report: each start is a reading
-                k += 1
-                readings |= {(k, j) for j in _ends(text, k)}
-        readings = sorted(readings)
-        if not readings:
-            # Nothing starts here: skip ahead to the next position where a callsign
-            # can start; every start between here and the next digit is a reading.
-            nxt = next((q for q in range(p + 1, len(text)) if _ends(text, q)), None)
-            if nxt is None:
-                break
-            digit = next((d for d in range(nxt, len(text)) if text[d].isdigit()), nxt + 1)
-            froms = set(range(nxt, digit))
-            readings = sorted({(k, j) for k in froms for j in _ends(text, k)})
-            if not readings:
-                break
-        first = min(k for k, _ in readings)
-        end = max(j for _, j in readings)
-        conf = min(c for _, _, c in run[first:end])
-        calls = tuple(dict.fromkeys(text[k:j] for k, j in readings))
-        amb = len(calls) > 1
-        found.append(Candidate(None if amb else calls[0], run[first][1], run[end - 1][1],
-                               round(conf / len(calls), 3), amb, calls if amb else ()))
-        froms = {j for _, j in readings if j < len(text)}
+    parses = _parses(text, drop_letters=False)
+    guessed = not parses
+    if guessed:                    # some letter fits no callsign: every reading that
+        parses = _parses(text, drop_letters=True)   # leaves fewest letters out
+        fewest = min(d for _, d in parses)
+        parses = [p for p in parses if p[1] == fewest]
+    # Group the spans of all parses into clusters of overlapping spans.
+    spans = sorted({sp for segs, _ in parses for sp in segs})
+    clusters: list[list[int]] = []
+    for k, j in spans:
+        if clusters and k < clusters[-1][1]:
+            clusters[-1][1] = max(clusters[-1][1], j)
+        else:
+            clusters.append([k, j])
+    found = []
+    for lo, hi in clusters:
+        readings = tuple(dict.fromkeys(
+            r for r in (" ".join(text[k:j] for k, j in segs if lo <= k < hi)
+                        for segs, _ in parses) if r))
+        first = min(k for k, j in spans if lo <= k < hi)
+        last = max(j for k, j in spans if lo <= k < hi)
+        conf = min(c for _, _, c in run[first:last])
+        amb = guessed or len(readings) > 1 or " " in readings[0]
+        found.append(Candidate(None if amb else readings[0], run[first][1], run[last - 1][1],
+                               round(conf / len(readings) * (0.5 if guessed else 1.0), 3),
+                               amb, readings if amb else ()))
     return found
