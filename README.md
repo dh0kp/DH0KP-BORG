@@ -19,6 +19,6 @@ Start with [the architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md),
 
 **Status:** bootstrap / concept. No hardware functionality or transmitter performance has yet been validated. Do not connect circuits based on unverified pinouts. Do not operate experimental transmitters without appropriate authorization, local TX inhibition, suitable load and measurements.
 
-Software and original hardware design licenses are pending maintainer confirmation (GPL-3.0 and CERN-OHL-S-2.0 proposed). Until licenses are committed, do not assume permission to reuse copyrighted material. No third-party manuals or proprietary firmware are included.
+Software is licensed under GPL-3.0-or-later and original hardware designs under CERN-OHL-S-2.0; see [LICENSING.md](LICENSING.md). The licence for documentation and data is still pending (#3): until then, no licence is granted for those parts. No third-party manuals or proprietary firmware are included.
 
 73 de DH0KP

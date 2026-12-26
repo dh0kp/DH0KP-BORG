@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 import json
 import pathlib
 import unittest
@@ -22,6 +24,16 @@ class RegistryTests(unittest.TestCase):
                      "docs/ARCHITECTURE.md", "docs/ROADMAP.md", "hardware/README.md",
                      "docs/CONTRACTS.md", "docs/TESTING.md"):
             self.assertTrue((ROOT / name).is_file(), name)
+
+    def test_licence_files_and_spdx_headers(self):
+        for name in ("LICENSE", "LICENSING.md", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/CERN-OHL-S-2.0.txt"):
+            self.assertTrue((ROOT / name).is_file(), name)
+        for top in ("src", "tests", "tools", "firmware"):  # project code only, no venv/build
+            for src in sorted((ROOT / top).glob("**/*.py")):
+                head = "\n".join(src.read_text(encoding="utf-8").splitlines()[:4])
+                with self.subTest(str(src.relative_to(ROOT))):
+                    self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", head)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Validate BORG capability manifests (contract borg.capability-manifest v1).
 
 Standard library only. Enforces the structural schema in
