@@ -58,12 +58,24 @@ class BuildProfileTests(unittest.TestCase):
 
     def test_wrong_board_or_target(self):
         self.assertIn("does not match the board chip", problems(build(target="esp32s3")))
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            shutil.copytree(ROOT / "hardware", root / "hardware")
+            f = root / "hardware" / "boards" / "esp32-classic-4m-ufl.v1.json"
+            doc = json.loads(f.read_text())
+            doc["chip"]["model"] = "ESP32-H2"
+            f.write_text(json.dumps(doc))
+            self.assertIn("does not match the board chip", problems(build(), root))
         self.assertIn("must name a profile", problems(build(board_profile="HELTEC-V3")))
         self.assertIn("must name a profile", problems(build(board_profile=["x"])))
         self.assertIn("target must be", problems(build(target="esp8266")))
         for model, target in (("ESP32-D0WD-V3", "esp32"), ("ESP32-S3", "esp32s3"),
                               ("esp32-c3", "esp32c3"), ("ESP32-S2FH4", "esp32s2"),
-                              ("ESP8266", None), (None, None)):
+                              ("ESP8266", None), (None, None),
+                              # review of #101: unknown variants never fall back to esp32
+                              ("ESP32-H2", None), ("ESP32-C2", None), ("ESP32-C5", None),
+                              ("ESP32-P4", None), ("ESP32-", None), ("ESP32-PICO-V3-02", "esp32"),
+                              ("ESP32-U4WDH", "esp32"), ("ESP32-D0WDQ6", "esp32")):
             self.assertEqual(bp.chip_target(model), target)
 
     def test_app_budget_uses_partition_check(self):

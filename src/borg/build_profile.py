@@ -28,20 +28,29 @@ REQUIRED = KEYS - {"app_image_bytes"}
 TARGETS = {"esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"}
 PSRAM_NEEDS = {"none", "optional", "required"}
 STATUSES = {"proposal", "draft"}
+# Known chip model prefixes (Espressif datasheets). The classic ESP32 has its own
+# list: "ESP32-" alone would also match ESP32-H2, -C2, -C5 or -P4.
+CHIP_PREFIXES = (
+    ("ESP32-D0WD", "esp32"), ("ESP32-D2WD", "esp32"), ("ESP32-S0WD", "esp32"),
+    ("ESP32-U4WDH", "esp32"), ("ESP32-PICO", "esp32"),
+    ("ESP32-S2", "esp32s2"), ("ESP32-S3", "esp32s3"),
+    ("ESP32-C3", "esp32c3"), ("ESP32-C6", "esp32c6"),
+)
 BUILD_ID = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def chip_target(model) -> str | None:
-    """ESP-IDF target for a chip model such as ESP32-D0WD-V3 or ESP32-S3."""
+    """ESP-IDF target for a chip model such as ESP32-D0WD-V3 or ESP32-S3.
+    Only known model prefixes map to a target; any other model, e.g. ESP32-H2,
+    ESP32-C2 or ESP32-P4, gives None, so a build never matches it by default."""
     if not isinstance(model, str):
         return None
     m = model.upper()
-    for prefix, target in (("ESP32-S2", "esp32s2"), ("ESP32-S3", "esp32s3"),
-                           ("ESP32-C3", "esp32c3"), ("ESP32-C6", "esp32c6")):
+    for prefix, target in CHIP_PREFIXES:
         if m.startswith(prefix):
             return target
-    return "esp32" if m.startswith("ESP32-") else None
+    return None
 
 
 def load_board(board_id, root: Path) -> dict | None:
