@@ -277,8 +277,9 @@ class AddHeardCliTests(unittest.TestCase):
         code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", "yesterday",
                                     "--text", CLEAR)
         self.assertEqual(code, 1)
-        self.assertTrue(err.startswith("error: "))
-        self.assertIn("yesterday", err)
+        # A line of its own: stderr may also hold a ResourceWarning of another test's
+        # unclosed in-memory logbook, collected while this one runs (found in #113).
+        self.assertRegex(err, r"(?m)^error: .*yesterday")
         with self.assertRaises(SystemExit):
             self.run_cli("--db", self.db, "add-heard", "--utc", AT)          # no source
         with self.assertRaises(SystemExit):
@@ -290,6 +291,114 @@ class AddHeardCliTests(unittest.TestCase):
         src = pathlib.Path(cli.__file__).read_text(encoding="utf-8")
         self.assertNotIn("confirm_qso", src)
         self.assertNotIn("Kind.QSO", src)
+
+
+class ConfirmHeardTests(unittest.TestCase):
+    def setUp(self):
+        self.lb = Logbook(":memory:")
+        self.addCleanup(self.lb.close)
+
+    def test_unconfirmed_asr_swl_not_exported(self):
+        from borg.logbook import adif
+        [sid] = heard.record(self.lb, CLEAR, AT, rx_mhz=145.5, mode="FM")
+        self.assertNotIn("DL1ABC", adif.export(self.lb.entries()))
+        self.assertIn("<CALL:6>DL1ABC", adif.export(self.lb.entries(), include_unconfirmed_machine=True))
+        e = self.lb.confirm_swl(sid, "op")
+        self.assertIs(e.kind, Kind.SWL)
+        self.assertEqual(e.call_checked_by, "op")
+        self.assertIsNone(e.operator_confirmed_by)
+        text = adif.export(self.lb.entries())
+        self.assertIn("<CALL:6>DL1ABC", text)
+        self.assertIn("<SWL:1>Y", text)
+        self.assertEqual(self.lb.history(sid)[-1]["by"], "op")
+
+    def test_manual_swl_still_exported(self):
+        from borg.logbook import Entry, adif
+        self.lb.add(Entry(kind=Kind.SWL, start_utc=AT, call_raw="DK2XY", rx_mhz=145.5, mode="FM"))
+        self.assertIn("DK2XY", adif.export(self.lb.entries()))
+
+    def test_confirm_swl_refusals(self):
+        from borg.logbook import Entry, LogbookError
+        [sid] = heard.record(self.lb, CLEAR, AT, rx_mhz=145.5)
+        [rid] = heard.record(self.lb, AMBIGUOUS, AT)
+        qid = self.lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=AT, call_raw="DK2XY",
+                                rx_mhz=145.5, tx_mhz=145.5))
+        for eid, op, expect in ((rid, "op", "only an swl"), (qid, "op", "only an swl"),
+                                (sid, " ", "needs the confirming operator"),
+                                ("nope", "op", "no entry")):
+            with self.subTest(expect=expect):
+                with self.assertRaises(LogbookError) as cm:
+                    self.lb.confirm_swl(eid, op)
+                self.assertIn(expect, str(cm.exception))
+        self.lb.confirm_swl(sid, "op")
+        with self.assertRaises(LogbookError) as cm:
+            self.lb.confirm_swl(sid, "other")
+        self.assertIn("already confirmed", str(cm.exception))
+        self.assertIs(self.lb.get(qid).kind, Kind.QSO_CANDIDATE)
+        self.assertEqual(self.lb.entries(Kind.QSO), [])
+
+    def test_checked_fields_rules(self):
+        from borg.logbook import Entry, LogbookError
+        base = dict(start_utc=AT, rx_mhz=145.5)
+        for kw, expect in (
+                (dict(kind=Kind.RX_EVENT, call_checked_by="op", call_checked_at=AT), "only an swl"),
+                (dict(kind=Kind.SWL, call_raw="DK2XY", call_checked_by="op"), "go together"),
+                (dict(kind=Kind.SWL, call_raw="DK2XY", call_checked_by=" ", call_checked_at=AT),
+                 "must name the operator"),
+                (dict(kind=Kind.SWL, call_raw="DK2XY", call_checked_by="op",
+                      call_checked_at="2026-12-26T13:00:00Z"), "before it was heard")):
+            with self.subTest(expect=expect):
+                with self.assertRaises(ValueError) as cm:
+                    Entry(**base, **kw).validated()
+                self.assertIn(expect, str(cm.exception))
+        with self.assertRaises(LogbookError):
+            self.lb.add(Entry(kind=Kind.SWL, call_raw="DK2XY", call_checked_by="op",
+                              call_checked_at=AT, **base))
+        [sid] = heard.record(self.lb, CLEAR, AT, rx_mhz=145.5)
+        for k in ("call_checked_by", "call_checked_at"):
+            with self.subTest(correct=k):
+                with self.assertRaises(LogbookError):
+                    self.lb.correct(sid, "op", "x", **{k: "op" if k.endswith("by") else AT})
+        self.lb.confirm_swl(sid, "op", at="2026-12-26T14:02:00Z")
+        e = self.lb.correct(sid, "op", "typo", notes="checked twice")
+        self.assertEqual(e.call_checked_by, "op")                 # other fields keep the check
+        e = self.lb.correct(sid, "op", "misheard", call_raw="DL1ABD")
+        self.assertIsNone(e.call_checked_by)                      # a new call is unchecked
+        self.assertIsNone(e.call_checked_at)
+        from borg.logbook import adif
+        self.assertNotIn("DL1ABD", adif.export(self.lb.entries()))
+
+    def test_cli_confirm_and_export(self):
+        import contextlib
+        import io
+        import tempfile
+        from borg.logbook.__main__ import main
+        with tempfile.TemporaryDirectory() as d:
+            db = str(pathlib.Path(d) / "log.sqlite")
+
+            def run(*argv):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = main(["--db", db, *argv])
+                return code, out.getvalue(), err.getvalue()
+
+            code, out, _ = run("add-heard", "--utc", AT, "--freq-mhz", "145.5", "--text", CLEAR)
+            sid = out.strip()
+            code, out, err = run("export-adif")
+            self.assertEqual(code, 0)
+            self.assertNotIn("DL1ABC", out)
+            self.assertIn("1 unconfirmed asr swl entries left out", err)
+            code, out, err = run("export-adif", "--include-unconfirmed-asr")
+            self.assertIn("DL1ABC", out)
+            self.assertNotIn("left out", err)
+            code, out, _ = run("confirm-swl", "--id", sid, "--operator", "op")
+            self.assertEqual((code, out.strip()), (0, f"{sid}\tconfirmed by op"))
+            code, out, err = run("export-adif")
+            self.assertIn("DL1ABC", out)
+            self.assertNotIn("left out", err)
+            code, _, err = run("confirm-swl", "--id", sid, "--operator", "op")
+            self.assertEqual(code, 1)
+            self.assertRegex(err, r"(?m)^error: .*already confirmed")
 
 
 if __name__ == "__main__":

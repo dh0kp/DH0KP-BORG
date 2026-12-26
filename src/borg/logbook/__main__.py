@@ -6,7 +6,8 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-swl --utc ... --freq-mhz ... --mode ... --call CALL [--note ...]
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc ... [--freq-mhz ...] [--mode ...] (--text TEXT | --stdin) [--dry-run]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso]
-    PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH confirm-swl --id ID --operator NAME
+    PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
 
 Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
 callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. There is no command that creates
@@ -66,6 +67,12 @@ def _heard(lb: Logbook, args) -> int:
     return 0
 
 
+def _confirm_swl(lb: Logbook, args) -> int:
+    e = lb.confirm_swl(args.id, args.operator)
+    print(f"{e.id}\tconfirmed by {e.call_checked_by}")
+    return 0
+
+
 def _owner_filter(entries, owner):
     """--owner filter; entries without owner_id count as 'station'."""
     if owner is None:
@@ -84,7 +91,12 @@ def _list(lb: Logbook, args) -> int:
 
 
 def _export(lb: Logbook, args) -> int:
-    text = adif.export(_owner_filter(lb.entries(), args.owner))
+    es = _owner_filter(lb.entries(), args.owner)
+    text = adif.export(es, include_unconfirmed_machine=args.include_unconfirmed_asr)
+    skipped = sum(1 for e in es if adif.unconfirmed_machine(e))
+    if skipped and not args.include_unconfirmed_asr:
+        print(f"note: {skipped} unconfirmed asr swl entries left out; confirm-swl to confirm, "
+              f"--include-unconfirmed-asr to export anyway", file=sys.stderr)
     if args.out:
         with open(args.out, "w", encoding="ascii", newline="") as f:
             f.write(text)
@@ -155,8 +167,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    p = sub.add_parser("confirm-swl", help="operator confirms the heard callsign of an swl "
+                                           "entry (it stays an swl entry, never a QSO)")
+    p.add_argument("--id", required=True)
+    p.add_argument("--operator", required=True)
     p = sub.add_parser("export-adif")
     p.add_argument("--out")
+    p.add_argument("--include-unconfirmed-asr", action="store_true",
+                   help="also export swl entries from transcripts that no operator confirmed")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p = sub.add_parser("stats", help="local counts by kind, band, mode and path "
                                      "(for the operator; not an export)")
@@ -183,6 +201,8 @@ def main(argv=None) -> int:
             return _add(lb, args, Kind.SWL)
         if args.cmd == "add-heard":
             return _heard(lb, args)
+        if args.cmd == "confirm-swl":
+            return _confirm_swl(lb, args)
         if args.cmd == "list":
             return _list(lb, args)
         if args.cmd == "aggregate":

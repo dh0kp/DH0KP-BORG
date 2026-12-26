@@ -79,7 +79,7 @@ def _dump(e: Entry) -> str:
 
 def _load(s: str) -> Entry:
     d = json.loads(s)
-    for k in ("start_utc", "end_utc", "operator_confirmed_at"):
+    for k in ("start_utc", "end_utc", "operator_confirmed_at", "call_checked_at"):
         if d.get(k):
             d[k] = parse_utc(d[k])
     d["kind"], d["path"] = Kind(d["kind"]), Path(d["path"])
@@ -156,6 +156,8 @@ class Logbook:
     def _no_direct_qso(e: Entry) -> None:
         if e.kind is Kind.QSO or e.operator_confirmed_by or e.operator_confirmed_at:
             raise LogbookError("a QSO can only be created with confirm_qso()")
+        if e.call_checked_by or e.call_checked_at:
+            raise LogbookError("a callsign is checked only with confirm_swl()")
 
     def _prepare_new(self, entry: Entry) -> Entry:
         e = entry.validated()
@@ -194,6 +196,9 @@ class Logbook:
         for k in ("id", "kind", "operator_confirmed_by", "operator_confirmed_at"):
             if k in changes:
                 raise LogbookError(f"{k} cannot be changed by a correction; use confirm_qso()")
+        for k in ("call_checked_by", "call_checked_at"):
+            if k in changes:
+                raise LogbookError(f"{k} cannot be changed by a correction; use confirm_swl()")
         if "owner_id" in changes:
             raise LogbookError("owner_id cannot be changed by a correction")
         old = _load(old_row[0])
@@ -203,6 +208,9 @@ class Logbook:
             if CORE_FIELDS & set(changes) or core_extra_changed:
                 raise LogbookError("core fields of a confirmed QSO cannot be corrected; "
                                    "retract_qso(), correct, then confirm_qso() again")
+        if old.call_checked_by and "call_raw" in changes and changes["call_raw"] != old.call_raw:
+            # A changed callsign is no longer the one the operator checked.
+            changes = dict(changes, call_checked_by=None, call_checked_at=None)
         return self._apply(entry_id, old_row[0], by, reason, changes)
 
     def retract_qso(self, entry_id: str, operator: str, reason: str) -> Entry:
@@ -234,6 +242,23 @@ class Logbook:
         return self._apply(entry_id, row[0], operator, "operator confirmed QSO",
                            dict(kind=Kind.QSO, own_call=own_call, operator_confirmed_by=operator,
                                 operator_confirmed_at=at or datetime.now(timezone.utc)))
+
+    def confirm_swl(self, entry_id: str, operator: str, at=None) -> Entry:
+        """The operator confirms having heard the callsign of an SWL entry, e.g. one
+        from a transcript (`source: asr`). It stays an SWL entry, never a QSO."""
+        if not isinstance(operator, str) or not operator.strip():
+            raise LogbookError("confirm_swl needs the confirming operator")
+        row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
+        if not row:
+            raise LogbookError(f"no entry {entry_id}")
+        old = _load(row[0])
+        if old.kind is not Kind.SWL:
+            raise LogbookError(f"only an swl entry can be confirmed here, not {old.kind.value}")
+        if old.call_checked_by:
+            raise LogbookError(f"entry {entry_id} is already confirmed by {old.call_checked_by}")
+        return self._apply(entry_id, row[0], operator, "operator confirmed heard callsign",
+                           dict(call_checked_by=operator,
+                                call_checked_at=at or datetime.now(timezone.utc)))
 
     # -- read -----------------------------------------------------------------
     def get(self, entry_id: str) -> Entry:
