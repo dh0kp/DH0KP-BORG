@@ -423,7 +423,10 @@ class ProgressPersistenceTests(unittest.TestCase):
             "detail named skill": lambda d: d["practice"][0]["details"].update(skill="x"),
             "detail named self": lambda d: d["practice"][0]["details"].update(self="x"),
             "detail named score": lambda d: d["practice"][0]["details"].update(score=1),
-            "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
+            "surrogate scenario": lambda d: d["simulation"][0]["details"].update(scenario="\ud800"),
+            "surrogate catalog": lambda d: d["simulation"][1]["details"].update(catalog_id="a\udfff"),
+            "surrogate id": lambda d: d.update(real_confirmed=["\ud800"]),
+                        "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
             "huge wpm": lambda d: d["practice"][0]["details"].update(wpm=10 ** 400),
             "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
         }
@@ -431,6 +434,20 @@ class ProgressPersistenceTests(unittest.TestCase):
             with self.subTest(case=name):
                 with self.assertRaises(G.ProgressError):
                     G.from_dict(bad(change), self.lb)
+
+    def test_unexpected_logbook_error_is_a_progress_error(self):
+        from unittest import mock
+        doc = G.to_dict(self.sample())
+        with mock.patch.object(self.lb, "get", side_effect=RuntimeError("db gone")):
+            with self.assertRaisesRegex(G.ProgressError, "cannot be checked"):
+                G.from_dict(doc, self.lb)
+
+    def test_surrogates_refused_in_the_live_api(self):
+        g = G.Progress()
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario="\ud800")
+        with self.assertRaises(G.ProgressError):
+            g.link_real_qso(self.lb, "\ud800")
 
     def test_unexpected_error_in_a_record_is_a_progress_error(self):
         from unittest import mock

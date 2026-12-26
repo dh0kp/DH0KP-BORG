@@ -94,6 +94,18 @@ class RealRef:
     entry_id: str
 
 
+def _text(v) -> bool:
+    """A str that is valid Unicode text: JSON and Python accept a lone surrogate
+    such as "\\ud800", but it cannot be encoded, stored or shown."""
+    if not isinstance(v, str):
+        return False
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     if skill not in SKILLS[kind]:
         raise ProgressError(f"unknown {kind} skill {skill!r}")
@@ -120,7 +132,7 @@ def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     if "catalog_class" in details and details["catalog_class"] not in CLASSES:
         raise ProgressError(f"catalog_class must be one of {CLASSES}")
     for k in ("scenario", "catalog_id"):
-        if k in details and not (isinstance(details[k], str) and details[k].strip()):
+        if k in details and not (_text(details[k]) and details[k].strip()):
             raise ProgressError(f"{k} must be non-empty text")
     return Activity(kind, skill, float(score), on, tuple(sorted(details.items())))
 
@@ -147,7 +159,7 @@ class Progress:
 
     def link_real_qso(self, logbook, entry_id: str) -> RealRef:
         """Reference a confirmed QSO; the entry must exist in the logbook with kind `qso`."""
-        if not isinstance(entry_id, str) or not entry_id:
+        if not _text(entry_id) or not entry_id:
             raise ProgressError("entry_id must be a logbook entry id")
         try:
             e = logbook.get(entry_id)
@@ -262,7 +274,7 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
                 raise ProgressError(f"{kind}[{i}]: invalid record ({type(e).__name__})") from None
     refs = doc["real_confirmed"]
     if not (isinstance(refs, list) and len(refs) <= MAX_RECORDS
-            and all(isinstance(x, str) and x for x in refs)):
+            and all(_text(x) and x for x in refs)):
         raise ProgressError("real_confirmed must be a list of logbook entry ids")
     skipped = []
     for eid in refs:
@@ -273,6 +285,8 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
             p.link_real_qso(logbook, eid)
         except ProgressError:
             skipped.append(eid)
+        except Exception as e:   # e.g. a logbook error that is not a LogbookError
+            raise ProgressError(f"real_confirmed {eid!r}: cannot be checked ({type(e).__name__})") from None
     return p, skipped
 
 
