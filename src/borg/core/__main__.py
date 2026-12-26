@@ -29,9 +29,10 @@ def reload_keyring(auth, path) -> bool:
     broken edit can never leave a revoked key valid."""
     try:
         new = NodeKeyring.load(path)
-    except (KeyringError, OSError) as e:
+    except Exception as e:   # any error, also an unexpected one: never keep the old keys
         auth.replace_keyring(NodeKeyring({}))
-        print(f"borg.core: keyring reload failed, all nodes refused until fixed: {e}",
+        reason = str(e) if isinstance(e, (KeyringError, OSError)) else type(e).__name__
+        print(f"borg.core: keyring reload failed, all nodes refused until fixed: {reason}",
               file=sys.stderr, flush=True)
         return False
     auth.replace_keyring(new)

@@ -480,6 +480,7 @@ class CliTests(TmpDirCase):
             assert_no_secret(self, err)
 
 
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "SIGHUP reload is POSIX only")
     def test_cli_sighup_revokes(self):
         path = write_keyring(self.dir)
         p = self.run_cli("--node-keys", str(path))
@@ -560,6 +561,24 @@ class KeyringReloadTests(ServerCase):
         with self.assertRaises(TypeError):
             auth.replace_keyring({NODE: (TEST_KEY, ())})
 
+    def test_deeply_nested_keyring_is_a_keyring_error(self):
+        path = write_keyring(self.dir)
+        path.write_text("[" * 100_000)
+        with self.assertRaises(KeyringError):
+            NodeKeyring.load(path)
+
+    def test_reload_fails_closed_on_unexpected_error(self):
+        from unittest import mock
+        from borg.core.__main__ import reload_keyring
+        import contextlib
+        import io
+        err = io.StringIO()
+        with mock.patch.object(NodeKeyring, "load", side_effect=MemoryError), \
+                contextlib.redirect_stderr(err):
+            self.assertFalse(reload_keyring(self.srv.auth, self.dir / "x.json"))
+        self.assertEqual(len(self.srv.auth.keyring), 0)
+        self.assertIn("MemoryError", err.getvalue())
+
     def test_reload_fails_closed(self):
         from borg.core.__main__ import reload_keyring
         import contextlib
@@ -568,6 +587,7 @@ class KeyringReloadTests(ServerCase):
         self.assertEqual(self.register(NODE, 1)[0], 200)
         for name, breakit in (("0644", lambda: os.chmod(path, 0o644)),
                               ("json", lambda: path.write_text("{")),
+                              ("deep", lambda: path.write_text("[" * 100_000)),
                               ("missing", lambda: path.unlink())):  # path is rebound below
             with self.subTest(broken=name):
                 breakit()
@@ -583,6 +603,8 @@ class KeyringReloadTests(ServerCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertTrue(reload_keyring(self.srv.auth, path))
                 self.assertEqual(len(self.srv.auth.keyring), 1)
+                self.counter = getattr(self, "counter", 100) + 1
+                self.assertEqual(self.heartbeat(self.counter), 200)   # working again
 
 
 if __name__ == "__main__":

@@ -174,7 +174,7 @@ class NodeKeyring:
         raw = _read_private(path, "keyring")
         try:
             doc = _parse_json(raw)
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             raise KeyringError("keyring: not valid JSON") from None
         if not (isinstance(doc, dict) and doc.get("format") == KEYRING_FORMAT
                 and doc.get("version") == FORMAT_VERSION and isinstance(doc.get("nodes"), dict)
