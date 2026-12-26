@@ -177,6 +177,6 @@ Checks (`tests/test_iq_fm.py`):
 
 Limits:
 - **Not SoapySDR:** this is not SoapySDR and not a live SDR. It is the file-based groundwork for it.
-- **Pure Python:** it runs for files and tests, not in real time.
+- **Pure Python:** it runs for files and tests, not in real time. `read_iq` refuses files with more than `MAX_SAMPLES` (4 M) samples unless `max_samples` asks for a prefix. That is about 40 s at 96 kHz, since every sample is held as a Python object. It also refuses `cf32` data that is NaN, infinite or beyond ±1.
 - **No de-emphasis:** there is no de-emphasis and no squelch.
 - **Simulation only:** no measurement with a real receiver.

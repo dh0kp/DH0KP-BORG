@@ -77,16 +77,23 @@ def fm_modulate(audio, rate: float, deviation_hz: float, *, offset_hz: float = 0
 
 
 def pcm16_to_unit(samples, peak: int | None = None) -> list[float]:
-    p = peak or max(1, max((abs(s) for s in samples), default=1))
-    return [s / p for s in samples]
+    """PCM16 samples -> floats scaled by `peak` (default: the largest magnitude
+    present), for feeding audio into `fm_modulate`."""
+    if peak is None:
+        peak = max(1, max((abs(s) for s in samples), default=1))
+    elif not isinstance(peak, int) or isinstance(peak, bool) or peak <= 0:
+        raise ValueError("peak must be a positive integer")
+    return [s / peak for s in samples]
 
 
 def iq_to_pcm16(iq, iq_rate: int, *, decim: int, deviation_hz: float,
                 gain: float = 0.5) -> tuple[list[int], int]:
     """IQ -> decimated -> FM demodulated -> PCM16 audio. Returns (samples, audio_rate).
     A DC offset from a mistuned carrier is removed with a slow high-pass."""
-    if iq_rate % decim:
-        raise ValueError("iq_rate must be a multiple of decim")
+    if not isinstance(decim, int) or isinstance(decim, bool) or decim < 1:
+        raise ValueError("decim must be a positive integer")
+    if not isinstance(iq_rate, int) or iq_rate <= 0 or iq_rate % decim:
+        raise ValueError("iq_rate must be a positive integer multiple of decim")
     rate = iq_rate // decim
     audio = fm_demod(decimate(iq, decim), rate, deviation_hz)
     out, dc = [], 0.0

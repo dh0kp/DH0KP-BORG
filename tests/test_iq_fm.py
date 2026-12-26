@@ -71,7 +71,45 @@ class IqFileTests(unittest.TestCase):
             iq.fm_demod([0j], 48000, 0)
 
 
+    def test_size_limits_and_bad_floats(self):
+        import struct
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "x.cf32"
+            p.write_bytes(struct.pack("<4f", 0.5, 0.5, 0.25, -0.25))
+            self.assertEqual(len(iq.read_iq(str(p), "cf32", max_samples=1)), 1)
+            for bad in (0, -1, iq.MAX_SAMPLES + 1, True, 1.5):
+                with self.subTest(max_samples=bad), self.assertRaises(ValueError):
+                    iq.read_iq(str(p), "cf32", max_samples=bad)
+            for bad in (float("nan"), float("inf"), 2.0):
+                p.write_bytes(struct.pack("<2f", 0.1, bad))
+                with self.subTest(value=bad), self.assertRaisesRegex(ValueError, "finite"):
+                    iq.read_iq(str(p), "cf32")
+            big = pathlib.Path(d) / "big.cu8"
+            with open(big, "wb") as f:                      # sparse file, no real disk use
+                f.truncate((iq.MAX_SAMPLES + 1) * 2)
+            with self.assertRaisesRegex(ValueError, "more than"):
+                iq.read_iq(str(big), "cu8")
+            self.assertEqual(len(iq.read_iq(str(big), "cu8", max_samples=10)), 10)
+
+    def test_more_checks(self):
+        for decim in (0, -2, 1.5, True):
+            with self.subTest(decim=decim), self.assertRaises(ValueError):
+                iq.iq_to_pcm16([0j], 96000, decim=decim, deviation_hz=DEV)
+        with self.assertRaises(ValueError):
+            iq.pcm16_to_unit([1, 2], peak=0)
+        self.assertEqual(iq.pcm16_to_unit([100, -50], peak=200), [0.5, -0.25])
+
+
 class DspTests(unittest.TestCase):
+    def test_discriminator_against_known_phase_steps(self):
+        # Independent of fm_modulate: hand-made IQ with a constant phase step of
+        # 2*pi*f/rate must read as f/deviation.
+        rate, f = 48000, 1500.0
+        step = 2 * math.pi * f / rate
+        x = [complex(math.cos(step * i), math.sin(step * i)) for i in range(200)]
+        out = iq.fm_demod(x, rate, DEV)
+        self.assertTrue(all(abs(v - f / DEV) < 1e-9 for v in out[1:]))
+
     def test_fm_tone_round_trip(self):
         rate, f = 48000, 1000.0
         audio = [0.5 * math.sin(2 * math.pi * f * i / rate) for i in range(4800)]
