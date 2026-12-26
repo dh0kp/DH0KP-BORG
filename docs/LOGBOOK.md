@@ -22,7 +22,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - Core fields of a confirmed QSO (call, times, frequencies, mode, path, repeater, reports) cannot be corrected directly: `retract_qso()` returns it to a candidate, then correct and `confirm_qso()` again. Frequencies must be positive and finite; SWL/RX events have no TX frequency; a confirmation cannot precede the contact.
 
 ## ADIF (ADI)
-- Export: only `qso` and `swl` (with `SWL:Y`). Candidates and RX events are never exported, so no unconfirmed contact leaves the log. `FREQ` is TX, `FREQ_RX` is RX (MHz).
+- Export: only `qso` and `swl` (with `SWL:Y`). Candidates and RX events are never exported, so no unconfirmed contact leaves the log. An `swl` entry from a transcript (`source: asr`) is exported only after the operator checked its callsign with `confirm_swl()` (fields `call_checked_by`/`call_checked_at`, not a QSO confirmation); `export(..., include_unconfirmed_machine=True)` overrides that. `FREQ` is TX, `FREQ_RX` is RX (MHz).
 - The path is always exported (`APP_BORG_PATH`, plus `PROP_MODE`), so a network-linked contact is never passed off as direct RF. `APP_BORG_REPEATER_ID` carries the repeater.
 - On import, conflicting path signals resolve to the most conservative claim (network-linked > repeater > unknown > direct). `PROP_MODE` `INTERNET`, `ECH` (EchoLink) and `IRL` (IRLP) mean network-linked, `RPT` repeater. The original `PROP_MODE` value (e.g. `SAT`) is kept and re-exported if consistent with the stored path.
 - Only this log's own `QSL_RCVD` is exported. Foreign confirmation claims (`LOTW_QSL_RCVD`, `EQSL_QSL_RCVD`, `QSLRDATE`, `CREDIT_GRANTED`, ...) stay in the database but are not re-exported. Routing fields such as `QSL_VIA` and `QSLMSG` are kept.
@@ -30,7 +30,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - ADI is ASCII-only (lengths are byte counts). Non-ASCII input and output, invalid field names and the reserved names `EOR`/`EOH` are rejected.
 
 ## Manual CLI
-`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|list|export-adif|stats|aggregate` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
+`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|add-heard|confirm-swl|list|export-adif|stats|aggregate` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
 
 Owner (`--owner`):
 - `add-rx` and `add-swl` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
