@@ -100,4 +100,4 @@ Limits:
 - **Unambiguous callsign:** an **SWL** entry with `source: asr` and the candidate's confidence.
 - **Ambiguous candidate or no callsign:** an **RX event** without a callsign. The readings go only into `notes`, as text for the operator, cut at 200 characters.
 - **Never a QSO:** no QSO or QSO candidate, no transmit frequency, no operator confirmation. A QSO is still made only by the operator with `Logbook.confirm_qso`.
-- **Duplicates:** `record` leaves out an SWL entry whose call, band, mode and start minute are already in the logbook or earlier in the same transcript (`skip_duplicates=False` turns this off). RX events without a callsign are never merged.
+- **Duplicates:** `record` leaves out an SWL entry whose call, band, mode and start minute are already in the logbook (as an entry of any kind, a QSO included) or earlier in the same transcript (`skip_duplicates=False` turns this off). RX events without a callsign are never merged.
