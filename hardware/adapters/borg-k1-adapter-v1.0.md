@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors -->
+<!-- SPDX-License-Identifier: CERN-OHL-S-2.0 -->
 # BORG K1 Adapter V1.0: controller-side wiring (#6, #23)
 
 **Status: design, not measured.** The wire colours and signal names come from the operator handover of 2026-12-26, with the operator's correction of the same day: GELB (RADIO_VOUT) is connected. The circuits and the GPIO choice are the BORG lane's design. Nothing here has been measured on the bench, and nothing here is a physical acceptance. Machine-readable versions:
@@ -104,7 +106,7 @@ GELB ──R9 100 kΩ──┬──R11 1 kΩ── GPIO36 (VP)
 
 WEISS/GELB is both the radio's PTT input and its serial input. A UART TX on this line pulls it low with every start bit, so in normal operation it could key the transmitter. Therefore:
 - V1.0 has **no** UART TX path to the radio. WEISS/GELB connects only to the optocoupler.
-- Writing to the radio (channel programming) stays with the original programming cable. A separate design needs its own operator GO: radio in programming mode, antenna off or dummy load.
+- Writing to the radio (channel programming) stays with the original programming cable. A separate design needs its own operator GO: radio in programming mode, dummy load fitted (never just the antenna removed).
 
 ## Checklist before commissioning
 

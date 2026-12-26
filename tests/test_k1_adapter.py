@@ -55,6 +55,10 @@ class K1AdapterTests(unittest.TestCase):
         self.assertNotIn("keys the radio**", checklist)
         self.assertNotIn("ammeter between", checklist)
         self.assertIn("Never", doc[doc.index("## Needs a separate"):])
+        # Nowhere may a missing antenna stand in for a load (review of #123).
+        self.assertNotIn("antenna off", doc)
+        self.assertNotIn("antenna removed or", doc)
+        self.assertIn("SPDX-License-Identifier: CERN-OHL-S-2.0", doc.splitlines()[1])
 
     def test_ptt_rules(self):
         ptt = next(s for s in PINS["signals"] if s["name"] == "ptt")
