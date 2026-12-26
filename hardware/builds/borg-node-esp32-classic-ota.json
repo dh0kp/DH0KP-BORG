@@ -1,0 +1,10 @@
+{
+  "schema": "borg.build-profile",
+  "version": 1,
+  "id": "borg-node-esp32-classic-ota",
+  "status": "proposal",
+  "target": "esp32",
+  "board_profile": "ESP32-CLASSIC-4M-UFL",
+  "partition_table": "hardware/boards/examples/esp32-classic-4m-ota.partitions.csv",
+  "psram": "none"
+}
