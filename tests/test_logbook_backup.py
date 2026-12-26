@@ -32,6 +32,7 @@ class BackupRestoreTests(unittest.TestCase):
         lb = Logbook(self.db)
         self.ids = [lb.add(Entry(kind=Kind.SWL, start_utc=AT, call_raw=c, rx_mhz=145.5, mode="FM"))
                     for c in ("DL1ABC", "DK2XY")]
+        lb.correct(self.ids[0], "op", "note", notes="second revision")  # max(rev) is not a first
         lb.close()
 
     def run_cli(self, *argv):
@@ -136,10 +137,16 @@ class BackupRestoreTests(unittest.TestCase):
                            "has schema 0"),
             "index": (variant("x.sqlite", self._break_index), "failed the integrity check"),
             "no table": (variant("t.sqlite", lambda c: c.execute("DROP TABLE revisions")),
-                         "does not have the logbook tables"),
+                         "cannot read the logbook tables"),
             "revision": (variant("v.sqlite", lambda c: c.execute(
                 "UPDATE revisions SET after='{' WHERE rev=(SELECT max(rev) FROM revisions)")),
                 "has no readable 'after'"),
+            "late empty before": (variant("lb.sqlite", lambda c: c.execute(
+                "UPDATE revisions SET before=NULL WHERE rev=(SELECT max(rev) FROM revisions)")),
+                "has no previous state"),
+            "first with before": (variant("fb.sqlite", lambda c: c.execute(
+                "UPDATE revisions SET before=after WHERE rev=(SELECT min(rev) FROM revisions)")),
+                "is the first one"),
             "json": (variant("j.sqlite", lambda c: c.execute("UPDATE entries SET data='{'")),
                      "is invalid"),
             "rule": (variant("r.sqlite", lambda c: c.execute(

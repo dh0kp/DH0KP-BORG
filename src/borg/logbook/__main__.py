@@ -19,8 +19,9 @@ station is an `swl`. Times must carry an explicit UTC offset.
 from __future__ import annotations
 
 import argparse
-import os
 import json
+import os
+import sqlite3
 import sys
 from datetime import datetime, timezone
 
@@ -228,7 +229,7 @@ def main(argv=None) -> int:
         if args.cmd == "backup":
             try:
                 n = lb.backup(args.out)
-            except Exception as exc:  # LogbookError, OSError, sqlite3 errors
+            except (LogbookError, OSError, sqlite3.Error) as exc:
                 print(f"error: cannot back up: {exc}", file=sys.stderr)
                 return 1
             print(f"backup of {n} entries verified: {args.out}")
