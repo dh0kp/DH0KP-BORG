@@ -1,30 +1,62 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""borg.command-envelope v1 (#1, #51): principal, session, lease and fencing
-token on every control command.
+"""borg.command-envelope v1 (#1, #51, ADR-0008): principal, session, lease,
+fencing token and sequence number on every control command.
 
 `check()` is what a receiving node or adapter runs before acting. It fails
-closed and never grants TX or motion: ops that only a local operator may
-perform (borg.node.agent.LOCAL_ONLY_OPS) and keying ops are refused outright,
-whatever the lease says.
+closed and never grants TX or motion:
+
+- every receiver must name the ops it offers (`allowed_ops`); anything else
+  is refused (deny by default);
+- ops that only a local operator may perform (borg.node.agent.LOCAL_ONLY_OPS)
+  and anything that looks like keying, tuning, motion or firmware writes are
+  refused even if a receiver lists them;
+- safe-direction ops (`SAFE_OPS`, e.g. STOP) are never blocked by a missing or
+  stale lease: making things safer must always work.
+
+Clock model: `issued_at` and `now` are wall-clock UNIX seconds (sender and
+receiver respectively). A small forward skew is tolerated (`max_skew_s`).
+Lease bookkeeping uses the receiver's `now` only.
 """
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 
 from ..node.agent import LOCAL_ONLY_OPS
 from .lease import LeaseManager
 
 CONTRACT, VERSION = "borg.command-envelope", 1
-# Never accepted in an envelope, in addition to LOCAL_ONLY_OPS.
+# Safe direction: accepted with a well-formed envelope, without lease or replay checks.
+SAFE_OPS = frozenset({"stop", "release_ptt", "disable", "safe_state"})
+# Exact names never accepted, in addition to LOCAL_ONLY_OPS.
 KEYING_OPS = frozenset({"ptt", "set_ptt", "request_ptt", "key", "transmit", "move", "set_position",
                         "park"})
+# Any op with one of these name parts (split on _ . -) is refused as well.
+FORBIDDEN_PARTS = frozenset({"ptt", "tx", "transmit", "key", "keying", "keyer", "morse", "cw",
+                             "tone", "carrier", "tune", "tuner", "move", "rotate", "pos",
+                             "position", "goto", "park", "azimuth", "elevation", "motor", "ota",
+                             "flash", "firmware", "enable", "authorize", "provision", "relay",
+                             "output", "actuate"})
 FORBIDDEN_OPS = LOCAL_ONLY_OPS | KEYING_OPS
-_FIELDS = {"contract", "version", "principal_id", "session_id", "lease", "issued_at", "op", "args"}
-_PRINCIPAL = re.compile(r"^u-[a-z0-9-]{1,64}$")
-_OP = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
-_RESOURCE = re.compile(r"^(radio|rfpath|rotor|callsign):.+$")
+_FIELDS = {"contract", "version", "principal_id", "session_id", "lease", "seq", "issued_at", "op",
+           "args"}
+_PRINCIPAL = re.compile(r"u-[a-z0-9-]{1,64}")
+_OP = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+_RESOURCE = re.compile(r"(radio|rfpath|rotor|callsign):[A-Za-z0-9_.-]{1,64}")
+_PARTS = re.compile(r"[_.-]")
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def forbidden(op: str) -> bool:
+    """True for local-only ops and anything that could key, tune, move or flash."""
+    if op in SAFE_OPS:
+        return False
+    return op in FORBIDDEN_OPS or bool(FORBIDDEN_PARTS & set(_PARTS.split(op)))
 
 
 @dataclass(frozen=True)
@@ -36,11 +68,27 @@ class Verdict:
         return self.ok
 
 
-def make(principal_id: str, resource: str, token: int, op: str, issued_at: float,
+class ReplayGuard:
+    """Strictly increasing `seq` per (principal, resource, token)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._last: dict[tuple, int] = {}
+
+    def accept(self, principal: str, resource: str, token: int, seq: int) -> bool:
+        key = (principal, resource, token)
+        with self._lock:
+            if seq <= self._last.get(key, 0):
+                return False
+            self._last[key] = seq
+            return True
+
+
+def make(principal_id: str, resource: str, token: int, op: str, issued_at: float, seq: int,
          session_id: str | None = None, args: dict | None = None) -> dict:
     env = {"contract": CONTRACT, "version": VERSION, "principal_id": principal_id,
            "session_id": session_id, "lease": {"resource": resource, "token": token},
-           "issued_at": issued_at, "op": op, "args": dict(args or {})}
+           "seq": seq, "issued_at": issued_at, "op": op, "args": dict(args or {})}
     problems = validate(env)
     if problems:
         raise ValueError("; ".join(problems))
@@ -54,42 +102,55 @@ def validate(env) -> list[str]:
     p = []
     if set(env) - _FIELDS:
         p.append(f"unknown fields {sorted(set(env) - _FIELDS)}")
-    if env.get("contract") != CONTRACT or env.get("version") != VERSION:
+    if env.get("contract") != CONTRACT or env.get("version") != VERSION \
+            or isinstance(env.get("version"), bool):
         p.append("not a borg.command-envelope v1")
-    if not isinstance(env.get("principal_id"), str) or not _PRINCIPAL.match(env["principal_id"]):
+    if not isinstance(env.get("principal_id"), str) or not _PRINCIPAL.fullmatch(env["principal_id"]):
         p.append("principal_id missing or malformed")
     sid = env.get("session_id")
     if sid is not None and not (isinstance(sid, str) and 0 < len(sid) <= 128):
         p.append("session_id malformed")
     lease = env.get("lease")
     if not isinstance(lease, dict) or set(lease) != {"resource", "token"} \
-            or not isinstance(lease.get("resource"), str) or not _RESOURCE.match(lease["resource"]) \
-            or not isinstance(lease.get("token"), int) or isinstance(lease.get("token"), bool) \
-            or lease["token"] < 1:
+            or not isinstance(lease.get("resource"), str) \
+            or not _RESOURCE.fullmatch(lease["resource"]) \
+            or not _int(lease.get("token")) or lease["token"] < 1:
         p.append("lease must be {resource, token>=1}")
+    if not _int(env.get("seq")) or env["seq"] < 1:
+        p.append("seq must be an integer >= 1")
     t = env.get("issued_at")
-    if not isinstance(t, (int, float)) or isinstance(t, bool) or t != t:
-        p.append("issued_at must be a number")
-    if not isinstance(env.get("op"), str) or not _OP.match(env["op"]):
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or t != t or t in (float("inf"),
+                                                                                 float("-inf")):
+        p.append("issued_at must be a finite number")
+    if not isinstance(env.get("op"), str) or not _OP.fullmatch(env["op"]):
         p.append("op missing or malformed")
     if "args" in env and not isinstance(env["args"], dict):
         p.append("args must be an object")
     return p
 
 
-def check(env, leases: LeaseManager, now: float, max_age_s: float = 5.0,
-          allowed_ops: frozenset | None = None) -> Verdict:
+def check(env, leases: LeaseManager, now: float, *, allowed_ops: frozenset,
+          replay: ReplayGuard, max_age_s: float = 5.0, max_skew_s: float = 1.0) -> Verdict:
     """Receiver-side gate. Fails closed; never a TX or motion permission."""
+    if not isinstance(allowed_ops, frozenset) or not allowed_ops:
+        return Verdict(False, "receiver must declare a non-empty allowed_ops")
+    if not isinstance(replay, ReplayGuard):
+        return Verdict(False, "receiver must pass a ReplayGuard")
     problems = validate(env)
     if problems:
         return Verdict(False, problems[0])
     op = env["op"]
-    if op in FORBIDDEN_OPS:
-        return Verdict(False, f"op {op!r} is local-only or keying; never via envelope")
-    if allowed_ops is not None and op not in allowed_ops:
+    if op in SAFE_OPS:
+        return Verdict(True, "safe-direction op; never blocked by lease state")
+    if forbidden(op):
+        return Verdict(False, f"op {op!r} is local-only, keying, tuning, motion or firmware; "
+                              "never via envelope")
+    if any(forbidden(o) for o in allowed_ops):
+        return Verdict(False, "receiver allowed_ops contains a forbidden op (configuration error)")
+    if op not in allowed_ops:
         return Verdict(False, f"op {op!r} not offered by this receiver")
     age = now - env["issued_at"]
-    if age < 0 or age > max_age_s:
+    if age < -max_skew_s or age > max_age_s:
         return Verdict(False, "envelope too old or from the future")
     res, token = env["lease"]["resource"], env["lease"]["token"]
     current = leases.current(res, now)
@@ -97,4 +158,6 @@ def check(env, leases: LeaseManager, now: float, max_age_s: float = 5.0,
         return Verdict(False, "principal holds no live control lease on this resource")
     if not leases.validate(res, token, now):
         return Verdict(False, "stale fencing token")
+    if not replay.accept(env["principal_id"], res, token, env["seq"]):
+        return Verdict(False, "replayed or out-of-order seq")
     return Verdict(True, "ok")

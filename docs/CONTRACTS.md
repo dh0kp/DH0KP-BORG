@@ -54,29 +54,34 @@ Evidence references point to public, rights-cleared material: no station locatio
 
 ## Command envelope (v1, #51)
 
+Decision record: [ADR-0008](adr/0008-command-envelope.md).
+
 Every control command sent to a node or adapter is wrapped in a
 [`borg.command-envelope` v1](../contracts/command-envelope.v1.schema.json). It carries:
 
 - `principal_id`: the pseudonymous user (`u-…`, see [IDENTITY.md](IDENTITY.md)).
 - `session_id`: optional, for training sessions.
 - `lease`: the resource and the fencing token of the issuer's control lease.
-- `issued_at` and `op`: when the command was issued and what it does.
-- `args`: optional arguments for the operation.
+- `seq`: strictly increasing sequence number.
+- `issued_at`: sender wall clock, in UNIX seconds.
+- `op` and `args`: the operation and its arguments.
 
-The receiving side runs `borg.identity.envelope.check()` before it acts. The check fails closed:
+The receiving side runs `borg.identity.envelope.check(env, leases, now, allowed_ops=…, replay=…)`
+before it acts. The check fails closed:
 
-- **E1:** A malformed envelope is refused. Unknown fields count as malformed.
-- **E2:** These ops are refused in every case, whatever the lease says:
-  - the ops in `LOCAL_ONLY_OPS` (authorize, enable, clear_lockout, provision, factory_reset, recover, config_local)
-  - keying and motion ops (ptt, request_ptt, transmit, move, park …)
+- **E1:** A malformed envelope is refused. Patterns are matched in full, so a trailing newline is malformed.
+- **E2:** The receiver must declare a non-empty `allowed_ops`. Any other op is refused.
+- **E3:** Some ops are refused in every case, even if the receiver lists them:
+  - the ops in `LOCAL_ONLY_OPS`;
+  - exact keying and motion names;
+  - any op with a forbidden name part (`ptt`, `tx`, `cw`, `morse`, `tune`, `rotate`, `pos`, `goto`, `ota`, `flash` …).
 
-  Keying and motion stay with the local guard (#5). **An envelope is never a TX or motion permission.**
-- **E3:** The principal must hold a live control lease on the resource, and the token must be that lease's current token.
-  - A stale token is refused. This covers a token from before a takeover or a re-acquire.
-  - A token presented by a different principal is refused.
-- **E4:** `issued_at` must lie within `max_age_s` (default 5 s) before `now`. A timestamp in the future is refused.
-- **E5:** A receiver may restrict `op` to the ops it offers (`allowed_ops`).
+  If the receiver lists one of them, that is a configuration error and every op is refused. **An envelope is never a TX or motion permission.**
+- **E4:** The safe direction (`stop`, `release_ptt`, `disable`, `safe_state`) is never blocked by lease state.
+- **E5:** The principal must hold the live control lease, and the token must be that lease's current token. A stale or foreign token is refused.
+- **E6:** `seq` must strictly increase per principal, resource and token. A replayed or out-of-order envelope is refused.
+- **E7:** `issued_at` may be at most `max_age_s` old (default 5 s) and at most `max_skew_s` in the future (default 1 s).
 
 Limits:
-- The envelope is not authenticated by itself. Transport authentication is handled per node (#2). An end-to-end signature with the principal's key is still open.
+- The envelope is not signed. The transport is authenticated per node (#2). An end-to-end signature is still open.
 - Adapters and nodes do not call `check()` yet.
