@@ -119,6 +119,24 @@ class AggregateTests(unittest.TestCase):
                           aggregate.build(lb2.entries(), generated_utc=GEN)["cells"]],
                          [("20m", "FT8")])
 
+    def test_reached_bool_refused_even_with_one_qso(self):
+        lb = Logbook()
+        eid = lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=T0, call_raw="Q2TEST",
+                           tx_mhz=144.3, mode="SSB"))
+        lb.confirm_qso(eid, operator="op-1", own_call="Q9OWN", at=T0)
+        d = aggregate.build(lb.entries(), generated_utc=GEN)
+        self.assertEqual(d["totals"]["qso"], 1)
+        d["reached"]["qso_operator_confirmed"] = True          # True == 1 in Python
+        self.assertNotEqual(aggregate.validate(d), [])
+
+    def test_submodes_map_to_their_mode(self):
+        for raw, mode in (("ft4", "MFSK"), ("JS8", "MFSK"), ("usb", "SSB"), ("PSK31", "PSK"),
+                          ("DMR", "DIGITALVOICE"), ("c4fm", "DIGITALVOICE"), ("FT8", "FT8"),
+                          ("", "unknown"), (None, "unknown"), ("Q3LEAK", "OTHER")):
+            with self.subTest(raw=raw):
+                self.assertEqual(aggregate.normalize_mode(raw), mode)
+        self.assertTrue(set(aggregate.SUBMODES.values()) <= aggregate.MODES)
+
     def test_validate_never_raises_on_malformed_documents(self):
         cases = {
             "cells null": lambda d: d.__setitem__("cells", None),
@@ -133,6 +151,11 @@ class AggregateTests(unittest.TestCase):
             "totals list": lambda d: d.__setitem__("totals", [1, 2]),
             "not a dict": lambda d: d.clear(),
             "period int": lambda d: d.__setitem__("period", 7),
+            "period free text": lambda d: d["period"].__setitem__("first_month", "DL1A-BC"),
+            "period month 13": lambda d: d["period"].__setitem__("last_month", "2027-13"),
+            "period reversed": lambda d: d.__setitem__(
+                "period", {"first_month": "2027-05", "last_month": "2027-04"}),
+            "country reason": lambda d: d["countries"].__setitem__("reason", "Q3LEAK at JO31"),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -194,6 +217,17 @@ class AggregateCliTests(unittest.TestCase):
         self.assertEqual(aggregate.validate(doc), [])
         self.assertEqual(doc["totals"]["swl"], 3)
         self.assertNotIn("Q0TEST", json.dumps(doc))
+
+    def test_cli_unwritable_out_is_an_error_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+            r = subprocess.run([sys.executable, "-m", "borg.logbook", "--db",
+                                os.path.join(d, "log.sqlite"), "aggregate", "--out",
+                                os.path.join(d, "missing-dir", "agg.json")],
+                               capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("error: cannot write", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 if __name__ == "__main__":

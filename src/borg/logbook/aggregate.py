@@ -19,6 +19,7 @@ entities are `unknown` until a catalogue with clear licence exists (#31).
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -29,7 +30,8 @@ CONTRACT, VERSION = "borg.logbook.aggregate", 1
 # only known names may reach the document (a free-text BAND/MODE could carry a
 # callsign or locator). Anything else becomes "unknown" / "OTHER".
 BANDS = frozenset(b[0] for b in _BANDS) | {"unknown"}
-# ADIF 3.1 Mode enumeration (adif.org, "Mode"); submodes such as FT4 map to their mode.
+# ADIF 3.1 Mode enumeration (adif.org, "Mode"). Common submodes are mapped to their
+# mode by SUBMODES below; any other value becomes "OTHER".
 MODES = frozenset({
     "AM", "ARDOP", "ATV", "CHIP", "CLO", "CONTESTI", "CW", "DIGITALVOICE", "DOMINO",
     "DYNAMIC", "FAX", "FM", "FSK441", "FT8", "HELL", "ISCAT", "JT4", "JT6M", "JT9", "JT44",
@@ -37,6 +39,25 @@ MODES = frozenset({
     "PSK2K", "Q15", "QRA64", "ROS", "RTTY", "RTTYM", "SSB", "SSTV", "T10", "THOR", "THRB",
     "TOR", "V4", "VOI", "WINMOR", "WSPR"}) | {"OTHER", "unknown"}
 PATHS = frozenset(p.value for p in Path)
+# ADIF 3.1 submodes that people commonly type or other programs write as MODE.
+SUBMODES = {
+    "FT4": "MFSK", "FST4": "MFSK", "FST4W": "MFSK", "JS8": "MFSK", "Q65": "MFSK",
+    "USB": "SSB", "LSB": "SSB",
+    "PSK31": "PSK", "PSK63": "PSK", "PSK125": "PSK", "BPSK31": "PSK", "QPSK31": "PSK",
+    "DMR": "DIGITALVOICE", "DSTAR": "DIGITALVOICE", "C4FM": "DIGITALVOICE",
+    "FREEDV": "DIGITALVOICE", "M17": "DIGITALVOICE",
+}
+COUNTRIES_REASON = "no country/DXCC catalogue with clear licence yet (#31)"
+_MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def normalize_mode(raw) -> str:
+    """Closed-list mode for the aggregate: ADIF mode, mapped submode, OTHER or unknown."""
+    m = (raw or "").strip().upper()
+    if not m:
+        return "unknown"
+    m = SUBMODES.get(m, m)
+    return m if m in MODES else "OTHER"
 DEFAULT_MIN_CELL = 3
 _KINDS = tuple(k.value for k in Kind)
 _TOP = {"contract", "version", "generated_utc", "period", "publication", "min_cell",
@@ -61,8 +82,7 @@ def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL)
     for e in es:
         totals[e.kind.value] += 1
         band = e.band if e.band in BANDS else "unknown"
-        mode = (e.mode or "").strip().upper()
-        mode = mode if mode in MODES else ("OTHER" if mode else "unknown")
+        mode = normalize_mode(e.mode)
         cells[(e.kind.value, band, mode, e.path.value)] += 1
         if e.kind is Kind.QSO and e.qsl_rcvd:
             qsl += 1
@@ -86,7 +106,7 @@ def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL)
         "cells": shown,
         "suppressed": {"cells": hidden_cells, "entries": hidden_entries},
         "countries": {"status": "unknown",
-                      "reason": "no country/DXCC catalogue with clear licence yet (#31)"},
+                      "reason": COUNTRIES_REASON},
     }
     errors = validate(doc)
     if errors:   # a bug here must never produce a document
@@ -146,7 +166,8 @@ def _validate(doc) -> list[str]:
     if set(doc["totals"]) != set(_KINDS) or not all(_nat(v) for v in doc["totals"].values()):
         err.append("totals must have a non-negative count for each kind")
         return err
-    if doc["reached"].get("qso_operator_confirmed") != doc["totals"]["qso"]:
+    rq = doc["reached"]["qso_operator_confirmed"]
+    if not _nat(rq) or rq != doc["totals"]["qso"]:
         err.append("reached counts only operator-confirmed QSOs")
     q = doc["reached"]["qsl_received"]
     if not _nat(q) or q > doc["totals"]["qso"]:
@@ -175,12 +196,15 @@ def _validate(doc) -> list[str]:
         err.append("suppressed cells and entries must both be zero or both be positive")
     elif shown + s["entries"] != sum(doc["totals"].values()):
         err.append("cells plus suppressed entries must add up to the totals")
-    if doc["countries"].get("status") != "unknown":
-        err.append("countries must stay 'unknown' until a licensed catalogue exists")
+    if doc["countries"] != {"status": "unknown", "reason": COUNTRIES_REASON}:
+        err.append("countries must stay 'unknown' with the fixed reason until a licensed "
+                   "catalogue exists")
     p = doc["period"]
     if (p is None) != (sum(doc["totals"].values()) == 0):
         err.append("period is given exactly when there are entries")
     elif p is not None and (set(p) != {"first_month", "last_month"} or not all(
-            isinstance(v, str) and len(v) == 7 and v[4] == "-" for v in p.values())):
+            isinstance(v, str) and _MONTH.fullmatch(v) for v in p.values())):
         err.append("period must be months YYYY-MM only")
+    elif p is not None and p["first_month"] > p["last_month"]:
+        err.append("period.first_month must not be after last_month")
     return err
