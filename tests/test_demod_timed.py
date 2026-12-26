@@ -70,7 +70,7 @@ class CaptureTimedTests(unittest.TestCase):
     def test_times_come_from_the_audio(self):
         # beacon, its digipeated copy 2 s later, the same beacon again after 40 s
         low = 9600   # 40 s of audio; the lowest supported rate keeps the test fast
-        samples, ends = schedule([(0.5, BEACON), (2.5, DIGI), (40.5, BEACON)], low)
+        samples, ends = schedule([(0.1, BEACON), (2.1, DIGI), (40.1, BEACON)], low)
         ids = self.cap.capture_timed(decode_samples_timed(samples, low), T0)
         self.assertEqual(len(ids), 2)
         self.assertEqual(self.cap.stats.duplicates, 1)
@@ -78,11 +78,14 @@ class CaptureTimedTests(unittest.TestCase):
         expected = [T0 + timedelta(seconds=ends[0] / low), T0 + timedelta(seconds=ends[2] / low)]
         for got, exp in zip(times, expected):
             self.assertLessEqual(abs((got - exp).total_seconds()), 1.0)   # logbook keeps seconds
-        # The logbook keeps whole seconds (truncated); derive the expectation from the
-        # computed frame ends instead of hard-coding it, so the test does not depend on
-        # how close a frame end happens to be to a second boundary.
-        for got, exp in zip(times, expected):
-            self.assertEqual(got, exp.replace(microsecond=0))
+        # The logbook keeps whole seconds (truncated). The frames are placed so that
+        # they end well inside a second; this guard keeps it that way if the frames
+        # change, so the fixed, independently stated expectations below stay valid.
+        for e in (ends[0], ends[2]):
+            frac = (e / low) % 1
+            self.assertTrue(0.2 < frac < 0.8, f"frame end {e / low:.3f} s too close to a second")
+        self.assertEqual(times, [datetime(2027, 4, 1, 12, 0, 0, tzinfo=timezone.utc),
+                                 datetime(2027, 4, 1, 12, 0, 40, tzinfo=timezone.utc)])
 
     def test_naive_start_refused(self):
         with self.assertRaises(ValueError):
