@@ -70,3 +70,21 @@ What the tests show (`tests/test_rx_over_ip.py`):
 - **No duplicates on a rerun:** running the same stream again adds nothing.
 
 Receive only. Nothing in the chain keys PTT, sends audio towards the radio or opens a repeater. The real receive path (node audio interface, #22/#23) is not part of this and has no bench evidence.
+
+## Callsign candidates from a transcript (`borg.ear`, #20)
+
+`borg.ear.candidates(transcript)` is the text side of voice recognition. It takes a transcript, as a string or as words with confidences, and finds callsigns spoken as:
+- ICAO/NATO spelling words, including the common ASR variants (`alpha`, `juliet`, `xray`, `whisky`);
+- English, ICAO or German digit words (`niner`, `zwo`);
+- bare letters, or whole tokens (`DL1ABC`);
+- `stroke`/`slash`/`portable`/`mobile`.
+
+Rules:
+- **Never guessed.** Digits spoken right before a callsign may be a report (`five nine Delta Lima one …`). Then the candidate is `ambiguous` and lists every reading (`9DL1ABC`, `DL1ABC`), with the confidence divided between them. Letters are never dropped to make a callsign fit.
+- **Shape only.** The check is an ITU-like shape, never licence or country.
+- **Confidence is a ranking aid.** It is the lowest word confidence times a factor for how the callsign was spoken (spelling word 1.0, token 0.9, bare letter 0.7). It is not a calibrated probability.
+- **Writes nothing.** The module imports only `re`, `dataclasses` and the academy spelling tables, and a test checks that. Whether a candidate becomes an SWL or QSO entry is the operator's decision (#31).
+
+Limits:
+- No ASR and no audio: the transcript has to come from somewhere else.
+- Tested on synthetic transcripts only. Recognition rate, latency and SNR dependence on real recordings have not been measured (#20 acceptance).

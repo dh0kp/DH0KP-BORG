@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Callsign candidates from synthetic transcripts (#20). No audio, no ASR."""
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+
+from borg.academy.phonetic import spell_callsign  # noqa: E402
+from borg.ear import Candidate, candidates  # noqa: E402
+
+
+def calls(text):
+    return [c.call for c in candidates(text)]
+
+
+class CandidateTests(unittest.TestCase):
+    def test_spelled_callsign_in_sentence(self):
+        c = candidates("CQ CQ this is Delta Lima one Alfa Bravo Charlie")
+        self.assertEqual(c, [Candidate("DL1ABC", 4, 9, 1.0)])
+
+    def test_round_trip_with_academy_spelling(self):
+        for call in ("DL1ABC", "G4KLM", "9A1AA", "2E0XYZ", "VK2ABC", "OE3XYZ/P"):
+            for icao in (False, True):
+                with self.subTest(call=call, icao=icao):
+                    self.assertEqual(calls(spell_callsign(call, icao)), [call])
+
+    def test_variants_german_digits_bare_letters_tokens(self):
+        self.assertEqual(calls("Delta Lima zwo X-ray Yankee Zulu stroke portable"),
+                         ["DL2XYZ/P"])
+        self.assertEqual(calls("delta lima drei alpha juliet xray"), ["DL3AJX"])
+        self.assertEqual(calls("Delta Lima fünf Whisky Whiskey Xray mobile"), ["DL5WWX/M"])
+        d = candidates("d l one a b c")
+        self.assertEqual([x.call for x in d], ["DL1ABC"])
+        self.assertEqual(d[0].confidence, 0.7)             # bare letters rank lower
+        t = candidates("thanks DL1ABC, 73")
+        self.assertEqual([(x.call, x.first_word, x.confidence) for x in t],
+                         [("DL1ABC", 1, 0.9)])
+
+    def test_report_digits_before_callsign_are_ambiguous_not_guessed(self):
+        c = candidates("you are five nine Delta Lima one Alfa Bravo Charlie")
+        self.assertEqual(len(c), 1)
+        self.assertTrue(c[0].ambiguous)
+        self.assertEqual(c[0].alternatives, ("9DL1ABC", "DL1ABC"))
+        self.assertEqual(c[0].confidence, 0.5)
+        # with a word in between there is nothing to decide
+        self.assertEqual(candidates("five nine from Delta Lima one Alfa Bravo Charlie"),
+                         [Candidate("DL1ABC", 3, 8, 1.0)])
+
+    def test_two_callsigns_and_noise(self):
+        self.assertEqual(calls("Oscar Kilo two Delta X-ray de Golf four Kilo Lima Mike"),
+                         ["OK2DX", "G4KLM"])
+        for text in ("five nine nine one two three", "", "hello world", "Alfa Bravo",
+                     "one two", "Delta Lima Alfa Bravo Charlie"):
+            with self.subTest(text=text):
+                self.assertEqual(candidates(text), [])
+
+    def test_word_confidences(self):
+        words = [("Delta", 0.9), ("Lima", 0.95), ("one", 0.4), ("Alfa", 1.0),
+                 ("Bravo", 1.0), ("Charlie", 0.8)]
+        self.assertEqual(candidates(words), [Candidate("DL1ABC", 0, 5, 0.4)])
+        for bad in ([("Delta", 1.5)], [("Delta", True)], [(None, 1.0)], [("x", "hi")]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                candidates(bad)
+
+    def test_module_imports_nothing_that_writes_or_keys(self):
+        import ast
+        import borg.ear.callsign as m
+        tree = ast.parse(pathlib.Path(m.__file__).read_text())
+        mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(mods, {"__future__", "re", "dataclasses", "borg.academy.phonetic"})
+        self.assertNotIn("open", {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)})
+
+if __name__ == "__main__":
+    unittest.main()
