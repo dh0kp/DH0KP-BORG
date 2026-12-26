@@ -98,8 +98,8 @@ def _check(text, board: dict, table: str) -> list[str]:
     if b is None:
         return ["no 'BORG BOOT' line: the firmware did not start or the log is incomplete"]
     out = []
-    if b.get("radio") != "off":
-        out.append(f"radio must be off, log says {b.get('radio')!r}")
+    if b.get("radio") not in ("off", "wifi"):        # wifi: provisioned agent (#22), no BT
+        out.append(f"radio must be off or wifi, log says {b.get('radio')!r}")
     if b.get("gpio_out") not in GPIO_OUT:
         out.append(f"gpio_out must be none or ptt_od:27, log says {b.get('gpio_out')!r}")
     reset = _int(b.get("reset"))

@@ -11,8 +11,15 @@
 - **PTT (#30, operator decision 2026-12-26 „every press = GO“):** GPIO27 is open-drain and only pulled low (keyed) or released. It is keyed only while the host sends `PTT K` lines on UART0 at least every second; without one the firmware releases after 1 s (`BORG PTT off reason=watchdog`), and after 16 s in any case (`reason=max`, then locked until `PTT U`). Boot and reset leave GPIO27 released. The host side is `tools/rx_monitor.py --tx-serial … --tx-device …` (`borg.radio_tx`).
 - **Radio TXD sniffer:** UART1 receives only on GPIO35 (9600 8N1, no TX pin) and prints `BORG RXD … hex=…`.
 
+## Wi-Fi agent, stage 1 (#22, firmware 0.4.0)
+- **Off until provisioned:** without settings in NVS the firmware does not start Wi-Fi (`BORG WIFI state=unprovisioned`, `radio=off`).
+- **Provisioning only over USB:** `python3 tools/node_provision.py --port /dev/ttyUSB0` asks the operator for SSID and passphrase. The passphrase is not echoed and not stored on the host. It creates a random telemetry key in `~/.config/borg/node.key` (mode 600) and sends `PROV <ssid hex> <psk hex> <key hex>` on the console. The node stores this in NVS and restarts. `--clear` erases it. The firmware prints only lengths, never the passphrase or the key. Nothing of this goes into the repository.
+- **Telemetry only:** station mode with reconnect backoff 1 to 32 s. Every BORG line (HB, PTT, RXD) also goes out as a UDP broadcast on port 47801, signed with HMAC-SHA256: `BORG/1 node=… boot=… seq=… <line> mac=…`. Receive it with `python3 tools/node_listen.py`. The receiver checks the signature and drops replays (`borg.node.telemetry`).
+- **Nothing is controlled over Wi-Fi:** no socket is read. PTT stays on the USB console path with its 1 s watchdog. Running the ESP32 from its own power bank removes the host-failure risk of ADR-0013 for the PTT pin. Without USB, no `PTT K` comes, so PTT stays released.
+- **Not yet:** commands and PTT over Wi-Fi (that needs an ADR, the guard #5 and the operator's decision #30), and audio over Wi-Fi (I2S/ADC/DAC, which needs new wiring).
+
 ## What it never does
-- **No radio:** Wi-Fi is never initialised (`esp_wifi` is not linked) and Bluetooth is off (`CONFIG_BT_ENABLED=n`). The skeleton therefore emits no radio signal.
+- **No Bluetooth** (`CONFIG_BT_ENABLED=n`). **Wi-Fi only after provisioning** (see above); unprovisioned the node emits no radio signal.
 - **No other outputs:** apart from GPIO27 open-drain for PTT, no GPIO is an output; no actuator.
 - **No writes:** It writes no flash, NVS or eFuse.
 - **No network.**

@@ -16,8 +16,11 @@
 // PTT_MAX_MS; after that the PTT stays released until the host sends "PTT U".
 // Boot, reset and every restart leave GPIO27 released.
 //
-// What it never does: it initialises no Wi-Fi and no Bluetooth (no radio
-// emission), configures no GPIO as a push-pull output (GPIO27 open-drain only,
+// Wi-Fi (#22, stage 1, wifi.c): only when provisioned on the USB console;
+// station mode, signed UDP telemetry out, nothing controlled over the network.
+//
+// What it never does: it initialises no Bluetooth, no Wi-Fi unless
+// provisioned, reads no network socket, configures no GPIO as a push-pull output (GPIO27 open-drain only,
 // for PTT as above; UART1 gets no TX pin, GPIO35 is input-only), writes
 // no flash, NVS or eFuse, and opens no network. Integers only in the output,
 // so a host-side parser needs no float handling.
@@ -32,7 +35,10 @@
 #include "esp_timer.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include <stdarg.h>
 #include <string.h>
+
+#include "wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -47,6 +53,18 @@
 #define PTT_TICK_MS 20
 #define CON_UART UART_NUM_0
 
+/* One BORG line: on the console and, when Wi-Fi is up, as signed UDP telemetry (#22). */
+static void out(const char *fmt, ...)
+{
+    char line[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    printf("%s\n", line);
+    wifi_send(line);
+}
+
 static void report_boot(void)
 {
     esp_chip_info_t chip;
@@ -57,9 +75,9 @@ static void report_boot(void)
     }
     const esp_app_desc_t *app = esp_app_get_description();
     printf("BORG BOOT fw=%s idf=%s model=%d rev=%d cores=%d features=0x%08" PRIx32
-           " flash=%" PRIu32 " reset=%d radio=off gpio_out=ptt_od:%d rxd=%d@%d\n",
+           " flash=%" PRIu32 " reset=%d radio=%s gpio_out=ptt_od:%d rxd=%d@%d\n",
            app->version, app->idf_ver, (int)chip.model, (int)chip.revision, (int)chip.cores,
-           chip.features, flash_bytes, (int)esp_reset_reason(), PTT_GPIO, RXD_GPIO, RXD_BAUD);
+           chip.features, flash_bytes, (int)esp_reset_reason(), wifi_provisioned() ? "wifi" : "off", PTT_GPIO, RXD_GPIO, RXD_BAUD);
     esp_partition_iterator_t it =
         esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
     for (; it != NULL; it = esp_partition_next(it)) {
@@ -88,7 +106,7 @@ static void ptt_release(const char *why, bool *keyed)
 {
     gpio_set_level(PTT_GPIO, 1);              /* open-drain high = high-impedance */
     if (*keyed) {
-        printf("BORG PTT off reason=%s up_ms=%" PRId64 "\n", why, esp_timer_get_time() / 1000);
+        out("BORG PTT off reason=%s up_ms=%" PRId64, why, esp_timer_get_time() / 1000);
     }
     *keyed = false;
 }
@@ -98,7 +116,7 @@ static void ptt_task(void *arg)
     (void)arg;
     bool keyed = false, locked = false;
     int64_t last_k = 0, since = 0;
-    char line[16];
+    char line[300];
     size_t len = 0;
     for (;;) {
         uint8_t c;
@@ -123,12 +141,14 @@ static void ptt_task(void *arg)
                     gpio_set_level(PTT_GPIO, 0);
                     keyed = true;
                     since = now;
-                    printf("BORG PTT on up_ms=%" PRId64 "\n", now);
+                    out("BORG PTT on up_ms=%" PRId64, now);
                 }
                 last_k = now;
             } else if (strcmp(line, "PTT U") == 0) {
                 ptt_release("host", &keyed);
                 locked = false;
+            } else if (wifi_console_line(line)) {
+                /* provisioning from the USB console only (N5); handled and answered there */
             }
         }
         int64_t now = esp_timer_get_time() / 1000;
@@ -153,11 +173,12 @@ static bool ptt_start(void)
     };
     return gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
            uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
-           xTaskCreate(ptt_task, "ptt", 4096, NULL, 10, NULL) == pdPASS;
+           xTaskCreate(ptt_task, "ptt", 6144, NULL, 10, NULL) == pdPASS;
 }
 
 void app_main(void)
 {
+    wifi_start();
     report_boot();
     printf("BORG PTT state=%s watchdog_ms=%d max_ms=%d\n", ptt_start() ? "released" : "failed",
            PTT_WATCHDOG_MS, PTT_MAX_MS);
@@ -169,8 +190,8 @@ void app_main(void)
     for (uint32_t n = 1;;) {
         int64_t now = esp_timer_get_time() / 1000;
         if (now >= next_hb) {
-            printf("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32 "\n",
-                   n++, now, esp_get_free_heap_size(), total);
+            out("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32,
+                n++, now, esp_get_free_heap_size(), total);
             next_hb += HEARTBEAT_MS;
             continue;
         }
@@ -188,7 +209,7 @@ void app_main(void)
                 snprintf(hex + 2 * i, 3, "%02x", buf[i]);
             }
             hex[2 * got] = 0;
-            printf("BORG RXD up_ms=%" PRId64 " len=%d hex=%s\n", esp_timer_get_time() / 1000, got, hex);
+            out("BORG RXD up_ms=%" PRId64 " len=%d hex=%s", esp_timer_get_time() / 1000, got, hex);
         }
     }
 }
