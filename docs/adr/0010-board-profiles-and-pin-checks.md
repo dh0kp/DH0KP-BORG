@@ -21,7 +21,7 @@ A wrong pin choice can make a board fail to boot. Worse, it can key the transmit
 2. **Rules are a closed list:** `forbidden`, `needs_check`, `no_safety_output`, `input_only`, `adc1`, `adc2`, `dac`. A new rule needs a new contract version.
 3. **Pin assignments are checked without hardware:** `borg.board.check` and `tools/check_pins.py` check them against a profile. An assignment is valid only without errors.
 4. **Safety, which cannot be overridden:** a signal of safety class `tx` or `actuator` is an output that states its `inactive_level`, and it never sits on a `needs_check` or `no_safety_output` pin, not even with `strap_checked`. The pin floats at reset, so external hardware holds the inactive level; the H requirements of GUARD.md apply.
-5. **Unknown means the cautious reading:** a missing `wifi` flag counts as Wi-Fi on, and an unknown PSRAM reserves its pins.
+5. **Unknown means the cautious reading:** a missing `wifi` flag counts as Wi-Fi on, and an unknown PSRAM reserves its pins. Every output must state its `safety_class`; a missing one is an error, not `none`. A profile needs `id`, `chip`, `flash` and `evidence` with `kind` and `not_proven`.
 6. **A passing check is no acceptance:** the pinout of a real breakout, electrical levels and wiring need bench evidence (AGENTS.md).
 
 ## Consequences

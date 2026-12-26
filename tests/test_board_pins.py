@@ -22,7 +22,8 @@ def assign(*signals, wifi=True):
 
 
 def codes(profile, a):
-    return sorted({(x.code, x.gpio) for x in board.errors(board.check(profile, a))})
+    return sorted({(x.code, x.gpio) for x in board.errors(board.check(profile, a))},
+                  key=lambda t: (t[0], -1 if t[1] is None else t[1]))
 
 
 PTT = {"name": "ptt", "direction": "out", "safety_class": "tx", "inactive_level": "low"}
@@ -61,6 +62,14 @@ class ProfileTests(unittest.TestCase):
         problems = board.validate_profile(bad)
         self.assertEqual(len(problems), 3, problems)
         self.assertTrue(board.validate_profile({"schema": "x"}))
+        for key in ("id", "chip", "flash", "evidence"):
+            broken = copy.deepcopy(self.p)
+            del broken[key]
+            with self.subTest(missing=key):
+                self.assertEqual(board.validate_profile(broken), [f"{key} missing"])
+        broken = copy.deepcopy(self.p)
+        del broken["evidence"]["not_proven"]
+        self.assertEqual(board.validate_profile(broken), ["evidence needs kind and not_proven"])
         v2 = dict(copy.deepcopy(self.p), version=2)
         self.assertEqual(board.validate_profile(v2),
                          ["schema must be borg.board-profile version 1"])
@@ -73,6 +82,16 @@ class CheckTests(unittest.TestCase):
     def test_proposal_from_23_passes(self):
         a = json.loads(EXAMPLE.read_text())
         self.assertEqual(board.errors(board.check(self.p, a)), [])
+
+    def test_every_output_states_its_safety_class(self):
+        # review of #88: a PTT output without safety_class skipped the safety rule
+        s = {"name": "ptt", "gpio": 0, "direction": "out", "strap_checked": True}
+        self.assertEqual(codes(self.p, assign(s)), [("safety", 0)])
+        self.assertEqual(codes(self.p, assign(dict(s, gpio=21, direction="bidir"))),
+                         [("safety", 21)])
+        self.assertEqual(codes(self.p, assign(dict(s, gpio=21, safety_class="none"))), [])
+        self.assertEqual(codes(self.p, assign({"name": "in", "gpio": 21, "direction": "in"})),
+                         [])
 
     def test_reserve_gpio16_of_the_proposal_is_refused(self):
         a = assign({"name": "radio_data", "gpio": 16, "direction": "in"})
@@ -103,13 +122,14 @@ class CheckTests(unittest.TestCase):
         self.assertIn(("input-only", 34), codes(self.p, assign(dict(PTT, gpio=34))))
 
     def test_strapping_pin_needs_explicit_check(self):
-        s = {"name": "led", "gpio": 2, "direction": "out"}
+        s = {"name": "led", "gpio": 2, "direction": "out", "safety_class": "none"}
         self.assertEqual(codes(self.p, assign(s)), [("strapping", 2)])
         self.assertEqual(codes(self.p, assign(dict(s, strap_checked=True))), [])
         self.assertEqual(codes(self.p, assign(dict(s, strap_checked="yes"))), [("strapping", 2)])
 
     def test_input_only_adc_dac_and_wifi(self):
-        self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 35, "direction": "out"})),
+        self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 35, "direction": "out",
+                                               "safety_class": "none"})),
                          [("input-only", 35)])
         self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 35, "direction": "in",
                                                "pull": "up"})), [("input-only", 35)])
@@ -121,7 +141,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 23, "direction": "in",
                                                "function": "adc"})), [("adc", 23)])
         self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 27, "direction": "out",
-                                               "function": "dac"})), [("dac", 27)])
+                                               "function": "dac", "safety_class": "none"})), [("dac", 27)])
         self.assertEqual(codes(self.p, assign({"name": "x", "gpio": 26, "direction": "in",
                                                "function": "dac"})), [("dac", 26)])
 
@@ -154,6 +174,13 @@ class CliTests(unittest.TestCase):
             self.assertIn("error: safety: ptt GPIO 0", r.stdout)
             self.assertEqual(self.run_cli(str(PROFILE)).returncode, 2)
             self.assertEqual(self.run_cli(str(PROFILE), str(pathlib.Path(d) / "x")).returncode, 2)
+            no_id = pathlib.Path(d) / "p.json"
+            prof = json.loads(PROFILE.read_text())
+            del prof["id"]
+            no_id.write_text(json.dumps(prof))
+            r = self.run_cli(str(no_id), str(EXAMPLE))
+            self.assertEqual(r.returncode, 2)
+            self.assertNotIn("Traceback", r.stderr)
 
 
 if __name__ == "__main__":
