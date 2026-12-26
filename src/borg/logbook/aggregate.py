@@ -58,6 +58,8 @@ def normalize_mode(raw) -> str:
         return "unknown"
     m = SUBMODES.get(m, m)
     return m if m in MODES else "OTHER"
+
+
 DEFAULT_MIN_CELL = 3
 _KINDS = tuple(k.value for k in Kind)
 _TOP = {"contract", "version", "generated_utc", "period", "publication", "min_cell",
