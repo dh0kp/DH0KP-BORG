@@ -7,6 +7,8 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc ... [--freq-mhz ...] [--mode ...] (--text TEXT | --stdin) [--dry-run]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso]
     PYTHONPATH=src python3 -m borg.logbook --db PATH confirm-swl --id ID --operator NAME
+    PYTHONPATH=src python3 -m borg.logbook --db PATH backup --out NEWFILE
+    PYTHONPATH=src python3 -m borg.logbook --db NEWFILE restore --from BACKUP
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
 
 Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
@@ -17,6 +19,7 @@ station is an `swl`. Times must carry an explicit UTC offset.
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from datetime import datetime, timezone
@@ -171,6 +174,10 @@ def main(argv=None) -> int:
                                            "entry (it stays an swl entry, never a QSO)")
     p.add_argument("--id", required=True)
     p.add_argument("--operator", required=True)
+    p = sub.add_parser("backup", help="copy the logbook to a new file and verify the copy")
+    p.add_argument("--out", required=True, help="new file; an existing one is never overwritten")
+    p = sub.add_parser("restore", help="restore a verified backup into --db, which must not exist")
+    p.add_argument("--from", dest="source", required=True, help="backup file (only read)")
     p = sub.add_parser("export-adif")
     p.add_argument("--out")
     p.add_argument("--include-unconfirmed-asr", action="store_true",
@@ -187,10 +194,23 @@ def main(argv=None) -> int:
     p.add_argument("--min-cell", type=int, default=aggregate.DEFAULT_MIN_CELL)
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     args = ap.parse_args(argv)
+    if args.cmd == "restore":                 # before --db is opened: it must not exist
+        try:
+            n = Logbook.restore(args.source, args.db)
+        except Exception as exc:  # LogbookError, OSError, sqlite3 errors
+            print(f"error: cannot restore: {exc}", file=sys.stderr)
+            return 1
+        print(f"restored {n} entries into {args.db}")
+        return 0
+    if args.cmd == "backup" and not os.path.isfile(args.db):
+        print(f"error: cannot back up: {args.db} is not a file", file=sys.stderr)
+        return 1
     try:
         # A dry run works on a read-only snapshot: it never creates, migrates or
         # changes the logbook file.
-        lb = Logbook.snapshot(args.db) if getattr(args, "dry_run", False) else Logbook(args.db)
+        # A backup reads the same way and never creates the source file.
+        lb = (Logbook.snapshot(args.db) if getattr(args, "dry_run", False) or args.cmd == "backup"
+              else Logbook(args.db))
     except Exception as exc:  # LogbookError, OSError, sqlite3 errors
         print(f"error: cannot open logbook: {exc}", file=sys.stderr)
         return 1
@@ -205,6 +225,10 @@ def main(argv=None) -> int:
             return _confirm_swl(lb, args)
         if args.cmd == "list":
             return _list(lb, args)
+        if args.cmd == "backup":
+            n = lb.backup(args.out)
+            print(f"backup of {n} entries verified: {args.out}")
+            return 0
         if args.cmd == "aggregate":
             return _aggregate(lb, args)
         if args.cmd == "stats":

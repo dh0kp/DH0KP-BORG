@@ -86,6 +86,41 @@ def _load(s: str) -> Entry:
     return Entry(**d)
 
 
+def verify(path: str) -> int:
+    """Check a logbook file without changing it: SQLite integrity, a known schema
+    version, and every entry loads and validates. Returns the entry count; raises
+    `LogbookError` with the first problem."""
+    if not os.path.isfile(path):
+        raise LogbookError(f"{path} is not a file")
+    try:
+        con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro",
+                              uri=True)
+    except sqlite3.Error as exc:
+        raise LogbookError(f"{path} cannot be opened: {exc}") from None
+    try:
+        try:
+            (check,) = con.execute("PRAGMA integrity_check").fetchone()
+            (version,) = con.execute("PRAGMA user_version").fetchone()
+        except sqlite3.Error as exc:
+            raise LogbookError(f"{path} is not a readable SQLite logbook: {exc}") from None
+        if check != "ok":
+            raise LogbookError(f"{path} failed the integrity check: {check}")
+        if version != SCHEMA_VERSION:
+            raise LogbookError(f"{path} has schema {version}, expected {SCHEMA_VERSION}")
+        n = 0
+        for eid, data in con.execute("SELECT id, data FROM entries"):
+            try:
+                e = _load(data).validated()
+            except Exception as exc:     # JSON, field or rule error in a stored entry
+                raise LogbookError(f"{path}: entry {eid} is invalid: {exc}") from None
+            if e.id != eid:
+                raise LogbookError(f"{path}: entry {eid} stores id {e.id}")
+            n += 1
+        return n
+    finally:
+        con.close()
+
+
 class Logbook:
     def __init__(self, path: str = ":memory:"):
         self.db = sqlite3.connect(path)
@@ -294,9 +329,35 @@ class Logbook:
         return None
 
     # -- backup ---------------------------------------------------------------
-    def backup(self, path: str) -> None:
-        dst = sqlite3.connect(path)
+    def backup(self, path: str) -> int:
+        """Copy the logbook to a new file at `path` and verify the copy (`verify`);
+        returns its entry count. An existing file is never overwritten."""
+        if os.path.lexists(path):
+            raise LogbookError(f"{path} exists; a backup never overwrites a file")
+        # Mode x: fails if the file appeared in the meantime, and makes it ours.
+        with open(path, "xb"):
+            pass
         try:
-            self.db.backup(dst)
+            dst = sqlite3.connect(path)
+            try:
+                self.db.backup(dst)
+            finally:
+                dst.close()
+            return verify(path)
+        except BaseException:
+            os.unlink(path)
+            raise
+
+    @classmethod
+    def restore(cls, source: str, path: str) -> int:
+        """Restore the backup `source` into a new logbook file at `path`; `source`
+        is verified first and only read. Returns the entry count. An existing
+        logbook is never overwritten."""
+        if os.path.lexists(path):
+            raise LogbookError(f"{path} exists; restore only into a new file")
+        verify(source)
+        lb = cls.snapshot(source)
+        try:
+            return lb.backup(path)
         finally:
-            dst.close()
+            lb.close()
