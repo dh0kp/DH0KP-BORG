@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import urllib.parse
 import uuid
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -92,6 +94,31 @@ class Logbook:
             self._migrate()
         except BaseException:
             self.db.close()
+            raise
+
+    @classmethod
+    def snapshot(cls, path: str) -> "Logbook":
+        """In-memory copy of the logbook at `path`, read through a read-only
+        connection; the file is never created, migrated or changed. A missing file
+        gives an empty logbook if its directory exists, as `Logbook(path)` would."""
+        p = os.path.abspath(path)
+        mem = sqlite3.connect(":memory:")
+        try:
+            if os.path.exists(p):
+                src = sqlite3.connect(f"file:{urllib.parse.quote(p)}?mode=ro", uri=True)
+                try:
+                    src.backup(mem)
+                finally:
+                    src.close()
+            elif not os.path.isdir(os.path.dirname(p)):
+                raise LogbookError(f"directory of {path} does not exist")
+            lb = cls.__new__(cls)
+            lb.db = mem
+            lb.db.execute("PRAGMA foreign_keys = ON")
+            lb._migrate()
+            return lb
+        except BaseException:
+            mem.close()
             raise
 
     def close(self) -> None:
