@@ -20,6 +20,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from borg import partitions
+from borg.board import validate_profile
 
 SCHEMA, VERSION = "borg.build-profile", 1
 KEYS = {"schema", "version", "id", "status", "target", "board_profile", "partition_table",
@@ -57,15 +58,26 @@ def chip_target(model) -> str | None:
     return None
 
 
-def load_board(board_id, root: Path) -> dict | None:
+def load_board(board_id, root: Path):
+    """(profile, problems) for `board_id`: the profile must exist once and be valid."""
+    found = []
     for f in sorted((root / "hardware" / "boards").glob("*.v1.json")):
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(doc, dict) and doc.get("id") == board_id:
-            return doc
-    return None
+            found.append((f.name, doc))
+    if not found:
+        return None, ["board_profile must name a profile in hardware/boards/"]
+    if len(found) > 1:
+        return None, [f"board_profile {board_id} is defined in {len(found)} files: "
+                      + ", ".join(n for n, _ in found)]
+    name, doc = found[0]
+    bad = validate_profile(doc)
+    if bad:
+        return None, [f"board profile {name} is invalid: {p}" for p in bad]
+    return doc, []
 
 
 def _table_path(value, root: Path):
@@ -111,10 +123,12 @@ def _check(b, root: Path) -> list[str]:
         out.append("app_image_bytes must be a positive integer or absent")
         size = None
 
-    board = load_board(b.get("board_profile"), root) if isinstance(b.get("board_profile"), str) else None
+    if isinstance(b.get("board_profile"), str):
+        board, bad = load_board(b["board_profile"], root)
+    else:
+        board, bad = None, ["board_profile must name a profile in hardware/boards/"]
     if board is None:
-        out.append("board_profile must name a profile in hardware/boards/")
-        return out
+        return out + bad
     chip = board.get("chip") if isinstance(board.get("chip"), dict) else {}
     if b.get("target") in TARGETS and chip_target(chip.get("model")) != b["target"]:
         out.append(f"target {b['target']} does not match the board chip {chip.get('model')!r}")
@@ -136,7 +150,10 @@ def _check(b, root: Path) -> list[str]:
 
 
 def summary(build, root=None) -> dict:
-    """For a build that passed `check`: app slot size and the budget state."""
+    """App slot size and budget state; raises ValueError unless `check` passes."""
+    problems = check(build, root)
+    if problems:
+        raise ValueError("build does not pass check: " + "; ".join(problems))
     root = Path(root) if root else ROOT
     text = _table_path(build["partition_table"], root).read_text(encoding="utf-8")
     slots = partitions.summary(text)["app_slots"]

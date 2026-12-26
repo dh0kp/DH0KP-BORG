@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -136,11 +137,31 @@ class BuildProfileTests(unittest.TestCase):
             self.assertIn("relative .csv path", problems(build(partition_table="hardware/link.csv"), root))
             self.assertEqual(bp.check(build(), root), [])
 
+    def test_board_profile_validated_and_unique(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            shutil.copytree(ROOT / "hardware", root / "hardware")
+            boards = root / "hardware" / "boards"
+            f = boards / "esp32-classic-4m-ufl.v1.json"
+            good = f.read_text()
+            (boards / "copy.v1.json").write_text(good)
+            self.assertIn("defined in 2 files", problems(build(), root))
+            (boards / "copy.v1.json").unlink()
+            doc = json.loads(good)
+            del doc["evidence"]
+            f.write_text(json.dumps(doc))
+            self.assertIn("board profile esp32-classic-4m-ufl.v1.json is invalid", problems(build(), root))
+
+    def test_summary_refuses_unchecked_input(self):
+        with self.assertRaises(ValueError):
+            bp.summary(build(app_image_bytes=0x1C0000))
+        with self.assertRaises(ValueError):
+            bp.summary(build(psram="required"))
+
     def test_never_raises(self):
         for bad in (None, [], "x", {"board_profile": {}}, {"psram": []}, {"target": {}}):
             with self.subTest(bad=repr(bad)[:20]):
                 self.assertTrue(bp.check(bad))
-        from unittest import mock
         with mock.patch.object(bp, "_check", side_effect=RuntimeError):
             self.assertEqual(bp.check(build()), ["build could not be checked: RuntimeError"])
 
