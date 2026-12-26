@@ -23,10 +23,14 @@ Open points:
 | `GET /health` | `{"status": "ok" \| "degraded", "problems": [...], "api": "0"}` |
 | `GET /v0/snapshot` | Registry snapshot (`borg.core.registry-snapshot` 0.1) |
 | `GET /v0/capabilities?interface=&status=&available=1` | Discovery |
+| `GET /v0/gates` | Release gates with `check()` per gate (#17), see docs/COMMAND_DECK.md |
+| `GET /v0/upstream` | Upstream registry, compact (#46), see docs/COMMAND_DECK.md |
+| `GET /ui/` | Read-only COMMAND DECK prototype (#49): only `index.html`, `deck.css` and `deck.js` |
 | Anything else | 404, or 405 for any non-GET method (incl. HEAD/OPTIONS) |
 
 - **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421.
-- **Lock:** Responses are built under the registry lock and sent outside it.
+- **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream and UI files do not touch the registry and are built without the lock.
+- **Headers:** every response carries a strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
 - **Read-only:** no endpoint registers, changes or commands anything.
 - **Loopback only:** `CoreServer` refuses every non-loopback address. `localhost` is accepted only if all of its resolved addresses are loopback. The API has no authentication yet, see the open points above.

@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// BORG COMMAND DECK, read-only prototype (#49).
+// Rules: only same-origin GET requests to the core API; data is inserted with
+// textContent / DOM nodes only; no control in this page triggers anything.
+// A feed whose last successful fetch is too old is STALE, a failed fetch is
+// DISCONNECTED; in both cases its values are removed instead of being shown
+// as current.
+"use strict";
+
+(function () {
+  const FEEDS = {
+    snapshot: { path: "/v0/snapshot", every: 2000, render: renderSnapshot, clear: ["modules", "caps", "problems"] },
+    gates: { path: "/v0/gates", every: 10000, render: renderGates, clear: ["gates"] },
+    upstream: { path: "/v0/upstream", every: 30000, render: renderUpstream, clear: ["upstream", "assim-summary"] },
+  };
+  const TIMEOUT_MS = 4000;
+  const STALE_FACTOR = 3; // stale after 3 missed intervals
+
+  const $ = (id) => document.getElementById(id);
+
+  function fmtTime(d) {
+    if (!d) return "never";
+    const p = (n) => String(n).padStart(2, "0");
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function text(v) {
+    if (v === null || v === undefined || v === "") return "\u2014";
+    if (Array.isArray(v)) return v.length ? v.map(String).join(", ") : "\u2014";
+    return String(v);
+  }
+
+  function cell(v, cls) {
+    const td = document.createElement("td");
+    td.textContent = text(v);
+    if (cls) td.className = cls;
+    return td;
+  }
+
+  function row(cells) {
+    const tr = document.createElement("tr");
+    for (const c of cells) tr.appendChild(c);
+    return tr;
+  }
+
+  function clearEl(id) {
+    const el = $(id);
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function setState(el, label, cls) {
+    el.textContent = label;
+    el.className = "state " + cls;
+  }
+
+  // -- renderers ----------------------------------------------------------
+  function healthCls(h) { return h === "ok" ? "ok" : h === "stale" ? "stale" : "bad"; }
+
+  function renderSnapshot(d) {
+    clearEl("modules");
+    for (const m of d.modules || []) {
+      $("modules").appendChild(row([cell(m.id), cell(m.role), cell(String(m.health).toUpperCase(), healthCls(m.health))]));
+    }
+    clearEl("caps");
+    for (const c of d.capabilities || []) {
+      const g = c.guard;
+      $("caps").appendChild(row([
+        cell(c.module), cell(c.capability), cell(c.interface + " v" + c.interface_version),
+        cell(c.safety_class), cell(c.status),
+        cell(String(g).toUpperCase(), g === "ok" || g === "n/a" ? "ok" : "bad"),
+        cell(c.available ? "yes" : "no", c.available ? "" : "muted"),
+      ]));
+    }
+    clearEl("problems");
+    const probs = d.problems || [];
+    if (!probs.length) {
+      const li = document.createElement("li");
+      li.className = "ok";
+      li.textContent = "none";
+      $("problems").appendChild(li);
+    }
+    for (const p of probs) {
+      const li = document.createElement("li");
+      li.className = "bad";
+      li.textContent = p;
+      $("problems").appendChild(li);
+    }
+    setState($("core-state"), probs.length ? "DEGRADED (" + probs.length + ")" : "OK", probs.length ? "bad" : "ok");
+  }
+
+  function renderGates(d) {
+    clearEl("gates");
+    for (const g of d.gates || []) {
+      $("gates").appendChild(row([
+        cell(g.mode), cell(g.purpose), cell(g.status),
+        cell(g.open ? "OPEN" : "CLOSED", g.open ? "stale" : "ok"), cell(g.reason, "muted"),
+      ]));
+    }
+    const open = (d.gates || []).filter((g) => g.open).length;
+    if (!d.register_valid) setState($("gates-state"), "REGISTER INVALID (closed)", "bad");
+    else if (open) setState($("gates-state"), "OPEN: " + open, "stale");
+    else setState($("gates-state"), "ALL CLOSED", "ok");
+  }
+
+  function renderUpstream(d) {
+    clearEl("upstream");
+    const entries = d.entries || [];
+    const byStatus = {};
+    for (const e of entries) {
+      byStatus[e.status] = (byStatus[e.status] || 0) + 1;
+      $("upstream").appendChild(row([
+        cell(e.id), cell(e.area), cell(e.status),
+        cell(e.license), cell(e.license_verified ? "yes" : "no", e.license_verified ? "ok" : "muted"),
+        cell(e.gpl3_compatible), cell(e.integration), cell(e.evidence),
+        cell(e.may_integrate ? "PASS" : "BLOCKED", e.may_integrate ? "ok" : "muted"),
+        cell((e.issues || []).map((i) => "#" + i)),
+      ]));
+    }
+    const parts = Object.keys(byStatus).sort().map((k) => k + " " + byStatus[k]);
+    const probs = (d.problems || []).length;
+    $("assim-summary").textContent = entries.length + " entries (" + (parts.join(", ") || "none") + ")" +
+      (d.generated ? ", data of " + d.generated : "") + (probs ? ", " + probs + " validation problems" : "");
+  }
+
+  // -- feeds --------------------------------------------------------------
+  const state = {};
+  for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
+
+  function invalidate(key) {
+    const f = FEEDS[key];
+    for (const id of f.clear) clearEl(id);
+    if (key === "snapshot") setState($("core-state"), "UNKNOWN", "unknown");
+    if (key === "gates") setState($("gates-state"), "UNKNOWN", "unknown");
+    state[key].shown = false;
+  }
+
+  function feedStatus(key) {
+    const s = state[key];
+    if (s.error) return "bad";
+    if (!s.lastOk) return "unknown";
+    return Date.now() - s.lastOk.getTime() > FEEDS[key].every * STALE_FACTOR ? "stale" : "ok";
+  }
+
+  function paint() {
+    let worst = "ok";
+    const rank = { ok: 0, unknown: 1, stale: 2, bad: 3 };
+    let newest = null;
+    for (const key of Object.keys(FEEDS)) {
+      const st = feedStatus(key), s = state[key], el = $("feed-" + key);
+      if (rank[st] > rank[worst]) worst = st;
+      if (s.lastOk && (!newest || s.lastOk > newest)) newest = s.lastOk;
+      if ((st === "bad" || st === "stale") && s.shown) invalidate(key);
+      const base = FEEDS[key].path + ": ";
+      if (st === "ok") el.textContent = base + "LIVE, last OK " + fmtTime(s.lastOk);
+      else if (st === "stale") el.textContent = base + "STALE, last OK " + fmtTime(s.lastOk) + ", values withheld";
+      else if (st === "bad") el.textContent = base + "DISCONNECTED (" + s.error + "), last OK " + fmtTime(s.lastOk) + ", values withheld";
+      else el.textContent = base + "waiting for first response";
+      el.className = "feed " + st;
+    }
+    const label = { ok: "LIVE", unknown: "CONNECTING", stale: "STALE", bad: "DISCONNECTED" }[worst];
+    setState($("link-state"), label, worst);
+    $("link-time").textContent = fmtTime(newest);
+  }
+
+  async function poll(key) {
+    const f = FEEDS[key], s = state[key];
+    if (s.busy) return;
+    s.busy = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const r = await fetch(f.path, { method: "GET", cache: "no-store", credentials: "same-origin",
+                                      redirect: "error", signal: ctl.signal });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      f.render(data);
+      s.lastOk = new Date();
+      s.error = null;
+      s.shown = true;
+    } catch (e) {
+      s.error = e && e.name === "AbortError" ? "timeout" : (e && e.message) || "error";
+      invalidate(key);
+    } finally {
+      clearTimeout(timer);
+      s.busy = false;
+      paint();
+    }
+  }
+
+  // -- views and keyboard -------------------------------------------------
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim"].map((id) => $(id));
+
+  function select(i, focus) {
+    tabs.forEach((t, j) => {
+      const on = i === j;
+      t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute("aria-controls")).hidden = !on;
+    });
+    if (focus) tabs[i].focus();
+  }
+
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => select(i, false));
+    t.addEventListener("keydown", (ev) => {
+      let n = null;
+      if (ev.key === "ArrowRight") n = (i + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") n = (i + tabs.length - 1) % tabs.length;
+      else if (ev.key === "Home") n = 0;
+      else if (ev.key === "End") n = tabs.length - 1;
+      if (n !== null) { ev.preventDefault(); select(n, true); }
+    });
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const i = ["1", "2", "3"].indexOf(ev.key);
+    if (i >= 0) { ev.preventDefault(); select(i, true); }
+  });
+
+  for (const key of Object.keys(FEEDS)) {
+    poll(key);
+    setInterval(() => poll(key), FEEDS[key].every);
+  }
+  setInterval(paint, 1000);
+  paint();
+})();
