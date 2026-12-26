@@ -61,3 +61,21 @@ Access decisions stay in `borg.identity.authz`, which reads `owner_id`:
 - `export_log()` for `log.export`
 
 The logbook does not grow a second permission model.
+
+## ADIF interop (#46 PoC 2)
+
+Import and export were checked against three synthetic files in the style of foreign exports (`tests/fixtures/adif/`, `tests/test_adif_interop.py`). Import → confirm by the operator → export → re-import gives the same core fields. A second export is byte-identical to the first.
+
+Rules confirmed or added in the process:
+- **`BAND` is checked against the frequency.**
+  - The frequency that counts is TX for a QSO and RX for an SWL report.
+  - If `BAND` matches, it is taken over and not kept again in `extra`.
+  - If it contradicts the frequency, the record is rejected, and with it the whole import (atomic).
+  - Without a frequency, `BAND` stays in `extra` as the fallback for `Entry.band`.
+- **Foreign QSL confirmations are not re-exported.** These are `QSL_RCVD=Y`, `LOTW_QSL_RCVD` and similar fields. They never set this log's `qsl_rcvd`.
+- **An import never confirms a QSO.** It only creates `qso_candidate` or `swl` entries.
+- **A wrong field length is not accepted.** Example: `<CALL:7>Q3TEST/P`. The truncated callsign fails validation.
+
+Limits:
+- No real exports from other programs were tested. The fixtures only follow the specification.
+- ADX (XML) is not supported.

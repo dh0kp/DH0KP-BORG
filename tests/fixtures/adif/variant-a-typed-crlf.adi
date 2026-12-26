@@ -1,0 +1,8 @@
+Synthetic ADIF fixture for DH0KP-BORG interop tests (#46). Not exported by any program.
+SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors / SPDX-License-Identifier: GPL-3.0-or-later
+<adif_ver:5>3.1.4
+<programid:9>SYNTHETIC
+<created_timestamp:15>20270301 120000
+<eoh>
+<call:6:S>Q1TEST <qso_date:8:D>20270301 <time_on:4:T>1201 <band:3>2m <mode:2>FM <freq:10:N>145.500000 <rst_sent:2>59 <rst_rcvd:2>57 <gridsquare:6>JO30aa <comment:0> <eor>
+<call:6:S>Q2TEST <qso_date:8:D>20270301 <time_on:6:T>121530 <band:3>40m <mode:3>SSB <submode:3>LSB <freq:5>7.120 <rst_sent:2>59 <rst_rcvd:2>59 <qsl_rcvd:1>Y <lotw_qsl_rcvd:1>Y <app_otherlog_qsoid:4>1234 <eor>
