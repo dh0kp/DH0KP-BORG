@@ -15,9 +15,11 @@ Validate with the standard library only:
 python3 tools/validate_manifest.py contracts/examples/*.json
 ```
 
-The JSON Schema covers structure. `tools/validate_manifest.py` is normative: it checks the structure
-and also the rules below, which JSON Schema cannot express. If the two disagree, the validator wins
-and the disagreement is a bug.
+The JSON Schema covers structure only. The rules below are **not encoded in the schema**. Some could be,
+but keeping them in one place avoids two diverging rule sets. `tools/validate_manifest.py` is normative:
+it checks the structure and these rules. A consumer that validates with the schema alone (for example
+the website, #25) must also run the validator. If schema and validator disagree on structure, the
+validator wins and the disagreement is a bug.
 
 ## Versioning
 - `schema_version` is the manifest format (integer). A breaking change gets a new schema file and a new value.
@@ -29,6 +31,7 @@ and the disagreement is a bug.
 |------|-------------|
 | S1 | Fail-safe default per `safety_class`: `none` → `idle`, `tx` → `rx-inhibited`, `actuator` → `stopped`. |
 | S2 | Every `tx` or `actuator` capability names the local guard module (`guard_ref`) that can inhibit it independently of the network. |
+| S3 | Interfaces that can key a transmitter or move hardware have a fixed safety class, so a module cannot declare itself out of S1/S2: `borg.radio.ptt`, `borg.radio.tx`, `borg.guard.tx` → `tx`; `borg.rotor.*`, `borg.actuator.*`, `borg.relay.*` → `actuator`. A new interface of this kind must be added to `INTERFACE_SAFETY_CLASS` in the same PR. |
 
 S2 checks only the reference format inside one manifest. That `guard_ref` resolves to a registered module
 with role `guard` is a duty of the core registry (#2).

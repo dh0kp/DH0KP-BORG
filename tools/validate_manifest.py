@@ -22,6 +22,27 @@ STATUSES = {"planned", "simulated", "bench-pending", "physically-accepted", "blo
 EVIDENCE_KINDS = {"simulation", "ci", "bench"}
 # Fail-safe default demanded per safety class (SECURITY.md, AGENTS.md).
 REQUIRED_DEFAULT = {"none": "idle", "tx": "rx-inhibited", "actuator": "stopped"}
+# Safety rule S3: interfaces that can key a transmitter or move hardware have a
+# fixed safety class, so a module cannot declare itself out of S1/S2.
+# Key: interface name or namespace prefix (matches itself and "<key>.*").
+INTERFACE_SAFETY_CLASS = {
+    "borg.radio.ptt": "tx",
+    "borg.radio.tx": "tx",
+    "borg.guard.tx": "tx",
+    "borg.rotor": "actuator",
+    "borg.actuator": "actuator",
+    "borg.relay": "actuator",
+}
+
+
+def required_safety_class(interface):
+    """Return the fixed safety class for an interface, or None if unconstrained."""
+    if not isinstance(interface, str):
+        return None
+    for key, cls in INTERFACE_SAFETY_CLASS.items():
+        if interface == key or interface.startswith(key + "."):
+            return cls
+    return None
 
 MODULE_ID = re.compile(r"^BORG-[A-Z0-9-]+$")
 CAP_ID = re.compile(r"^[a-z][a-z0-9_.-]*$")
@@ -110,6 +131,10 @@ def _check_capability(cap, where: str, errors: list) -> None:
     # Safety rule S1: fail-safe default per safety class.
     if _in(sc, REQUIRED_DEFAULT) and _in(ds, DEFAULT_STATES) and ds != REQUIRED_DEFAULT[sc]:
         errors.append(f"{where}: safety_class '{sc}' requires default_state '{REQUIRED_DEFAULT[sc]}' (S1)")
+    # Safety rule S3: interface-bound safety class.
+    floor = required_safety_class(cap.get("interface"))
+    if floor is not None and _in(sc, SAFETY_CLASSES) and sc != floor:
+        errors.append(f"{where}: interface '{cap['interface']}' requires safety_class '{floor}' (S3)")
     # Safety rule S2: TX and actuator capabilities name the local guard that inhibits them.
     # Only the reference format is checked here; that it resolves to a module with
     # role 'guard' is a registry-level check (core registry, #2).
@@ -142,11 +167,11 @@ def _check_capability(cap, where: str, errors: list) -> None:
     if st == "blocked":
         if not (isinstance(blocker, dict) and all(_nonempty_str(blocker.get(k)) for k in BLOCKER_KEYS)):
             errors.append(f"{where}: status 'blocked' requires blocker with missing, owner, next_step (W1)")
-    elif blocker is not None:
+    elif "blocker" in cap:
         errors.append(f"{where}.blocker: only allowed with status 'blocked' (W1)")
     if isinstance(blocker, dict):
         _unknown(blocker, BLOCKER_KEYS, f"{where}.blocker", errors)
-    elif blocker is not None:
+    elif "blocker" in cap:
         errors.append(f"{where}.blocker: must be an object")
 
 
