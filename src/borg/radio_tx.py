@@ -138,7 +138,7 @@ class Transmitter:
         self.link, self.sink_factory, self.clock = link, sink_factory, clock
         self._lock = threading.Lock()
         self.mode = None              # None, "tone", "voice"
-        self.locked = False           # after VOICE_MAX_S until the operator releases
+        self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
         self.last_reason = None
         self.started = None
         self._audio = collections.deque()
@@ -214,6 +214,7 @@ class Transmitter:
         try:
             sink = self.sink_factory()
             if self._stop.is_set():          # released before the worker started: never key
+                reason = None                # keep the operator's reason in the status
                 return
             self.link.send("PTT K")
             last_k = self.clock()

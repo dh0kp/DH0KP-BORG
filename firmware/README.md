@@ -19,12 +19,12 @@
 - **Not yet:** commands and PTT over Wi-Fi (that needs an ADR, the guard #5 and the operator's decision #30), and audio over Wi-Fi (I2S/ADC/DAC, which needs new wiring).
 
 ## What it never does
-- **No Bluetooth** (`CONFIG_BT_ENABLED=n`). **Wi-Fi only after provisioning** (see above); unprovisioned the node emits no radio signal.
+- **No Bluetooth** (`CONFIG_BT_ENABLED=n`). **Wi-Fi only after provisioning** (see above); unprovisioned the ESP32 itself emits no radio signal. (It still keys the connected transmitter over GPIO27 on `PTT K`, see above.)
 - **No other outputs:** apart from GPIO27 open-drain for PTT, no GPIO is an output; no actuator.
-- **No writes:** It writes no flash, NVS or eFuse.
-- **No network.**
+- **No writes** to flash or eFuse. NVS is written only by a `PROV` line on the USB console (namespace `borg`: SSID, passphrase, telemetry key).
+- **No inbound network:** no socket is read; Wi-Fi only sends signed telemetry.
 
-The log line says this too: `radio=off gpio_out=ptt_od:27` (0.1.0: `gpio_out=none`). That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no radio, only GPIO27 open-drain" is the source and the symbol check below. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
+The log line says this too: `radio=off` (unprovisioned) or `radio=wifi`, and `gpio_out=ptt_od:27` (0.1.0: `gpio_out=none`). That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no Wi-Fi before provisioning, only GPIO27 open-drain" is the source; a symbol check with `nm` was last run for 0.1.0 and not repeated for 0.3.x or 0.4.0. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
 
 ## Build
 The build runs in the official ESP-IDF container, pinned by digest. The repository is mounted read-only. The container has no network and no devices, and nothing is flashed.
@@ -73,6 +73,18 @@ A software build only; on its own not evidence that the image works on BORG-01.
 | 0x8000 | partition_table/partition-table.bin | 02950cdff530958049631ea5715df4c3580ab7bfa59681b239b352772241b0c8 |
 | 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
 | 0x10000 | borg-node.bin | 6bdb86d6bb2c77e8b8d27b115991696d814be3a51a011c076e524ebbb67e96ae |
+
+## Build record, firmware 0.4.0 (2026-12-26, local, not CI)
+Same image, licence and flash layout as 0.3.1 above. `Project build complete`; `borg-node.bin` is 793 472 bytes (with Wi-Fi, lwIP and mbedTLS). A software build only. A second build after a comment-only change of `CMakeLists.txt` gave the same four hashes.
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x1000 | bootloader/bootloader.bin | 49c3e924d7363fe529b7f2ef6b1490eaeb307d6fa747e9611af2d58071dab2ce |
+| 0x8000 | partition_table/partition-table.bin | 02950cdff530958049631ea5715df4c3580ab7bfa59681b239b352772241b0c8 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | 2533837fa4dc211d9c853b29457f129d0234d7f25e473b49c0b527c432800145 |
+
+**Bench, BORG-01, 2026-12-26 ~21:35:** flashed under the general flash approval with a lab allocation for flashing. Before writing: `sha256sum -c` of the four files OK, chip identity checked (ESP32-D0WD-V3 rev v3.1, 4 MB). Each write: `Hash of data verified`. Passive boot log: `BORG WIFI state=unprovisioned`, `BORG BOOT fw=0.4.0 … radio=off gpio_out=ptt_od:27 rxd=35@9600`, `BORG PTT state=released`, `BORG RXD state=listening`, `BORG HB`; `check_fw_log` without findings. **Not yet tested:** provisioning, Wi-Fi association, received telemetry.
 
 **On BORG-01:** the first TX flash of 2026-12-26 used a development build, then also called 0.3.0 (app 40fed931…, before the RXD line was made one `printf`), see the bench report in #23. It is not this head; the version was raised to 0.3.1 so that the names differ. Since 21:35 BORG-01 runs a 0.4.0 test build of the Wi-Fi branch (#22, not merged). The 0.1.0 skeleton build (app 8e049c11…) was not reproducible.
 

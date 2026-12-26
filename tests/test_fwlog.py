@@ -40,8 +40,8 @@ class FwLogTests(unittest.TestCase):
         self.assertIn("no RF, PTT, guard", s["scope"])
 
     def test_ptt_firmware_log_passes(self):
-        """Firmware 0.3.0 reports GPIO27 open-drain, the RXD pin and extra fields (#30)."""
-        boot = ("BORG BOOT fw=0.3.0 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
+        """Firmware 0.3.x reports GPIO27 open-drain, the RXD pin and extra fields (#30)."""
+        boot = ("BORG BOOT fw=0.3.1 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
                 "flash=4194304 reset=1 radio=off gpio_out=ptt_od:27 rxd=35@9600")
         text = log(boot=boot).replace("heap=280000", "heap=280000 rxd_bytes=0")
         self.assertEqual(fwlog.check(text, BOARD, TABLE), [])
