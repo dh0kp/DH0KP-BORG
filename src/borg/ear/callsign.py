@@ -20,8 +20,9 @@ repetitions), or with more than 256 readings (counted before the fewest-left-out
 filter), is not read; it gives no candidate.
 Punctuation ends a run. The English words `I` and `a` as bare letters at the edge
 of a run may be words: the run is read with and without them, and if that changes
-the result, both readings are listed (`… Charlie I copy` -> `DL1ABC` or
-`DL1ABCI`). Spell them `India`/`Alfa` to avoid this. It writes
+the result, all readings are listed (`… Charlie I copy` -> `DL1ABC` or
+`DL1ABCI`); with edge words at both ends, every combination is read. Different
+readings of one run are then merged into one ambiguous candidate. Spell them `India`/`Alfa` to avoid this. It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
 decision (#31).
 
@@ -108,13 +109,10 @@ def candidates(transcript) -> list[Candidate]:
     edges: list[int] = []                         # run indices of bare I/A words
 
     def flush():
-        trimmed = list(run)
-        if trimmed and edges and edges[-1] == len(run) - 1:
-            trimmed.pop()                         # trailing "I"/"a" may be a word
-        if trimmed and edges and edges[0] == 0:
-            trimmed.pop(0)                        # leading "I"/"a" may be a word
-        if trimmed:
-            out.extend(_with_edge_words(run, trimmed))
+        if run and len(run) <= _MAX_RUN:
+            lead = bool(edges) and edges[0] == 0                 # "I"/"a" may be words
+            trail = bool(edges) and edges[-1] == len(run) - 1 and len(run) > 1
+            out.extend(_with_edge_words(run, lead, trail))
         run.clear()
         edges.clear()
 
@@ -150,23 +148,27 @@ _MAX_PARSES = 256
 _MAX_RUN = 48
 
 
-def _with_edge_words(run, trimmed) -> list[Candidate]:
-    """Read the run with and without its edge words I/a. If the letter fits no
-    reading, or both give the same, that is the answer; otherwise both readings."""
-    plain = _scan(trimmed)
-    if len(trimmed) == len(run):
-        return plain
-    full = _scan(run, guess=False)      # only if the letter fits a full reading
-    if not full or full == plain:
-        return plain
-    if not plain:
-        return full
-    alts = tuple(dict.fromkeys(a for res in (plain, full) for c in res
-                               for a in (c.alternatives or (c.call,))))
-    return [Candidate(None, min(c.first_word for c in plain + full),
-                      max(c.last_word for c in plain + full),
-                      round(min(c.confidence for c in plain + full) / len(alts), 3),
-                      True, alts)]
+def _with_edge_words(run, lead: bool, trail: bool) -> list[Candidate]:
+    """Read the run with every combination of its edge words I/a kept or left out
+    (at most four). Without them is the base reading; a combination that keeps one
+    counts only if the letter then fits a full reading. One result -> that result;
+    several -> one ambiguous candidate listing them all."""
+    variants = [(lo, len(run) - hi) for lo in ((1, 0) if lead else (0,))
+                for hi in ((1, 0) if trail else (0,))]
+    results = []
+    for n, (lo, hi) in enumerate(variants):          # first: both left out
+        part = run[lo:hi]
+        if not part:
+            continue
+        res = _scan(part, guess=(n == 0))
+        if res and res not in results:
+            results.append(res)
+    if len(results) <= 1:
+        return results[0] if results else []
+    every = [c for res in results for c in res]
+    alts = tuple(dict.fromkeys(a for c in every for a in (c.alternatives or (c.call,))))
+    return [Candidate(None, min(c.first_word for c in every), max(c.last_word for c in every),
+                      round(min(c.confidence for c in every) / len(alts), 3), True, alts)]
 
 
 def _ends(text: str, k: int) -> list[int]:

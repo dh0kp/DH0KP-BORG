@@ -103,6 +103,10 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(symbols, 42)            # "stroke portable" gives "/P", not "//P"
         self.assertLessEqual(symbols, _MAX_RUN)
         self.assertIn("DL1ABC/P", [a for c in candidates(text) for a in c.alternatives])
+        # the limit counts the run with its edge word: "a" + 48 symbols = 49, not read
+        block = "Delta Lima one Alfa Bravo Charlie five nine"
+        self.assertTrue(candidates(" ".join([block] * 6)))              # 48: read
+        self.assertEqual(candidates("a " + " ".join([block] * 6)), [])  # 49: not read
         repeated = " ".join(["Delta Lima one Alfa Bravo Charlie"] * 10)
         self.assertEqual(candidates(repeated), [])          # 60 symbols: not read
 
@@ -138,6 +142,21 @@ class CandidateTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([(x.call, x.alternatives) for x in candidates(text)],
                                  [(None, alts)])
+        # sixth review of #86: edge words at both ends, every combination is read
+        self.assertEqual(
+            [(x.call, x.alternatives) for x in
+             candidates("this is a Delta Lima one Alfa Bravo Charlie I copy")],
+            [(None, ("DL1ABC", "DL1ABCI"))])
+        c = candidates("a d one a b c I")
+        self.assertIsNone(c[0].call)
+        self.assertEqual(set(c[0].alternatives), {"D1ABC", "D1ABCI", "AD1ABC", "AD1ABCI"})
+        self.assertEqual((c[0].first_word, c[0].last_word), (0, 6))
+        # two groups in one run with an edge word: one ambiguous candidate over the run
+        c = candidates("Delta Lima one Alfa Bravo Charlie five nine Oscar Kilo two Delta X-ray I")
+        self.assertEqual(len(c), 1)
+        self.assertIsNone(c[0].call)
+        self.assertTrue(any("OK2DXI" in a for a in c[0].alternatives))
+        self.assertTrue(any("DL1ABC" in a for a in c[0].alternatives))
         self.assertEqual(calls("Delta Lima one Alfa Bravo Charlie, Oscar Kilo two Delta X-ray"),
                          ["DL1ABC", "OK2DX"])
         self.assertEqual(calls("d l one a b c"), ["DL1ABC"])   # 'a' inside a run is a letter
