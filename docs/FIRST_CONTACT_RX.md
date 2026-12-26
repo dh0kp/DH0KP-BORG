@@ -85,6 +85,7 @@ Rules:
   - `Nine Alfa one Alfa Alfa` → `9A1AA` or `A1AA`, because a leading digit could also be a number. A callsign that begins with a digit is therefore always ambiguous when it is spoken digit by digit;
   - two callsigns without a word between them → `DL1ABC DL2XYZ` or `DL1ABCD L2XYZ`;
   - a letter that fits no callsign (`Mike Nine Alfa one Alfa Alfa`) → the readings that leave the fewest letters out, always ambiguous, with the confidence halved.
+- **Bounded.** A run of more than 48 spoken symbols with no other word or punctuation in it gives no candidate. Such runs come from ASR repetitions, and leaving them out keeps the time bounded and avoids exceptions. Word indices count the words after splitting the transcript, including list items, at spaces.
 - **Punctuation ends a run.** The English words `I` and `a` at the edge of a run count as words, not letters, so callsigns with those letters have to be spelled (`India`, `Alfa`).
 - **Shape only.** The check is an ITU-like shape, never licence or country. Whole tokens with that shape that are not callsigns (`B2B`, `P2P`, `H2O`) are found as candidates too.
 - **Confidence is a ranking aid.** It is the lowest word confidence times a factor for how the callsign was spoken (spelling word 1.0, token 0.9, bare letter 0.7). It is not a calibrated probability.

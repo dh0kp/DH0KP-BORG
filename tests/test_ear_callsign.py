@@ -85,10 +85,27 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual([(x.call, x.alternatives) for x in c], [(None, ("2E0XYZ", "E0XYZ"))])
 
     def test_long_runs_stay_bounded(self):
+        # third review of #86: a recursive parser hit the recursion limit at ~1000
+        # symbols; ASR can repeat a word that often.
         import time
-        t = time.monotonic()
-        self.assertEqual(candidates(" ".join(["Alfa"] * 40 + ["one"] * 40)), [])
-        self.assertLess(time.monotonic() - t, 2.0)
+        for text in (" ".join(["Alfa"] * 40 + ["one"] * 40), " ".join(["one"] * 3000),
+                     " ".join(["Alfa", "one"] * 1500), " ".join(["Alfa"] * 3000)):
+            with self.subTest(n=len(text.split())):
+                t = time.monotonic()
+                candidates(text)                    # must not raise
+                self.assertLess(time.monotonic() - t, 2.0)
+        self.assertEqual(candidates(" ".join(["one"] * 3000)), [])
+        # longest run still read: a report, a callsign with suffix and a serial
+        text = "five nine " * 2 + "Delta Lima one Alfa Bravo Charlie stroke portable" \
+            + " one two three" * 10
+        self.assertLessEqual(len(text.split()) - 1, 48)
+        self.assertIn("DL1ABC/P", [a for c in candidates(text) for a in c.alternatives])
+        repeated = " ".join(["Delta Lima one Alfa Bravo Charlie"] * 10)
+        self.assertEqual(candidates(repeated), [])          # 60 symbols: not read
+
+    def test_word_index_counts_split_list_items(self):
+        c = candidates([("CQ", 1.0), ("Delta Lima", 0.9), ("one Alfa Bravo Charlie", 1.0)])
+        self.assertEqual([(x.call, x.first_word, x.last_word) for x in c], [("DL1ABC", 1, 6)])
 
     def test_punctuation_and_english_words_i_and_a(self):
         for text in ("Delta Lima one Alfa Bravo Charlie, I copy you",

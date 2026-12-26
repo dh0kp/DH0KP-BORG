@@ -15,6 +15,8 @@ a reading by accident. Examples: `five nine Delta Lima one …` -> `9DL1ABC` or
 be a number); two callsigns without a word between them -> each split. If some
 letter fits no callsign at all (`Mike Nine Alfa one Alfa Alfa`), the readings that
 leave the fewest letters out are listed, and the candidate is always ambiguous.
+A run of more than 48 symbols with no other word or punctuation in it is not read
+(ASR repetitions); it gives no candidate.
 Punctuation ends a run. The English words `I` and `a` as bare letters at the edge
 of a run are taken as words, not letters (spell them `India`/`Alfa`). It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
@@ -50,7 +52,8 @@ _STRIP = ".,;:!?\"'()"
 @dataclass(frozen=True)
 class Candidate:
     call: str | None               # None when ambiguous: then see `alternatives`
-    first_word: int                # index of the first and last transcript word used
+    first_word: int                # index of the first and last word used, counted after
+                                   # splitting the transcript (and list items) at spaces
     last_word: int
     confidence: float
     ambiguous: bool = False
@@ -135,6 +138,10 @@ def candidates(transcript) -> list[Candidate]:
 
 _MAX_CALL = 14            # longest shape: 3 + 1 + 4 + "/" + 4 = 13, with margin
 _MAX_PARSES = 256
+# A spoken callsign with report and serial is a few dozen symbols at most. Longer
+# runs without a word or punctuation between them (ASR can repeat a word hundreds
+# of times) are not read at all: no candidate, no exception, bounded time.
+_MAX_RUN = 48
 
 
 def _ends(text: str, k: int) -> list[int]:
@@ -146,28 +153,27 @@ def _parses(text: str, drop_letters: bool):
     """Every way to cover the run with callsigns and digit fillers (a report or a
     serial number); with drop_letters, letters may also be left over (counted).
     -> list of (callsign spans, letters dropped), at most _MAX_PARSES."""
-    memo: dict[int, list] = {}
-
-    def go(i):
-        if i == len(text):
-            return [((), 0)]
-        if i in memo:
-            return memo[i]
+    # Built from the back, without recursion: a long run (ASR output can repeat a
+    # word hundreds of times) must neither hit the recursion limit nor take long.
+    tail: list[list] = [[] for _ in range(len(text))] + [[((), 0)]]
+    for i in range(len(text) - 1, -1, -1):
         res = []
         for j in _ends(text, i):
-            res.extend((((i, j),) + segs, d) for segs, d in go(j))
+            res.extend((((i, j),) + segs, d) for segs, d in tail[j])
+            if len(res) >= _MAX_PARSES:
+                break
         if text[i].isdigit() or text[i] == "/":
-            res.extend(go(i + 1))
+            res.extend(tail[i + 1])
         elif drop_letters:
-            res.extend((segs, d + 1) for segs, d in go(i + 1))
-        memo[i] = res[:_MAX_PARSES]
-        return memo[i]
-
-    return go(0)
+            res.extend((segs, d + 1) for segs, d in tail[i + 1])
+        tail[i] = res[:_MAX_PARSES]
+    return tail[0]
 
 
 def _scan(run) -> list[Candidate]:
     text = "".join(s for s, _, _ in run)
+    if len(text) > _MAX_RUN:
+        return []
     parses = _parses(text, drop_letters=False)
     guessed = not parses
     if guessed:                    # some letter fits no callsign: every reading that
