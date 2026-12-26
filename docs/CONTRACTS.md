@@ -1,0 +1,50 @@
+# Capability contracts (v1)
+
+Status: draft contract for #1. Interfaces inside it are versioned `0.x` and may still change.
+
+Every BORG module (core, node, radio, rotor, guard, audio, actuator) describes itself in a
+**capability manifest**: a transport-independent JSON document conforming to
+[`contracts/capability-manifest.v1.schema.json`](../contracts/capability-manifest.v1.schema.json).
+Examples live in [`contracts/examples/`](../contracts/examples/). The `module.id` of each example must be listed in
+[`hardware/registry.json`](../hardware/registry.json) (checked by the tests). Logical guard modules (`BORG-GUARD-*`)
+are exempt, because they are not hardware items.
+
+Validate with the standard library only:
+
+```sh
+python3 tools/validate_manifest.py contracts/examples/*.json
+```
+
+The JSON Schema covers structure. `tools/validate_manifest.py` is normative: it checks the structure
+and also the rules below, which JSON Schema cannot express. If the two disagree, the validator wins
+and the disagreement is a bug.
+
+## Versioning
+- `schema_version` is the manifest format (integer). A breaking change gets a new schema file and a new value.
+- `interface` + `interface_version` (`MAJOR.MINOR`) identify the protocol of one capability, e.g. `borg.radio.ptt` `0.1`.
+  A consumer accepts the same MAJOR and an equal or higher MINOR. While MAJOR is `0`, any MINOR change may break compatibility.
+
+## Safety rules
+| Rule | Requirement |
+|------|-------------|
+| S1 | Fail-safe default per `safety_class`: `none` → `idle`, `tx` → `rx-inhibited`, `actuator` → `stopped`. |
+| S2 | Every `tx` or `actuator` capability names the local guard module (`guard_ref`) that can inhibit it independently of the network. |
+
+S2 checks only the reference format inside one manifest. That `guard_ref` resolves to a registered module
+with role `guard` is a duty of the core registry (#2).
+
+A manifest only *declares* these properties. The guard state machine (#5) and the hardware
+interlocks enforce them. A valid manifest is no safety approval.
+
+## Status model and evidence gates
+| Status | Meaning | Gate |
+|--------|---------|------|
+| `planned` | Designed, not implemented. | none |
+| `simulated` | Implemented and tested in simulation or CI. | E2: at least one `simulation` or `ci` evidence entry |
+| `bench-pending` | Implemented, waiting for physical test (*awaiting bench evidence*). | none |
+| `physically-accepted` | Verified on real hardware. | E1: at least one `bench` evidence entry with `hardware_revision`, `test_setup`, non-empty `measurements` and `log_ref` |
+| `blocked` | Cannot proceed. | W1: `blocker` with `missing`, `owner`, `next_step`; `blocker` is not allowed on any other status |
+| `deprecated` | Superseded. | none |
+
+Simulation or CI evidence never satisfies E1, so a simulation result can never mark a capability as physically accepted.
+Evidence references point to public, rights-cleared material: no station locations, private addresses or credentials.

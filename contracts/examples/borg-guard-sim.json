@@ -1,0 +1,17 @@
+{
+  "contract": "borg.capability-manifest",
+  "schema_version": 1,
+  "module": {"id": "BORG-GUARD-01", "role": "guard"},
+  "capabilities": [
+    {
+      "id": "tx.inhibit",
+      "interface": "borg.guard.tx",
+      "interface_version": "0.1",
+      "safety_class": "tx",
+      "default_state": "rx-inhibited",
+      "guard_ref": "BORG-GUARD-01",
+      "status": "planned",
+      "notes": "State machine to be implemented and simulated under #5. No RF hardware."
+    }
+  ]
+}

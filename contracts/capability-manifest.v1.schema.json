@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/capability-manifest.v1.schema.json",
+  "title": "BORG capability manifest v1",
+  "description": "Transport-independent description of what a BORG module offers, its safety class and its evidence status. Normative rules that JSON Schema cannot express (S1, S2, E1, E2, W1, calendar-valid dates) are enforced by tools/validate_manifest.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "schema_version", "module", "capabilities"],
+  "properties": {
+    "contract": {"const": "borg.capability-manifest"},
+    "schema_version": {"const": 1},
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^BORG-[A-Z0-9-]+$"},
+        "role": {"enum": ["core", "node", "radio", "rotor", "guard", "audio", "actuator"]},
+        "board_profile": {"type": "string", "minLength": 1},
+        "firmware_version": {"type": "string", "minLength": 1}
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/capability"}
+    }
+  },
+  "$defs": {
+    "capability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "interface", "interface_version", "safety_class", "default_state", "status"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "interface": {"type": "string", "pattern": "^borg\\.[a-z][a-z0-9_.]*$"},
+        "interface_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+$"},
+        "safety_class": {"enum": ["none", "tx", "actuator"]},
+        "default_state": {"enum": ["idle", "rx-inhibited", "stopped"]},
+        "guard_ref": {"type": "string", "pattern": "^BORG-[A-Z0-9-]+$"},
+        "status": {"enum": ["planned", "simulated", "bench-pending", "physically-accepted", "blocked", "deprecated"]},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "blocker": {"$ref": "#/$defs/blocker"},
+        "notes": {"type": "string"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "date", "ref"],
+      "properties": {
+        "kind": {"enum": ["simulation", "ci", "bench"]},
+        "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "ref": {"type": "string", "minLength": 1},
+        "hardware_revision": {"type": "string", "minLength": 1},
+        "test_setup": {"type": "string", "minLength": 1},
+        "measurements": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "log_ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["missing", "owner", "next_step"],
+      "properties": {
+        "missing": {"type": "string", "minLength": 1},
+        "owner": {"type": "string", "minLength": 1},
+        "next_step": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

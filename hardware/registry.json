@@ -14,6 +14,12 @@
       "role": "node"
     },
     {
+      "id": "BORG-01",
+      "model": "ESP32U + breakout (radio interface, chip/flash unverified)",
+      "status": "available-unverified",
+      "role": "node"
+    },
+    {
       "id": "BORG-001",
       "model": "Baofeng UV-5R++",
       "status": "available-unverified",

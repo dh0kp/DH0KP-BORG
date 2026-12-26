@@ -1,0 +1,30 @@
+{
+  "contract": "borg.capability-manifest",
+  "schema_version": 1,
+  "module": {"id": "BORG-01", "role": "node", "board_profile": "esp32u-breakout (pinout unverified)"},
+  "capabilities": [
+    {
+      "id": "audio.rx",
+      "interface": "borg.audio.stream",
+      "interface_version": "0.1",
+      "safety_class": "none",
+      "default_state": "idle",
+      "status": "planned",
+      "notes": "K1 RX audio via ADC1; levels not yet measured (#23)."
+    },
+    {
+      "id": "ptt",
+      "interface": "borg.radio.ptt",
+      "interface_version": "0.1",
+      "safety_class": "tx",
+      "default_state": "rx-inhibited",
+      "guard_ref": "BORG-GUARD-01",
+      "status": "blocked",
+      "blocker": {
+        "missing": "Board allocation from the shared lab and verified K1 PTT wiring",
+        "owner": "dh0kp",
+        "next_step": "Request board allocation in #23; continue with guard simulation (#5)"
+      }
+    }
+  ]
+}
