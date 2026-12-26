@@ -18,4 +18,4 @@ Source files carry SPDX headers:
 
 Hardware design files use `SPDX-License-Identifier: CERN-OHL-S-2.0` where the format allows comments; otherwise this file is authoritative.
 
-Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above. Documentation is attributed as "DH0KP-BORG contributors", with a link to the repository. The licence texts in `LICENSES/` keep their own terms.
+Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above. Documentation is attributed as "DH0KP-BORG contributors, https://github.com/dh0kp/DH0KP-BORG", with a link to the licence. The licence texts in `LICENSES/` keep their own terms.

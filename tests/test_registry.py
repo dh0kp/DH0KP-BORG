@@ -31,7 +31,13 @@ class RegistryTests(unittest.TestCase):
             self.assertTrue((ROOT / name).is_file(), name)
         licensing = (ROOT / "LICENSING.md").read_text(encoding="utf-8")
         self.assertIn("CC-BY-SA-4.0", licensing)
-        self.assertNotIn("open**", licensing)  # no licence left undecided
+        rows = [line for line in licensing.splitlines()
+                if line.startswith("|") and not line.startswith("|--") and "Content" not in line]
+        self.assertGreaterEqual(len(rows), 4)
+        for row in rows:  # every row names an SPDX licence, none is left undecided
+            with self.subTest(row=row[:40]):
+                self.assertRegex(row, r"GPL-3\.0-or-later|CERN-OHL-S-2\.0|CC-BY-SA-4\.0")
+                self.assertNotRegex(row.lower(), r"\b(open|pending|undecided|tbd)\b|offen")
         for top in ("src", "tests", "tools", "firmware"):  # project code only, no venv/build
             for src in sorted((ROOT / top).glob("**/*.py")):
                 head = "\n".join(src.read_text(encoding="utf-8").splitlines()[:4])
