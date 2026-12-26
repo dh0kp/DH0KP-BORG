@@ -12,3 +12,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate registry and required docs
         run: python3 -m unittest discover -s tests -v
+      - name: Validate capability manifest examples
+        run: python3 tools/validate_manifest.py contracts/examples/*.json
