@@ -479,7 +479,6 @@ class CliTests(TmpDirCase):
             _, err = p.communicate(timeout=5)
             assert_no_secret(self, err)
 
-
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "SIGHUP reload is POSIX only")
     def test_cli_sighup_revokes(self):
         path = write_keyring(self.dir)
@@ -566,6 +565,12 @@ class KeyringReloadTests(ServerCase):
         path.write_text("[" * 100_000)
         with self.assertRaises(KeyringError):
             NodeKeyring.load(path)
+        store = self.dir / "counters.json"
+        store.write_text("[" * 100_000)
+        os.chmod(store, 0o600)
+        with self.assertRaises(KeyringError) as cm:        # the core then does not start
+            CounterStore(store)
+        self.assertIn("not valid JSON", str(cm.exception))
 
     def test_reload_fails_closed_on_unexpected_error(self):
         from unittest import mock
