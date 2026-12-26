@@ -88,3 +88,7 @@ before it acts. The check fails closed:
 Limits:
 - The envelope is not signed. The transport is authenticated per node (#2). An end-to-end signature is still open.
 - Adapters and nodes do not call `check()` yet.
+
+## Logbook aggregate (`borg.logbook.aggregate` v1)
+
+This is the only logbook data meant to leave the station: counts only, in closed vocabularies, and never approved by itself. Details are in [LOGBOOK.md](LOGBOOK.md#aggregate-export-python--m-borglogbook-aggregate-31-25). Schema: [`contracts/logbook-aggregate.v1.schema.json`](../contracts/logbook-aggregate.v1.schema.json). Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md).

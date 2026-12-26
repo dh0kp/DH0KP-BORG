@@ -111,6 +111,8 @@ This says nothing about iGates.
 
 ## Aggregate export (`python -m borg.logbook aggregate`, #31, #25)
 
+Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md). Common submodes (FT4, JS8, USB, PSK31, DMR, C4FM, …) are counted under their ADIF mode.
+
 The aggregate export is the counts-only input for the public status and WORLD MAP pages (#25). Contract: `contracts/logbook-aggregate.v1.schema.json`. The cross-field rules are checked by `borg.logbook.aggregate.validate`.
 
 **What it contains:**
