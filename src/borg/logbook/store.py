@@ -89,7 +89,8 @@ def _load(s: str) -> Entry:
 def verify(path: str) -> int:
     """Check a logbook file without changing it: SQLite integrity, exactly the
     current schema version, every entry loads and validates under its own id, and
-    every revision holds readable JSON. Returns the entry count; raises
+    every revision holds readable JSON, and `before` is empty exactly on the first
+    revision of each entry. Returns the entry count; raises
     `LogbookError` with the first problem, also for a missing table or column."""
     if not os.path.isfile(path):
         raise LogbookError(f"{path} is not a file")
@@ -136,8 +137,8 @@ def _verify_rows(con, path: str) -> int:
                                + ("has no previous state" if before is None
                                   else "is the first one but has a previous state"))
         for name, text in (("before", before), ("after", after)):
-            if text is None:
-                continue                 # only the first revision of an entry
+            if name == "before" and text is None:
+                continue                 # the first revision of an entry, checked above
             try:
                 json.loads(text)
             except (TypeError, ValueError):

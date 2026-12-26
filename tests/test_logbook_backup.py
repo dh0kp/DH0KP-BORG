@@ -121,6 +121,19 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertRegex(err, r"(?m)^error: cannot back up: ")
         self.assertFalse(out.parent.exists())
 
+    def test_revision_after_is_always_required(self):
+        # The real schema has after NOT NULL; this table does not, so the check
+        # itself must refuse an empty after (review of #117).
+        from borg.logbook import store
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        con.execute("CREATE TABLE entries (id, data)")
+        con.execute("CREATE TABLE revisions (rev, entry_id, before, after)")
+        con.execute("INSERT INTO revisions VALUES (1, 'a', NULL, NULL)")
+        with self.assertRaises(LogbookError) as cm:
+            store._verify_rows(con, "x")
+        self.assertIn("has no readable 'after'", str(cm.exception))
+
     def test_verify_rejects_bad_files(self):
         def variant(name, fn):
             p = self.d / name
