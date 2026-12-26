@@ -1,0 +1,53 @@
+# ADR-0012: ESP32 toolchain, build profiles and board binding
+Status: proposed (#22). Nothing has been built. No ESP-IDF version is chosen, and no board has been flashed.
+
+## Context
+The common base for ESP32 nodes (#22) needs one way to build firmware for several board families: the classic ESP32 of BORG-01, and later ESP32-S3, Heltec and PoE boards. The rules for this are:
+- **No forks:** the operator asks for no project-specific core fork and no universal pin map or PSRAM assumption.
+- **Reproducible:** builds must be reproducible and have a pinned toolchain.
+- **Hardware-free CI:** CI never touches hardware, and every flash needs its own GO (#23).
+
+The repository already has the hardware-free pieces:
+- board profiles and pin checks (ADR-0010);
+- the HQF report contract (ADR-0011);
+- partition tables (`tools/check_partitions.py`);
+- build profiles (`tools/check_build.py`);
+- the OTA reference model with board binding (docs/NODE.md, N17).
+
+What is missing is the decision how a real build uses them.
+
+## Decision
+1. **ESP-IDF is the reference framework.**
+   - It is maintained by the chip vendor and supports every target in `borg.build_profile.TARGETS`.
+   - It is licensed under Apache-2.0, which may be combined with the project's GPL-3.0-or-later software. Upstream gates apply as in ADR-0005.
+   - BORG code lives in its own components on top of an unmodified ESP-IDF. There is no fork.
+2. **The toolchain is pinned.**
+   - A build names one exact ESP-IDF release tag and one container image by digest; a branch name or `latest` is not allowed.
+   - Both go into the build profile once the first build exists. That needs a new contract version, `borg.build-profile` v2.
+   - The version itself is chosen when the first build is made, not in this ADR.
+3. **The build profile is the single entry point.** A build takes its inputs from `hardware/builds/<id>.json`:
+   - the target, the board profile and the partition table;
+   - the PSRAM need.
+
+   It must pass `tools/check_build.py`. `sdkconfig.defaults` and the partition table come from the profile; nothing board-specific is edited by hand in a build directory.
+4. **The pin registry comes from a checked assignment.** Firmware takes its GPIO numbers only from a pin assignment that passes `tools/check_pins.py` for the board profile (ADR-0010). There is no pin constant in component code.
+5. **Images are bound to a board.**
+   - Every image names its board profile id inside the signed image. A node refuses an image for another board or for none, as in rule N17 of the OTA reference model.
+   - Where the id lives in the real ESP-IDF image is still open. Two options are the application description or a dedicated section. It must be covered by the signature and secure version.
+6. **CI builds, it never flashes.**
+   - CI may build images, check sizes against the partition table and run host-side tests.
+   - It never flashes, opens a serial port or runs on a runner with hardware attached.
+   - Builds from public pull requests run only on isolated runners without credentials (AGENTS.md).
+7. **HQF runs only on the bench.** The hardware qualification firmware is one more build profile per board. It runs only on a board allocated in the lab (JAR-JAR #15, BORG #23), after a separate GO, and reports in `borg.hqf-report` v1.
+
+## Open points
+- **ESP-IDF:** which release, and whether its long-term support window fits.
+- **Container:** image source and digest.
+- **Board binding:** where the board id and secure version sit in the real image (point 5).
+- **Signing:** key handling outside the repository (NODE.md N12) and the secure boot scheme. eFuse changes are irreversible and need their own GO.
+- **Other boards:** profiles for the ESP32-S3 and the Heltec and PoE boards, each with its own evidence.
+
+## Consequences
+- **Reuse:** the existing checks become the build's input checks, and no second set of rules is written.
+- **Not proven:** whether the firmware fits the 1.875 MiB OTA slots without PSRAM. The build profile reports the budget as `unknown` until a real image size exists.
+- **Contract change:** the first real build changes the contract (`borg.build-profile` v2 with toolchain pin). That is intended: this ADR describes what must be pinned before the first build counts.
