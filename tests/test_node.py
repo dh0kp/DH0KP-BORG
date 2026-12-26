@@ -212,6 +212,34 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(n.recover(LOCAL, t))
         self.assertIs(n.state, NodeState.CONNECTING)
 
+    def test_safe_survives_late_reset_and_power_loss(self):
+        """Review #48: SAFE is left only by recover(LOCAL), also after the boot-loop window."""
+        n, _ = make()
+        t = 0.0
+        for _ in range(3):
+            t += 2.0
+            n.tick(t)
+            if n.state is NodeState.RECOVERY:
+                n.tick(t + 0.1)
+                t += 0.1
+        self.assertIs(n.state, NodeState.SAFE)
+        for later in (t + 70, t + 500):
+            n.tick(later)            # late tick -> watchdog reset long after the window
+            n.tick(later + 0.1)
+            self.assertIs(n.state, NodeState.SAFE)
+            n.power_cycle(later + 1)
+            n.tick(later + 1.1)
+            self.assertIs(n.state, NodeState.SAFE)
+        # a fresh boot with the same NVS (cold start) is still SAFE
+        n2 = Node("BORG-NODE-01", "audio-ptt", Link(True), t + 600, config=CFG,
+                  verify_mac=test_only_mac, read_inputs=lambda: READY, nvs=n.nvs,
+                  evidence_date=DATE)
+        self.assertIs(n2.state, NodeState.SAFE)
+        self.assertFalse(n2.handle_network({"op": "recover"}, t + 601)["ok"])
+        self.assertTrue(n2.recover(LOCAL, t + 602))
+        self.assertNotIn("safe_latched", n2.nvs)
+        self.assertIsNot(n2.state, NodeState.SAFE)
+
     def test_network_can_never_authorize(self):
         n, _ = make()
         online(n)
@@ -366,6 +394,21 @@ class OtaTests(unittest.TestCase):
         self.assertEqual(n.handle_network({"op": "ota_write", "chunk": img}, 0.1)["reason"],
                          "busy-tx-or-motion")
         self.assertFalse(ota.busy)
+
+    def test_malformed_chunk_rejected_without_crash(self):
+        """Review #48: a non-bytes chunk from the network is a format error, not a crash."""
+        for bad in ("text", 42, None, ["x"]):
+            with self.subTest(chunk=bad):
+                n, _, ota = ota_node()
+                online(n)
+                img = build_image(2, b"z" * 32)
+                n.handle_network({"op": "ota_begin", "version": 2, "size": len(img),
+                                  "sha256": hashlib.sha256(img).hexdigest(),
+                                  "signature": test_only_sign(img), "key_id": TEST_ONLY_KEY_ID}, 0.1)
+                r = n.handle_network({"op": "ota_write", "chunk": bad}, 0.1)
+                self.assertFalse(r["ok"])
+                self.assertFalse(ota.busy)
+                self.assertEqual(n.reset_count, 0)
 
     def test_interrupted_update_boots_old_slot(self):
         n, _, ota = ota_node()

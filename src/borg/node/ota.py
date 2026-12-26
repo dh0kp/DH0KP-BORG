@@ -132,6 +132,9 @@ class OtaManager:
         s = self._session
         if s is None:
             raise OtaError("no-session")
+        if not isinstance(chunk, (bytes, bytearray)):
+            self._fail(None, "format")
+            raise OtaError("format")
         if len(s["buf"]) + len(chunk) > s["size"]:
             self._fail(None, "size")
         s["buf"] += chunk
