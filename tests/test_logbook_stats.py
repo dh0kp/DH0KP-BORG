@@ -61,6 +61,18 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(s["qsl_received"], 1)
         self.assertEqual(s["totals"]["qso_candidate"], 1)
 
+    def test_control_characters_refused_in_identifier_fields(self):
+        # Review of #79: a tab or newline in a logged mode would break the TSV output.
+        lb = Logbook()
+        for field in ("mode", "repeater_id", "source", "rst_sent"):
+            for bad in ("F\tM", "F\nM", "F\x00M"):
+                with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
+                    lb.add(Entry(kind=Kind.SWL, start_utc=T0, call_raw="Q0TEST",
+                                 **{field: bad}))
+        # free-text notes may still contain line breaks
+        lb.add(Entry(kind=Kind.SWL, start_utc=T0, call_raw="Q0TEST", mode="FM",
+                     notes="first line\nsecond line"))
+
     def test_empty(self):
         self.assertEqual(stats.rows([]), [])
         self.assertEqual(stats.summary([])["qso_operator_confirmed"], 0)
