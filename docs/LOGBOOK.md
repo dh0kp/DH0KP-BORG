@@ -34,3 +34,22 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 
 ## Not yet included
 DXCC, prefix and country catalogue with sources and licences; UI, search and statistics; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+
+## Entry owner (#31, #51)
+
+`Entry.owner_id` stores the pseudonymous owner of an entry:
+- a user id such as `u-trainee-1`, or
+- `station` for shared station events.
+
+`None` counts as `station`. This covers entries written before the field existed, and entries written by `RxCapture`.
+
+Rules:
+- The owner is validated on write.
+- It cannot be changed with `correct()`.
+- It is **never exported to ADIF**.
+
+Access decisions stay in `borg.identity.authz`, which reads `owner_id`:
+- `readable_entries()` for `log.read`
+- `export_log()` for `log.export`
+
+The logbook does not grow a second permission model.

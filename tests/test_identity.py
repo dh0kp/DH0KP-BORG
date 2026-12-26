@@ -128,10 +128,13 @@ class AuthzTests(unittest.TestCase):
         lb = Logbook()
         self.addCleanup(lb.close)
         t0 = datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)
-        e1 = lb.add(Entry(kind=Kind.SWL, call_raw="Q1TEST", start_utc=t0, rx_mhz=145.5))
-        e2 = lb.add(Entry(kind=Kind.SWL, call_raw="Q2TEST", start_utc=t0, rx_mhz=145.5))
+        e1 = lb.add(Entry(kind=Kind.SWL, call_raw="Q1TEST", start_utc=t0, rx_mhz=145.5,
+                          owner_id=T1))
+        e2 = lb.add(Entry(kind=Kind.SWL, call_raw="Q2TEST", start_utc=t0, rx_mhz=145.5,
+                          owner_id=T2))
         owners = {e1: T1, e2: T2}
         out = export_log(self.st.user(T1), lb, [e1], owners.get)
+        self.assertEqual(out, export_log(self.st.user(T1), lb, [e1]))
         self.assertIn("Q1TEST", out)
         self.assertNotIn("Q2TEST", out)
         with self.assertRaises(PermissionError):

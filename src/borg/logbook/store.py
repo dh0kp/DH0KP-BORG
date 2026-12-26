@@ -162,6 +162,8 @@ class Logbook:
         for k in ("id", "kind", "operator_confirmed_by", "operator_confirmed_at"):
             if k in changes:
                 raise LogbookError(f"{k} cannot be changed by a correction; use confirm_qso()")
+        if "owner_id" in changes:
+            raise LogbookError("owner_id cannot be changed by a correction")
         old = _load(old_row[0])
         if old.kind is Kind.QSO:
             core_extra_changed = ("extra" in changes

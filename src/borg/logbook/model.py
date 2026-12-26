@@ -31,6 +31,9 @@ ADIF_ATTRIBUTE_FIELDS = frozenset({
 ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 
 
+_OWNER = re.compile(r"station|u-[a-z0-9-]{1,64}")
+STATION_OWNER = "station"
+
 class Kind(str, Enum):
     RX_EVENT = "rx_event"
     SWL = "swl"
@@ -136,6 +139,9 @@ class Entry:
     operator_confirmed_at: datetime | None = None
     qsl_rcvd: bool = False
     notes: str | None = None
+    # Pseudonymous owner (borg.identity user id "u-…") or "station" for shared station
+    # events. None (older data) counts as "station". Never exported to ADIF (#51, #56).
+    owner_id: str | None = None
     id: str | None = None
     extra: dict = field(default_factory=dict)  # unknown ADIF fields, kept verbatim
 
@@ -163,6 +169,9 @@ class Entry:
                                            if self.operator_confirmed_at is not None else None))
         if e.end_utc is not None and e.end_utc < e.start_utc:
             raise ValueError("end_utc before start_utc")
+        if e.owner_id is not None and not (isinstance(e.owner_id, str)
+                                           and _OWNER.fullmatch(e.owner_id)):
+            raise ValueError("owner_id must be 'station' or a pseudonymous user id u-…")
         if kind in (Kind.SWL, Kind.QSO_CANDIDATE, Kind.QSO) and not e.call_raw:
             raise ValueError(f"{kind.value} needs a callsign")
         if e.call_raw:
