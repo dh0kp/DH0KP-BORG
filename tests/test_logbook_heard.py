@@ -368,6 +368,17 @@ class ConfirmHeardTests(unittest.TestCase):
         from borg.logbook import adif
         self.assertNotIn("DL1ABD", adif.export(self.lb.entries()))
 
+    def test_source_cannot_be_corrected(self):
+        from borg.logbook import LogbookError, adif
+        [sid] = heard.record(self.lb, CLEAR, AT, rx_mhz=145.5)
+        for src in ("manual", "adif-import", ""):
+            with self.subTest(source=src):
+                with self.assertRaises(LogbookError) as cm:
+                    self.lb.correct(sid, "op", "launder", source=src)
+                self.assertIn("source cannot be changed", str(cm.exception))
+        self.assertEqual(self.lb.correct(sid, "op", "same", source="asr", notes="n").source, "asr")
+        self.assertNotIn("DL1ABC", adif.export(self.lb.entries()))
+
     def test_cli_confirm_and_export(self):
         import contextlib
         import io

@@ -202,6 +202,10 @@ class Logbook:
         if "owner_id" in changes:
             raise LogbookError("owner_id cannot be changed by a correction")
         old = _load(old_row[0])
+        if "source" in changes and changes["source"] != old.source:
+            # The origin of an entry is a fact, not a correction; it also decides the
+            # export rule for machine-derived entries (review of #113).
+            raise LogbookError("source cannot be changed by a correction")
         if old.kind is Kind.QSO:
             core_extra_changed = ("extra" in changes
                                   and _core_part(old.extra) != _core_part(changes["extra"]))
