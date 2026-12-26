@@ -4,14 +4,14 @@
 
 The firmware (firmware/borg-node) prints, after each boot:
 
-  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off gpio_out=none
+  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off gpio_out=none|ptt_od:27
   BORG PART name=.. type=N subtype=N offset=0x.. size=0x..     (one per partition)
   BORG HB n=N up_ms=N heap=N                                   (every 2 s)
 
 `check(text, board, table)` never raises and returns problems for the **last**
 boot in the log; empty means the boot matches the board profile and the
 partition table, and the heartbeat runs. That is evidence for "boots and
-reports" only: it says nothing about RF, PTT, the guard, Wi-Fi or any pin.
+reports" only: it says nothing about RF, whether PTT really releases, the guard, Wi-Fi or any pin.
 """
 from __future__ import annotations
 
@@ -83,6 +83,10 @@ def check(text, board: dict, table: str) -> list[str]:
         return [f"log could not be checked: {type(e).__name__}"]
 
 
+# Outputs the firmware may report: none, or GPIO27 open-drain for PTT (#30, K1 adapter V1.1).
+GPIO_OUT = ("none", "ptt_od:27")
+
+
 def _check(text, board: dict, table: str) -> list[str]:
     if not isinstance(text, str):
         return ["log must be text"]
@@ -95,8 +99,8 @@ def _check(text, board: dict, table: str) -> list[str]:
     out = []
     if b.get("radio") != "off":
         out.append(f"radio must be off, log says {b.get('radio')!r}")
-    if b.get("gpio_out") != "none":
-        out.append(f"gpio_out must be none, log says {b.get('gpio_out')!r}")
+    if b.get("gpio_out") not in GPIO_OUT:
+        out.append(f"gpio_out must be none or ptt_od:27, log says {b.get('gpio_out')!r}")
     reset = _int(b.get("reset"))
     if reset not in GOOD_RESET:
         out.append(f"reset reason {b.get('reset')!r} is not a clean start "

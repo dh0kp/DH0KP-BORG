@@ -6,9 +6,12 @@
 - **Boot report:** After each boot it prints one `BORG BOOT` line on UART0 (115200 baud), with firmware and IDF version, chip model, revision, cores, flash size and reset reason. It then prints one `BORG PART` line per partition.
 - **Heartbeat:** Every 2 s it prints one `BORG HB` line with a counter, the uptime in ms and the free heap. All values are integers.
 
+- **PTT (#30, operator decision 2026-12-26 „every press = GO“):** GPIO27 is open-drain and only pulled low (keyed) or released. It is keyed only while the host sends `PTT K` lines on UART0 at least every second; without one the firmware releases after 1 s (`BORG PTT off reason=watchdog`), and after 16 s in any case (`reason=max`, then locked until `PTT U`). Boot and reset leave GPIO27 released. The host side is `tools/rx_monitor.py --tx-serial … --tx-device …` (`borg.radio_tx`).
+- **Radio TXD sniffer:** UART1 receives only on GPIO35 (9600 8N1, no TX pin) and prints `BORG RXD … hex=…`.
+
 ## What it never does
 - **No radio:** Wi-Fi is never initialised (`esp_wifi` is not linked) and Bluetooth is off (`CONFIG_BT_ENABLED=n`). The skeleton therefore emits no radio signal.
-- **No outputs:** No GPIO is configured as an output, so there is no PTT and no actuator.
+- **No other outputs:** apart from GPIO27 open-drain for PTT, no GPIO is an output; no actuator.
 - **No writes:** It writes no flash, NVS or eFuse.
 - **No network.**
 

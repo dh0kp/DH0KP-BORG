@@ -4,10 +4,21 @@
 // BORG node firmware skeleton (#22, #23).
 //
 // What it does: reports chip, flash, app and partition table once on the UART
-// console, then prints one heartbeat line every 2 s.
+// console, then prints one heartbeat line every 2 s. It also listens, receive
+// only, on GPIO35 (UART1 RX, 9600 8N1: the radio's TXD on the K1 adapter,
+// #6/#23) and prints every received byte as hex in BORG RXD lines.
+//
+// PTT (#30, operator decision 2026-12-26, "every press = GO"): GPIO27 is
+// open-drain and only ever pulled LOW (keyed) or released (high-impedance).
+// The host keys by sending "PTT K" lines on the console UART at least every
+// PTT_WATCHDOG_MS; without one the firmware releases (host crash, cable
+// pulled, process killed). "PTT U" releases at once. A key-up lasts at most
+// PTT_MAX_MS; after that the PTT stays released until the host sends "PTT U".
+// Boot, reset and every restart leave GPIO27 released.
 //
 // What it never does: it initialises no Wi-Fi and no Bluetooth (no radio
-// emission), configures no GPIO as an output (no PTT, no actuator), writes
+// emission), configures no GPIO as a push-pull output (GPIO27 open-drain only,
+// for PTT as above; UART1 gets no TX pin, GPIO35 is input-only), writes
 // no flash, NVS or eFuse, and opens no network. Integers only in the output,
 // so a host-side parser needs no float handling.
 #include <inttypes.h>
@@ -19,10 +30,22 @@
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #define HEARTBEAT_MS 2000
+#define RXD_UART UART_NUM_1
+#define RXD_GPIO 35          /* input-only pin: this UART can never drive it */
+#define RXD_BAUD 9600
+#define RXD_CHUNK 32
+#define PTT_GPIO 27
+#define PTT_WATCHDOG_MS 1000
+#define PTT_MAX_MS 16000
+#define PTT_TICK_MS 20
+#define CON_UART UART_NUM_0
 
 static void report_boot(void)
 {
@@ -34,9 +57,9 @@ static void report_boot(void)
     }
     const esp_app_desc_t *app = esp_app_get_description();
     printf("BORG BOOT fw=%s idf=%s model=%d rev=%d cores=%d features=0x%08" PRIx32
-           " flash=%" PRIu32 " reset=%d radio=off gpio_out=none\n",
+           " flash=%" PRIu32 " reset=%d radio=off gpio_out=ptt_od:%d rxd=%d@%d\n",
            app->version, app->idf_ver, (int)chip.model, (int)chip.revision, (int)chip.cores,
-           chip.features, flash_bytes, (int)esp_reset_reason());
+           chip.features, flash_bytes, (int)esp_reset_reason(), PTT_GPIO, RXD_GPIO, RXD_BAUD);
     esp_partition_iterator_t it =
         esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
     for (; it != NULL; it = esp_partition_next(it)) {
@@ -47,12 +70,123 @@ static void report_boot(void)
     esp_partition_iterator_release(it);
 }
 
+/* Receive only: no TX buffer, no TX pin, and nothing ever calls uart_write_bytes. */
+static bool rxd_start(void)
+{
+    const uart_config_t cfg = {
+        .baud_rate = RXD_BAUD, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    return uart_driver_install(RXD_UART, 1024, 0, 0, NULL, 0) == ESP_OK &&
+           uart_param_config(RXD_UART, &cfg) == ESP_OK &&
+           uart_set_pin(RXD_UART, UART_PIN_NO_CHANGE, RXD_GPIO, UART_PIN_NO_CHANGE,
+                        UART_PIN_NO_CHANGE) == ESP_OK;
+}
+
+static void ptt_release(const char *why, bool *keyed)
+{
+    gpio_set_level(PTT_GPIO, 1);              /* open-drain high = high-impedance */
+    if (*keyed) {
+        printf("BORG PTT off reason=%s up_ms=%" PRId64 "\n", why, esp_timer_get_time() / 1000);
+    }
+    *keyed = false;
+}
+
+static void ptt_task(void *arg)
+{
+    (void)arg;
+    bool keyed = false, locked = false;
+    int64_t last_k = 0, since = 0;
+    char line[16];
+    size_t len = 0;
+    for (;;) {
+        uint8_t c;
+        while (uart_read_bytes(CON_UART, &c, 1, 0) == 1) {
+            if (c != '\n' && c != '\r') {
+                if (len < sizeof line - 1) {
+                    line[len++] = (char)c;
+                } else {
+                    len = sizeof line;            /* too long: discard until newline */
+                }
+                continue;
+            }
+            if (len >= sizeof line) {
+                len = 0;
+                continue;
+            }
+            line[len] = 0;
+            len = 0;
+            int64_t now = esp_timer_get_time() / 1000;
+            if (strcmp(line, "PTT K") == 0) {
+                if (!keyed && !locked) {
+                    gpio_set_level(PTT_GPIO, 0);
+                    keyed = true;
+                    since = now;
+                    printf("BORG PTT on up_ms=%" PRId64 "\n", now);
+                }
+                last_k = now;
+            } else if (strcmp(line, "PTT U") == 0) {
+                ptt_release("host", &keyed);
+                locked = false;
+            }
+        }
+        int64_t now = esp_timer_get_time() / 1000;
+        if (keyed && now - last_k > PTT_WATCHDOG_MS) {
+            ptt_release("watchdog", &keyed);
+        } else if (keyed && now - since > PTT_MAX_MS) {
+            ptt_release("max", &keyed);
+            locked = true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(PTT_TICK_MS));
+    }
+}
+
+static bool ptt_start(void)
+{
+    /* Level first, then the mode: GPIO27 never drives, it is released from the start. */
+    gpio_set_level(PTT_GPIO, 1);
+    const gpio_config_t io = {
+        .pin_bit_mask = 1ULL << PTT_GPIO, .mode = GPIO_MODE_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    return gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
+           uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
+           xTaskCreate(ptt_task, "ptt", 3072, NULL, 10, NULL) == pdPASS;
+}
+
 void app_main(void)
 {
     report_boot();
-    for (uint32_t n = 1;; n++) {
-        printf("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 "\n", n,
-               esp_timer_get_time() / 1000, esp_get_free_heap_size());
-        vTaskDelay(pdMS_TO_TICKS(HEARTBEAT_MS));
+    printf("BORG PTT state=%s watchdog_ms=%d max_ms=%d\n", ptt_start() ? "released" : "failed",
+           PTT_WATCHDOG_MS, PTT_MAX_MS);
+    const bool rxd = rxd_start();
+    printf("BORG RXD state=%s\n", rxd ? "listening" : "failed");
+    uint8_t buf[RXD_CHUNK];
+    uint32_t total = 0;
+    int64_t next_hb = esp_timer_get_time() / 1000;
+    for (uint32_t n = 1;;) {
+        int64_t now = esp_timer_get_time() / 1000;
+        if (now >= next_hb) {
+            printf("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32 "\n",
+                   n++, now, esp_get_free_heap_size(), total);
+            next_hb += HEARTBEAT_MS;
+            continue;
+        }
+        int got = 0;
+        if (rxd) {
+            got = uart_read_bytes(RXD_UART, buf, sizeof buf, pdMS_TO_TICKS(next_hb - now));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(next_hb - now));
+        }
+        if (got > 0) {
+            total += (uint32_t)got;
+            printf("BORG RXD up_ms=%" PRId64 " len=%d hex=", esp_timer_get_time() / 1000, got);
+            for (int i = 0; i < got; i++) {
+                printf("%02x", buf[i]);
+            }
+            printf("\n");
+        }
     }
 }

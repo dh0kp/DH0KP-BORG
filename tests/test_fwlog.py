@@ -50,6 +50,7 @@ class FwLogTests(unittest.TestCase):
             "no boot": ("", "no 'BORG BOOT'"),
             "radio": (good.replace("radio=off", "radio=on"), "radio must be off"),
             "gpio": (good.replace("gpio_out=none", "gpio_out=4"), "gpio_out must be none"),
+            "gpio_pp": (good.replace("gpio_out=none", "gpio_out=ptt_pp:27"), "gpio_out must be none"),
             "model": (good.replace("model=1", "model=2"), "is not ESP32"),
             "rev": (good.replace("rev=301", "rev=300"), "chip revision"),
             "cores": (good.replace("cores=2", "cores=1"), "cores"),

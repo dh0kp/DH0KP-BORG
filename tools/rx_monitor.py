@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Listen live to the radio's receive audio in a browser (#23). Receive only.
+"""Listen live to the radio's receive audio in a browser (#23); optional operator-keyed TX (#30).
 
     python3 tools/rx_monitor.py --device /dev/snd/pcmC1D0c [--port 8073] [--log levels.jsonl]
     python3 tools/rx_monitor.py --test-tone             # no device: a 700 Hz test signal
+    ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
+
+Without --tx-serial and --tx-device it is receive only. With them the page gets
+a 1750 Hz button (5 s) and a talk button that transmits only while it is held
+(operator decision #30: every press is a GO). Safety layers: borg.radio_tx.
 
 Binds to 127.0.0.1 only. Open http://127.0.0.1:8073/ on the host, or tunnel it
 (ssh -L 8073:127.0.0.1:8073 HOST). The page plays the audio, shows level
 (peak and RMS in dBFS, clipping) and a waterfall. Nothing is ever played to
-the sound card: the capture module refuses playback devices.
+the sound card unless TX is enabled: the capture module refuses playback devices.
 """
 import argparse
 import array
@@ -25,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
+from borg import radio_tx  # noqa: E402
+from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
@@ -141,6 +148,12 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
+<div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
+<b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
+<label>TX-Pegel <input id="lvl" type="range" min="-40" max="-6" step="1" value="-20"> <span id="lv">−20</span> dBFS</label><br>
+<button id="t1750" style="margin-top:.5em">1750 Hz (5 s)</button>
+<button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
+<span id="txs">–</span></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
 const RATE=48000,NOTCH=1000;let ctx,gain,an,t0=0;
@@ -168,6 +181,27 @@ an.getByteFrequencyData(d);g.drawImage(c,0,0,c.width,c.height-1,0,1,c.width,c.he
 const bins=Math.floor(3000/(RATE/an.fftSize));for(let x=0;x<c.width;x++){const v=d[Math.floor(x*bins/c.width)];
 g.fillStyle=`rgb(${v},${Math.max(0,v-80)*1.5},${255-v})`;g.fillRect(x,0,1,1);}requestAnimationFrame(draw);}
 document.getElementById('go').onclick=e=>{e.target.disabled=true;start();};
+// TX: the talk button transmits only while held; every event that ends the hold stops it.
+let mic=null,press=0,held=false,buf=[],bufn=0;const H={'X-BORG-TX':'1'};
+const post=(u,b)=>fetch(u,{method:'POST',headers:H,body:b}).catch(()=>{});
+lvl.oninput=()=>{lv.textContent=lvl.value.replace('-','−');if(mic)mic.g.gain.value=Math.pow(10,lvl.value/20);};
+document.getElementById('mic').onclick=async e=>{const ac=ctx||new AudioContext({sampleRate:RATE});ctx=ctx||ac;
+const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+const s=ac.createMediaStreamSource(st),g=ac.createGain(),sp=ac.createScriptProcessor(2048,1,1);g.gain.value=Math.pow(10,lvl.value/20);
+s.connect(g);g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.disabled=false;
+sp.onaudioprocess=ev=>{ev.outputBuffer.getChannelData(0).fill(0);if(!held)return;const x=ev.inputBuffer.getChannelData(0);
+const a=new Int16Array(x.length);for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
+post('/tx/voice?press='+press,a.buffer);};};
+const down=e=>{e.preventDefault();if(held||ptt.disabled)return;held=true;press=Date.now();if(gain)gain.gain.value=0;ptt.style.background='#c33';};
+const up=()=>{if(!held)return;held=false;ptt.style.background='';post('/tx/stop?press='+press);if(gain)gain.gain.value=vol.value;};
+ptt.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(t=>ptt.addEventListener(t,up));
+window.addEventListener('blur',up);document.addEventListener('visibilitychange',()=>{if(document.hidden)up();});
+ptt.oncontextmenu=e=>e.preventDefault();
+t1750.onclick=()=>post('/tx/tone?level='+lvl.value);
+setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
+txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
+(s.locked?' · gesperrt (15 s erreicht, Taste loslassen)':'')+(s.last_end?' · Ende: '+s.last_end:'');
+txs.className=s.mode?'warn':'';},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
@@ -176,7 +210,15 @@ pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.error){document.body.style.backgroun
 </script></body></html>"""
 
 
-def handler(hub):
+MAX_TX_BODY = 64 * 1024
+
+
+def _origin_ok(origin, port) -> bool:
+    """POSTs only from this page: no Origin (same-origin fetch may omit it) or our own."""
+    return origin is None or origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
+
+def handler(hub, tx=None):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -202,6 +244,9 @@ def handler(hub):
                 return self._send(PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/status":
                 return self._send(json.dumps(hub.status).encode(), "application/json")
+            if self.path == "/tx/status":
+                st = {"enabled": False} if tx is None else {"enabled": True, **tx.status}
+                return self._send(json.dumps(st).encode(), "application/json")
             if self.path != "/pcm":
                 return self.send_error(404)
             self._headers(200, "application/octet-stream")
@@ -213,6 +258,38 @@ def handler(hub):
                 pass
             finally:
                 hub.unsubscribe(q)
+        def do_POST(self):
+            port = self.server.server_address[1]
+            if not _host_header_ok(self.headers.get("Host"), port):
+                return self._send(b"misdirected request\n", "text/plain", 421)
+            # The custom header forces a CORS preflight that this server never answers,
+            # so another web page in the operator's browser cannot key the radio.
+            if (tx is None or self.headers.get("X-BORG-TX") != "1"
+                    or not _origin_ok(self.headers.get("Origin"), port)):
+                return self._send(b"forbidden\n", "text/plain", 403)
+            path, _, query = self.path.partition("?")
+            args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                press = int(args.get("press", "0"))
+            except ValueError:
+                return self._send(b"bad request\n", "text/plain", 400)
+            if not 0 <= n <= MAX_TX_BODY:
+                return self._send(b"too large\n", "text/plain", 413)
+            body = self.rfile.read(n)
+            if path == "/tx/voice":
+                ok = tx.voice(body, press)
+            elif path == "/tx/stop":
+                tx.stop(press)
+                ok = True
+            elif path == "/tx/tone":
+                try:
+                    ok = tx.start_tone(float(args.get("level", "-20")))
+                except ValueError:
+                    return self._send(b"bad level\n", "text/plain", 400)
+            else:
+                return self.send_error(404)
+            return self._send(json.dumps({"ok": ok}).encode(), "application/json", 200 if ok else 409)
     return H
 
 
@@ -223,16 +300,26 @@ def main(argv=None) -> int:
     src.add_argument("--test-tone", action="store_true", help="test signal, no device")
     ap.add_argument("--port", type=int, default=8073)
     ap.add_argument("--log", help="append one JSON line of levels per second")
+    ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
+    ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
     a = ap.parse_args(argv)
+    if bool(a.tx_serial) != bool(a.tx_device):
+        ap.error("TX needs both --tx-serial and --tx-device")
     source = TestTone() if a.test_tone else Capture(a.device, RATE, 1, PERIOD)
     hub = Hub(source, a.log)
     capture = threading.Thread(target=hub.run, daemon=True)
     capture.start()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub))
+    tx = None
+    if a.tx_serial:
+        tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
+                                  lambda: Playback(a.tx_device, radio_tx.RATE, 2))
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"RX monitor on http://127.0.0.1:{a.port}/ ({a.device or 'test tone'})", flush=True)
     capture.join()                       # returns only when the capture failed
+    if tx is not None:
+        tx.abort("receive stopped")
     time.sleep(2)                        # let browsers read the error status once
     srv.shutdown()
     return 1
