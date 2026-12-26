@@ -37,3 +37,19 @@ The first profile is [ESP32-CLASSIC-4M-UFL](boards/esp32-classic-4m-ufl.v1.json)
 - **Example:** the [K1 proposal from #23](boards/examples/borg-01-k1-proposal.pins.json) passes: AF in on GPIO34, AF out on GPIO25 (DAC1), PTT on GPIO27. The reserve GPIO16 named there is refused while PSRAM is unknown.
 
 **A passing check is not an acceptance.** The profile is datasheet knowledge plus read-only chip evidence. The breakout's pinout, the electrical levels and the K1 wiring are unmeasured.
+
+## Partition tables (`hardware/boards/examples/*.partitions.csv`, #22)
+
+`tools/check_partitions.py PROFILE.json TABLE.csv [APP_IMAGE_BYTES]` checks an ESP-IDF partition table (CSV) against a board profile. It reads text only; nothing is flashed or read from a device.
+
+**Checks:**
+- **Placement:**
+  - every entry has an explicit offset and size;
+  - no entry overlaps another, all fit within the profile's `flash.size_mib`, and none starts below 0x9000 (bootloader and partition table).
+- **Alignment:** app partitions on 0x10000, all others on 0x1000.
+- **OTA A/B:** exactly one `otadata` of 0x2000, `ota_0` and `ota_1` present, all OTA slots the same size.
+- **Budget:** an optional app image size must fit every app slot with a 10 % reserve.
+
+**Limits:**
+- Numeric custom types and subtypes are not supported.
+- `esp32-classic-4m-ota.partitions.csv` is a proposal with two 1.875 MiB OTA slots. Whether real BORG firmware fits and boots from it is **open**. Only a build and a bench test with its own GO can show that; passing this check is no hardware acceptance.
