@@ -8,6 +8,10 @@ TX/actuator capabilities are covered by a live guard. It never sends a command
 and nothing it reports enables an output. A stale module or a missing guard
 only changes what discovery reports; safety is enforced locally by the guard
 (#5) and hardware interlocks, not here.
+
+Not authenticated: any caller can (re-)register or heartbeat any module id.
+Acceptable for an in-process library; the network API must add authenticated
+registration before it is exposed beyond loopback (see docs/CORE.md).
 """
 from __future__ import annotations
 
@@ -54,7 +58,9 @@ class Registry:
         if old is not None and old.manifest["module"]["role"] != manifest["module"]["role"]:
             raise RegistryError(f"module {mid} cannot change role "
                                 f"{old.manifest['module']['role']} -> {manifest['module']['role']}")
-        self._modules[mid] = _Module(copy.deepcopy(manifest), now)
+        # A backwards clock must not make a module look fresh again (as in heartbeat()).
+        last_seen = now if old is None else max(old.last_seen, now)
+        self._modules[mid] = _Module(copy.deepcopy(manifest), last_seen)
         return mid
 
     def unregister(self, module_id: str) -> None:

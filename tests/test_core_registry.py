@@ -69,6 +69,11 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryError):
             self.r.heartbeat("BORG-NOPE", 1)
 
+    def test_reregistration_with_older_time_stays_stale(self):
+        self.r.register(CORE, 10)
+        self.r.register(CORE, 2)  # clock went backwards
+        self.assertIs(self.r.health("BORG-CORE-01", 15.1), Health.STALE)
+
     def test_role_cannot_change(self):
         self.r.register(GUARD, 0)
         fake = copy.deepcopy(CORE)
@@ -82,7 +87,12 @@ class RegistryTests(unittest.TestCase):
             self.r.register(m, 0)
         self.assertEqual([c["capability"] for c in self.r.capabilities(0, interface="borg.radio.ptt")], ["ptt"])
         self.assertEqual({c["status"] for c in self.r.capabilities(0, status="planned")}, {"planned"})
-        self.assertTrue(all(c["available"] for c in self.r.capabilities(0, available_only=True)))
+        avail = self.r.capabilities(0, available_only=True)
+        self.assertTrue(avail)
+        self.assertIn("ptt", [c["capability"] for c in avail])
+        self.assertTrue(all(c["available"] for c in avail))
+        self.r.unregister("BORG-GUARD-01")
+        self.assertNotIn("ptt", [c["capability"] for c in self.r.capabilities(0, available_only=True)])
 
     def test_registry_keeps_own_copy(self):
         m = copy.deepcopy(CORE)

@@ -10,4 +10,8 @@
 
 **Safety boundary.** The registry is an inventory. It never sends commands, and `available` is information for planning and UIs, never an authorization to key or move. A stale module or missing guard changes only what is reported. TX inhibit and motor stop are enforced locally by the guard (#5) and the hardware interlocks.
 
+Open points:
+- **No authentication:** any caller can register or heartbeat any module ID, including `BORG-GUARD-*` with role `guard`. That is acceptable for an in-process library. The network API must authenticate registration (per-node identity, #24 credential isolation) before it is reachable beyond loopback.
+- **Self-guarding:** a guard module may name itself as `guard_ref` (example `borg-guard-sim.json`), and the registry accepts that as `ok`. Independence from the network comes from the guard's local logic and hardware (H1–H4 in docs/GUARD.md), not from this reference.
+
 Next increments: HTTP API on loopback only (health, discovery, snapshot), a simulated adapter, and the start/stop plan per #24, without host changes.
