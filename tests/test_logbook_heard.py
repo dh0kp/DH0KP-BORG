@@ -106,6 +106,20 @@ class HeardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             heard.record(lb, CLEAR, "not a time")
         self.assertEqual(len(lb.entries()), 2)
+        with self.assertRaises(TypeError):
+            heard.record(lb, CLEAR, AT, by="operator")      # the author is always asr
+
+    def test_record_refuses_anything_but_swl_or_rx_event(self):
+        from borg.logbook import Entry
+        lb = Logbook(":memory:")
+        for kind in (Kind.QSO_CANDIDATE, Kind.QSO):
+            bad = Entry(kind=kind, start_utc=AT, call_raw="DL1ABC", own_call="DL0XX",
+                        operator_confirmed_by="op", operator_confirmed_at=AT)
+            with mock.patch.object(heard, "entries_from_transcript", return_value=[bad]):
+                with self.subTest(kind=kind.value):
+                    with self.assertRaises(ValueError):
+                        heard.record(lb, "x", AT)
+        self.assertEqual(lb.entries(), [])
 
 
 if __name__ == "__main__":
