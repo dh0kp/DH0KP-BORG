@@ -419,7 +419,11 @@ class ProgressPersistenceTests(unittest.TestCase):
             "bool version": lambda d: d.update(version=True),
             "ref type": lambda d: d.update(real_confirmed=[1]),
             "list type": lambda d: d.update(practice={}),
-            "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
+            "detail named on": lambda d: d["practice"][0]["details"].update(on="x"),
+            "detail named skill": lambda d: d["practice"][0]["details"].update(skill="x"),
+            "detail named self": lambda d: d["practice"][0]["details"].update(self="x"),
+            "detail named score": lambda d: d["practice"][0]["details"].update(score=1),
+                        "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -440,6 +444,27 @@ class ProgressPersistenceTests(unittest.TestCase):
                         G.load(p)
             with self.assertRaises(G.ProgressError):
                 G.load(pathlib.Path(d) / "missing.json")
+
+    def test_leftover_temp_file_does_not_block_saving(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            with mock.patch("secrets.token_hex", return_value="0" * 16):
+                (pathlib.Path(d) / ("progress.json.tmp-" + "0" * 16)).write_text("crash")
+                with self.assertRaises(FileExistsError):
+                    G.save(G.Progress(), path)                 # same suffix: refused, not reused
+            G.save(G.Progress(), path)                         # a new random suffix works
+            self.assertEqual(G.load(path)[0].stats(),
+                             {"practice": 0, "simulation": 0, "real_confirmed": 0})
+
+    def test_save_syncs_the_directory(self):
+        from unittest import mock
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "progress.json"
+            with mock.patch.object(G, "_fsync_dir", wraps=G._fsync_dir) as sync:
+                G.save(G.Progress(), path)
+            sync.assert_called_once_with(os.path.abspath(d))
 
     def test_failed_save_keeps_the_old_file(self):
         from unittest import mock

@@ -28,6 +28,7 @@ import datetime as _dt
 import json
 import math
 import os
+import secrets
 from dataclasses import dataclass
 
 from borg.logbook.model import Kind
@@ -236,7 +237,7 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
     if doc["version"] != VERSION:
         raise ProgressError(f"{FORMAT} version {doc['version']} is not supported")
     p = Progress()
-    for kind, record in (("practice", p.record_practice), ("simulation", p.record_simulation)):
+    for kind, target in (("practice", p._practice), ("simulation", p._simulation)):
         items = doc[kind]
         if not isinstance(items, list) or len(items) > MAX_RECORDS:
             raise ProgressError(f"{kind} must be a list of at most {MAX_RECORDS} records")
@@ -250,7 +251,9 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
             except ValueError:
                 raise ProgressError(f"{kind}[{i}]: on is not an ISO date") from None
             try:
-                record(r["skill"], r["score"], on, **r["details"])
+                # The details go in as a dict, never as keywords: a detail named
+                # "on" or "skill" must be refused by the check, not by Python.
+                target.append(_activity(kind, r["skill"], r["score"], on, r["details"]))
             except ProgressError as e:
                 raise ProgressError(f"{kind}[{i}]: {e}") from None
     refs = doc["real_confirmed"]
@@ -274,7 +277,8 @@ def save(progress: Progress, path) -> None:
     then a rename. An existing file is replaced only by a complete new one."""
     data = json.dumps(to_dict(progress), ensure_ascii=False, indent=1, sort_keys=True).encode()
     path = os.fspath(path)
-    tmp = f"{path}.tmp-{os.getpid()}"
+    # A random suffix: a file left behind by a crash never blocks a later save.
+    tmp = f"{path}.tmp-{secrets.token_hex(8)}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -283,6 +287,7 @@ def save(progress: Progress, path) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        _fsync_dir(os.path.dirname(os.path.abspath(path)))
     except BaseException:
         if fd is not None:
             os.close(fd)
@@ -291,6 +296,18 @@ def save(progress: Progress, path) -> None:
         except OSError:
             pass
         raise
+
+
+def _fsync_dir(directory: str) -> None:
+    """Make the rename durable (POSIX); a platform without directory fds skips it."""
+    flags = getattr(os, "O_DIRECTORY", None)
+    if flags is None:
+        return
+    fd = os.open(directory, os.O_RDONLY | flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def load(path, logbook=None) -> tuple[Progress, list]:
