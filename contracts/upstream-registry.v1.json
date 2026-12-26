@@ -236,6 +236,27 @@
    "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. text-to-CW audio converter; check licence and local offline use"
   },
   {
+   "id": "espressif-esp-idf",
+   "name": "ESP-IDF",
+   "area": "firmware",
+   "issues": [
+    22
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "Listed offline from #22 (ADR-0012) without any web lookup; URL, licence (upstream states Apache-2.0, not checked against its LICENSE file) and release still to be verified per ADR-0005."
+  },
+  {
    "id": "f4exb-sdrangel",
    "name": "sdrangel",
    "area": "sdr-ui",

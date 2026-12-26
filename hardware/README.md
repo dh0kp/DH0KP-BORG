@@ -61,4 +61,4 @@ A build profile (`borg.build-profile` v1) names one firmware build: its target, 
 - **PSRAM:** `psram: required` passes only if the board profile says `psram: present`. Today it says `unknown`, so such a build is refused; there is no PSRAM assumption.
 - **Partitions:** the table passes `tools/check_partitions.py` for that board, including the app image with a 10 % reserve.
 
-Without `app_image_bytes` the budget is reported as `unknown`, because nothing has been built. Every committed build profile is checked in CI. Passing is no hardware acceptance.
+Without `app_image_bytes` the budget is reported as `unknown`, because nothing has been built. Every committed build profile is checked in CI. Passing is no hardware acceptance. How a real build uses the profile is proposed in [ADR-0012](../docs/adr/0012-esp32-toolchain-and-build-profiles.md).
