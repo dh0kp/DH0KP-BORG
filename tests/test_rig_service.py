@@ -133,3 +133,50 @@ class ServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RotServiceTests(unittest.TestCase):
+    def setUp(self):
+        from borg.adapters.hamlib import RotctldClient
+        from borg.adapters.rig_service import RotCommandService
+        self.fake = FakeDaemon().__enter__()
+        self.addCleanup(self.fake.__exit__)
+        self.clock = Clock()
+        self.lm = LeaseManager()
+        self.res = "rotor:main"
+        self.lease = self.lm.acquire(A, self.res, "control", self.clock.t, 60)
+        c = RotctldClient("127.0.0.1", self.fake.port, timeout=1.0)
+        self.addCleanup(c.close)
+        self.svc = RotCommandService(c, self.lm, self.res, clock=self.clock)
+        self.seq = 0
+
+    def env(self, op, **args):
+        self.seq += 1
+        return ev.make(A, self.res, self.lease.token, op, self.clock.t, self.seq, args=args)
+
+    def test_position_read(self):
+        self.assertEqual(self.svc.handle(self.env("get_position")),
+                         {"ok": True, "result": {"azimuth_deg": 0.0, "elevation_deg": 0.0}})
+        self.assertEqual(self.svc.allowed_ops, frozenset({"get_position"}))
+
+    def test_motion_never_reaches_rotor(self):
+        for op in ("move", "set_position", "set_pos", "park", "goto", "rotate", "set_azimuth"):
+            with self.subTest(op=op):
+                self.assertFalse(self.svc.handle(self.env(op, azimuth=90))["ok"])
+        self.assertTrue(all(x.split()[0].lstrip("+\\") == "p" for x in self.fake.received
+                            if x.split()), self.fake.received)
+
+    def test_stop_is_safe_noop(self):
+        r = self.svc.handle(ev.make(B, self.res, 999, "stop", self.clock.t, 1))
+        self.assertTrue(r["ok"])
+        self.assertIn("never moves", r["result"])
+        self.assertEqual(self.fake.received, [])
+
+    def test_constructor_checks(self):
+        from borg.adapters.rig_service import RotCommandService
+        with self.assertRaises(ValueError):
+            RotCommandService(self.svc.client, self.lm, "radio:r1")
+        with self.assertRaises(TypeError):
+            RotCommandService(object(), self.lm, self.res)
+        with self.assertRaises(TypeError):
+            RigCommandService(self.svc.client, self.lm, RES)  # a rotor client is no rig client

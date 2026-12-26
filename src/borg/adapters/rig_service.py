@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Command-envelope front for the rigctld adapter (#46, #1, ADR-0008).
+"""Command-envelope fronts for the rigctld and rotctld adapters (#46, #1, ADR-0008).
 
 `RigCommandService.handle(env)` runs `borg.identity.envelope.check()` and only
 then calls the read-only/tune-only `RigctldClient`. It never offers PTT: keying
@@ -14,23 +14,26 @@ from collections import deque
 
 from ..identity import envelope as ev
 from ..identity.lease import LeaseManager
-from .hamlib import HamlibError, RigctldClient
+from .hamlib import HamlibError, RigctldClient, RotctldClient
 
 READ_OPS = frozenset({"get_freq", "get_mode", "get_ptt"})
 TUNE_OPS = frozenset({"set_freq", "set_mode"})
+ROT_READ_OPS = frozenset({"get_position"})
 
 
-class RigCommandService:
-    def __init__(self, client: RigctldClient, leases: LeaseManager, resource: str,
+class _EnvelopeService:
+    """Common envelope front: check() first, then dispatch to a read/tune-only client."""
+
+    RESOURCE_PREFIX = ""
+    SAFE_RESULT = ""
+
+    def __init__(self, client, leases: LeaseManager, resource: str, allowed_ops: frozenset,
                  clock=time.time, journal_max: int = 1000):
-        if not isinstance(client, RigctldClient):
-            raise TypeError("client must be a RigctldClient")
-        if not (isinstance(resource, str) and resource.startswith("radio:")):
-            raise ValueError("resource must be a radio:… lease resource")
+        if not (isinstance(resource, str) and resource.startswith(self.RESOURCE_PREFIX)):
+            raise ValueError(f"resource must be a {self.RESOURCE_PREFIX}… lease resource")
         self.client, self.leases, self.resource, self.clock = client, leases, resource, clock
         self.replay = ev.ReplayGuard()
-        # Tune ops are offered only if the client itself was built with allow_tune=True.
-        self.allowed_ops = READ_OPS | (TUNE_OPS if client.allow_tune else frozenset())
+        self.allowed_ops = allowed_ops
         # (now, principal, op, outcome); bounded so a long-running service cannot grow it.
         self.journal: deque[tuple[float, str, str, str]] = deque(maxlen=journal_max)
 
@@ -53,7 +56,7 @@ class RigCommandService:
         op = env["op"]
         if op in ev.SAFE_OPS:
             self._log(now, env, "safe")
-            return {"ok": True, "result": "safe: this adapter never keys"}
+            return {"ok": True, "result": self.SAFE_RESULT}
         try:
             result = self._dispatch(op, env.get("args", {}))
         except (HamlibError, ValueError, TypeError) as e:
@@ -61,6 +64,22 @@ class RigCommandService:
             return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
         self._log(now, env, "ok")
         return {"ok": True, "result": result}
+
+    def _dispatch(self, op: str, args: dict):  # pragma: no cover - overridden
+        raise NotImplementedError
+
+
+class RigCommandService(_EnvelopeService):
+    RESOURCE_PREFIX = "radio:"
+    SAFE_RESULT = "safe: this adapter never keys"
+
+    def __init__(self, client: RigctldClient, leases: LeaseManager, resource: str,
+                 clock=time.time, journal_max: int = 1000):
+        if not isinstance(client, RigctldClient):
+            raise TypeError("client must be a RigctldClient")
+        # Tune ops are offered only if the client itself was built with allow_tune=True.
+        ops = READ_OPS | (TUNE_OPS if client.allow_tune else frozenset())
+        super().__init__(client, leases, resource, ops, clock, journal_max)
 
     def _dispatch(self, op: str, args: dict):
         c = self.client
@@ -78,4 +97,24 @@ class RigCommandService:
         if op == "set_mode":
             c.set_mode(args.get("mode"), args.get("passband_hz", 0))
             return None
+        raise ValueError(f"op {op!r} not implemented")  # unreachable: allowlist
+
+
+class RotCommandService(_EnvelopeService):
+    """rotctld behind the envelope: position read only. Motion is not released; `stop`
+    is accepted and does nothing, because this adapter never moves the rotor."""
+
+    RESOURCE_PREFIX = "rotor:"
+    SAFE_RESULT = "safe: this adapter never moves the rotor"
+
+    def __init__(self, client: RotctldClient, leases: LeaseManager, resource: str,
+                 clock=time.time, journal_max: int = 1000):
+        if not isinstance(client, RotctldClient):
+            raise TypeError("client must be a RotctldClient")
+        super().__init__(client, leases, resource, ROT_READ_OPS, clock, journal_max)
+
+    def _dispatch(self, op: str, args: dict):
+        if op == "get_position":
+            p = self.client.get_position()
+            return {"azimuth_deg": p.azimuth_deg, "elevation_deg": p.elevation_deg}
         raise ValueError(f"op {op!r} not implemented")  # unreachable: allowlist
