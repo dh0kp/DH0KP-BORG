@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from .model import ADIF_ATTRIBUTE_FIELDS, Entry, Kind, Path
+from .model import ADIF_ATTRIBUTE_FIELDS, Entry, Kind, Path, band_for_mhz
 
 ADIF_VERSION = "3.1.4"
 PROGRAM_ID = "BORG"
@@ -186,6 +186,16 @@ def record_to_entry(r: dict) -> Entry:
     else:
         rx, tx = freq_rx, freq
         used |= {"FREQ", "FREQ_RX"}
+    # BAND: consumed if it agrees with the band of the frequency that carries it
+    # (TX for a QSO, RX for an SWL report); a contradiction rejects the record. Without
+    # a usable frequency BAND stays in extra as the fallback that Entry.band reads.
+    band_mhz = rx if swl else (tx if tx is not None else rx)
+    derived = band_for_mhz(band_mhz)
+    if r.get("BAND") and derived is not None:
+        if r["BAND"].strip().lower() != derived:
+            raise ValueError(f"BAND {r['BAND']!r} does not match frequency {band_mhz} MHz "
+                             f"({derived})")
+        used.add("BAND")
     path = _path_from_record(r)
     return Entry(
         kind=Kind.SWL if swl else Kind.QSO_CANDIDATE,
