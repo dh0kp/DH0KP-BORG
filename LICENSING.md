@@ -5,8 +5,8 @@ Maintainer decisions of 2026-12-26 (#3): software and hardware first, documentat
 | Content | Licence | Text |
 |---------|---------|------|
 | Software: source code, tests, tools, firmware, build scripts | GPL-3.0-or-later | [LICENSE](LICENSE), [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
-| Own hardware design files (schematics, PCB, mechanical; adapter wiring and circuits in `hardware/adapters/`) | CERN-OHL-S-2.0 | [LICENSES/CERN-OHL-S-2.0.txt](LICENSES/CERN-OHL-S-2.0.txt) |
-| Documentation (`docs/`, `*.md` outside `LICENSES/`) | CC-BY-SA-4.0 | [LICENSES/CC-BY-SA-4.0.txt](LICENSES/CC-BY-SA-4.0.txt) |
+| Own hardware design files (schematics, PCB, mechanical; everything in `hardware/adapters/`, its `.md` files included: they are the circuit definition) | CERN-OHL-S-2.0 | [LICENSES/CERN-OHL-S-2.0.txt](LICENSES/CERN-OHL-S-2.0.txt) |
+| Documentation (`docs/`, `*.md` outside `LICENSES/` and `hardware/adapters/`) | CC-BY-SA-4.0 | [LICENSES/CC-BY-SA-4.0.txt](LICENSES/CC-BY-SA-4.0.txt) |
 | Data (`hardware/registry.json`, `hardware/boards/`, `hardware/builds/`, `contracts/` incl. `contracts/examples/` and `contracts/hqf-examples/`) | GPL-3.0-or-later, like the software | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 Source files carry SPDX headers:

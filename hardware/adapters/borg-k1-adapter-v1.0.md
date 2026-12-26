@@ -44,7 +44,7 @@ BLAU ─────────────────────────
   - The skeleton firmware of #22 does not configure it at all.
 - **Open:**
   - An independent hardware time limit for PTT (a monostable in the LED path) is not part of V1.0. It is tracked in #5.
-  - Polarity: the collector must go to the side that is positive at idle. Measure it first (checklist step 2).
+  - Polarity: the collector must go to the side that is positive at idle. Measure it first (checklist step 2); if it is not positive, stop and clarify.
 
 ## Stage B: TX audio (DAC1 to GRÜN)
 
@@ -73,7 +73,7 @@ GPIO34: clamp diodes to 3V3 and GND (e.g. BAT54S)
 - **Coupling:** C3 blocks any DC offset of the speaker amplifier.
 - **Level:** R5 against the bias network attenuates, and the signal is centred at 1.65 V. Use ADC1 with 11 dB attenuation.
 - **Protection:** R7 plus the clamp diodes protect the pin against peaks.
-- **Volume:** the volume knob sets the level. Measure it at the setting used (checklist step 4) and adjust R5 so the signal stays within about 0.3–2.7 V.
+- **Volume:** the volume knob sets the level. Measure it at the setting used (checklist step 3) and adjust R5 so the signal stays within about 0.3–2.7 V.
 - **Mute:** inserting the K1 plug normally mutes the internal speaker. Check this.
 
 ## Stage D: radio serial output (BRAUN to GPIO35)
@@ -83,7 +83,7 @@ BRAUN ──R8 1 kΩ── GPIO35   (clamp diodes to 3V3/GND, or a divider if BR
 ```
 
 - **Read only:** GPIO35 is input only, so the ESP32 can never drive this line. It is read with a UART RX through the GPIO matrix.
-- **High level unknown:** if measurement (step 5) shows more than 3.3 V, replace R8 with a divider (e.g. 1 kΩ / 2.2 kΩ).
+- **High level unknown:** if measurement (checklist step 4) shows more than 3.3 V, replace R8 with a divider (e.g. 1 kΩ / 2.2 kΩ).
 
 ## Stage E: radio voltage sense (GELB to GPIO36)
 
@@ -108,20 +108,31 @@ WEISS/GELB is both the radio's PTT input and its serial input. A UART TX on this
 
 ## Checklist before commissioning
 
-**No TX.** Steps 1–6 work with the antenna removed or a dummy load fitted, and none of them keys the radio. A PTT test with RF needs a separate operator GO after bench evidence (#30).
+**No step of this checklist keys the radio.** Steps 1, 5 and 6 are done with the radio switched **off**. Steps 2–4 only receive, with the radio on. Keying happens only in the separate section below.
 
 1. **Plug continuity (radio off, nothing connected).** Measure each 2.5 mm and 3.5 mm contact (tip, ring, sleeve) to its wire colour and record the result. Check that no two wires are shorted and that the shield drain touches no wire.
-2. **Idle DC (radio off and on, plug in, ESP32 not connected).** Measure WEISS/GELB, GRÜN, ROT, BRAUN and GELB against BLAU. For GELB, record the voltage with the radio off and with it on. WEISS/GELB must be positive, otherwise swap the collector and emitter of stage A.
-3. **PTT current, without RF.** The radio is off or has a dummy load. With an ammeter between WEISS/GELB and BLAU, the current must be within the phototransistor's rating. This step keys the radio, so it needs the dummy load and the operator's GO.
-4. **RX audio** on ROT at the volume used: the AC level in Vpp and the DC offset.
-5. **BRAUN** high level.
-6. **PTT stays inactive.** Connect the adapter to the ESP32, with the radio **off**, and measure collector–emitter of the optocoupler with an ohmmeter or diode test. It must stay open (high resistance) in each of these states:
+2. **Idle DC (radio off, then on and receiving; plug in; ESP32 not connected).** Measure WEISS/GELB, GRÜN, ROT, BRAUN and GELB against BLAU with a voltmeter only, never an ammeter or a short.
+   - **WEISS/GELB** must be positive against BLAU. If it is not, **stop and clarify**. Do not swap the optocoupler: a PC817 blocks only about 6 V in reverse.
+   - **GELB:** record the voltage with the radio off and on.
+3. **RX audio:** on ROT, at the volume used, record the AC level in Vpp and the DC offset.
+4. **BRAUN:** its high level.
+5. **PTT stays inactive (radio off).** Connect the adapter to the ESP32, keep the radio **off**, and measure the optocoupler's collector–emitter with an ohmmeter or diode test. It must stay open (high resistance):
    - during power-up;
    - while EN/RESET is held and after it is released;
    - while flashing (only with a flash GO);
    - after USB is unplugged;
    - with the skeleton firmware running.
+6. **S1 open:** with S1 open, collector to WEISS/GELB is open even when the LED is lit on purpose (radio off, LED driven from a bench supply through R1).
 
-   Record the results in an HQF bench report (#22, `borg.hqf-report`).
+Record steps 1–6 in an HQF bench report (#22, `borg.hqf-report`).
 
-Only after steps 1–6 pass, with a recorded evidence report, can #30 consider a TX test.
+## Needs a separate operator TX GO (#30): tests that key the radio
+
+The following tests are **not** part of commissioning. Each one needs:
+- the evidence from steps 1–6;
+- a dummy load on the antenna socket. **Never** key without a load: removing the antenna is not a substitute, and keying without a load can damage the power amplifier;
+- the operator's GO for exactly that test.
+
+- **PTT current:** put an ammeter between WEISS/GELB and BLAU. This short **keys the radio**. The current must be within the phototransistor's rating.
+- **PTT through stage A:** close S1 and let the firmware drive GPIO27 under a guard grant (#5).
+- **TX audio level:** adjust the R4 trimmer.

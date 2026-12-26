@@ -12,7 +12,8 @@
      "rule": "connect (operator correction 2026-12-26); sensed only through a 100 k / 22 k divider, never as supply for the ESP32 or the adapter"},
     {"colour": "GRUEN", "signal": "TX_AUDIO", "connect": true, "gpio": 25, "stage": "tx_audio",
      "rule": "radio mic input; DC-blocked, about 1:100 attenuated DAC1 audio"},
-    {"colour": "WEISS/GELB", "signal": "PTT / RADIO_RXD", "connect": true, "gpio": 27, "stage": "ptt",
+    {"colour": "WEISS/GELB", "signal": "PTT / RADIO_RXD", "connect": true, "terminal": null,
+     "via_stage": "ptt", "driven_by_gpio": 27,
      "rule": "only to the optocoupler collector, through the TX inhibit switch; never to an ESP32 pin; no UART TX in V1.0"},
     {"colour": "ROT", "signal": "RX_AUDIO", "connect": true, "gpio": 34, "stage": "rx_audio",
      "rule": "radio speaker output; DC-blocked, attenuated, biased to 1.65 V, clamped"},
@@ -31,14 +32,14 @@
     "active_when": "WEISS/GELB connected to BLAU",
     "inactive_at": ["boot", "reset", "brownout", "USB/power loss", "host or network loss",
                     "firmware crash", "TX inhibit switch open"],
-    "hardware_holds_off": "10 k pull-down on GPIO27; the LED needs about 1 V, a floating pin cannot light it",
+    "hardware_holds_off": "10 k pull-down on GPIO27; the LED needs about 1.1 V, a floating pin cannot light it",
     "programming_over_ptt_line": "not in V1.0: UART TX on WEISS/GELB would pull the line low with every start bit and could key the transmitter"
   },
   "open_measurements": ["K1 contact to wire colour (continuity, no shorts)",
                         "DC voltage and source of GELB (RADIO_VOUT) against BLAU, radio off and on",
                         "idle DC on WEISS/GELB, GRUEN, ROT, BRAUN, GELB against BLAU, radio on",
-                        "current from WEISS/GELB to BLAU when shorted (PTT current)",
+                        "current from WEISS/GELB to BLAU when shorted (PTT current; this keys the radio: only into a dummy load, with an operator TX GO, #30)",
                         "RX audio level on ROT at the volume used, and its DC offset",
                         "logic high level on BRAUN",
-                        "breakout terminal labels for GPIO25, 27, 34, 35, 3V3 and GND"]
+                        "breakout terminal labels for GPIO25, 27, 34, 35, 36, 3V3 and GND"]
 }

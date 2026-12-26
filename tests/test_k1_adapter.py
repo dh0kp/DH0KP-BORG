@@ -41,6 +41,21 @@ class K1AdapterTests(unittest.TestCase):
             if "gpio" in w:
                 self.assertEqual(by_name[w["stage"]], w["gpio"], w["colour"])
 
+    def test_ptt_wire_has_no_gpio(self):
+        # WEISS/GELB is switched by the optocoupler; no ESP32 pin may touch it.
+        w = next(w for w in WIRING["wires"] if w["colour"] == "WEISS/GELB")
+        self.assertNotIn("gpio", w)
+        self.assertIsNone(w["terminal"])
+        self.assertEqual((w["via_stage"], w["driven_by_gpio"]), ("ptt", 27))
+
+    def test_checklist_does_not_key(self):
+        doc = (ROOT / "hardware/adapters/borg-k1-adapter-v1.0.md").read_text()
+        checklist = doc[doc.index("## Checklist before commissioning"):doc.index("## Needs a separate")]
+        self.assertIn("No step of this checklist keys the radio", checklist)
+        self.assertNotIn("keys the radio**", checklist)
+        self.assertNotIn("ammeter between", checklist)
+        self.assertIn("Never", doc[doc.index("## Needs a separate"):])
+
     def test_ptt_rules(self):
         ptt = next(s for s in PINS["signals"] if s["name"] == "ptt")
         self.assertEqual((ptt["safety_class"], ptt["inactive_level"]), ("tx", "low"))
