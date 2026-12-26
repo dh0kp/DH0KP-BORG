@@ -38,7 +38,7 @@ def build_image(version: int, body: bytes, board: str | None = None) -> bytes:
         return MAGIC + int(version).to_bytes(4, "big") + bytes(body)
     b = board.encode("ascii")
     if not 0 < len(b) <= MAX_BOARD_ID:
-        raise ValueError("board id must be 1..64 ASCII characters")
+        raise ValueError(f"board id must be 1..{MAX_BOARD_ID} ASCII characters")
     return MAGIC2 + int(version).to_bytes(4, "big") + bytes([len(b)]) + b + bytes(body)
 
 
@@ -103,7 +103,7 @@ class OtaManager:
         if board_profile is not None and not (isinstance(board_profile, str)
                                               and 0 < len(board_profile) <= MAX_BOARD_ID
                                               and board_profile.isascii()):
-            raise ValueError("board_profile must be 1..64 ASCII characters")
+            raise ValueError(f"board_profile must be 1..{MAX_BOARD_ID} ASCII characters")
         if type(max_image_bytes) is not int or max_image_bytes <= HEADER_LEN:
             raise ValueError("max_image_bytes must be an int larger than the header")
         self.board_profile = board_profile

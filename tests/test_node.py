@@ -533,10 +533,6 @@ class ProfileTests(unittest.TestCase):
             manifest_for("audio-ptt", "BORG-NODE-01", date=DATE)  # no guard_ref (S2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OtaBoardBindingTests(unittest.TestCase):
     """N17: an image for another board, or without a board, is refused (#22)."""
     BOARD = "ESP32-CLASSIC-4M-UFL"
@@ -628,3 +624,7 @@ class OtaBoardBindingTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     slot_limit(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
