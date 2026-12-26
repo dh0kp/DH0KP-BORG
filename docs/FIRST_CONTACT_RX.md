@@ -101,3 +101,4 @@ Limits:
 - **Ambiguous candidate or no callsign:** an **RX event** without a callsign. The readings go only into `notes`, as text for the operator, cut at 200 characters.
 - **Never a QSO:** no QSO or QSO candidate, no transmit frequency, no operator confirmation. A QSO is still made only by the operator with `Logbook.confirm_qso`.
 - **Duplicates:** `record` leaves out an SWL entry whose call, band, mode and start minute are already in the logbook (as an entry of any kind, a QSO included) or earlier in the same transcript (`skip_duplicates=False` turns this off). RX events without a callsign are never merged.
+- **Command line:** `PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc 2026-12-27T18:30:00Z --freq-mhz 438.95 --mode FM (--text "…" | --stdin) [--dry-run]`. It prints the ids of the new entries. `--dry-run` prints kind, call, confidence and note, and stores nothing. A transcript may have at most 10,000 characters.

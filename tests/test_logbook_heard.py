@@ -149,5 +149,81 @@ class HeardTests(unittest.TestCase):
         self.assertEqual(lb.entries(), [])
 
 
+class AddHeardCliTests(unittest.TestCase):
+    def run_cli(self, *argv, stdin=""):
+        import contextlib
+        import io
+        from borg.logbook.__main__ import main
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(pathlib.Path(self.tmp.name) / "log.sqlite")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def entries(self):
+        lb = Logbook(self.db)
+        try:
+            return lb.entries()
+        finally:
+            lb.close()
+
+    def test_add_heard_text(self):
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--freq-mhz", "145.5",
+                                    "--mode", "fm", "--text", CLEAR + " and " + AMBIGUOUS)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.split()), 2)
+        es = self.entries()
+        self.assertEqual(sorted(e.kind.value for e in es), ["rx_event", "swl"])
+        self.assertEqual({e.mode for e in es}, {"FM"})
+        self.assertEqual({e.source for e in es}, {"asr"})
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--freq-mhz", "145.5",
+                                    "--mode", "FM", "--text", CLEAR)
+        self.assertEqual((code, out), (0, ""))          # duplicate skipped
+
+    def test_stdin_and_dry_run(self):
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin",
+                                    "--dry-run", stdin=AMBIGUOUS)
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("rx_event\t\t0.350\t"))
+        self.assertEqual(self.entries(), [])
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin", stdin=CLEAR)
+        self.assertEqual(code, 0)
+        self.assertEqual([e.call for e in self.entries()], ["DL1ABC"])
+
+    def test_refusals(self):
+        for argv, stdin, expect in (
+                (("--text", "  "), "", "empty transcript"),
+                (("--stdin",), "x" * 10_001, "longer than"),
+                (("--text", CLEAR, "--freq-mhz", "-1"), "", "error"),
+        ):
+            with self.subTest(expect=expect):
+                code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", AT, *argv,
+                                            stdin=stdin)
+                self.assertEqual(code, 1)
+                self.assertIn(expect, err)
+        code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", "yesterday",
+                                    "--text", CLEAR)
+        self.assertEqual(code, 1)
+        with self.assertRaises(SystemExit):
+            self.run_cli("--db", self.db, "add-heard", "--utc", AT)          # no source
+        with self.assertRaises(SystemExit):
+            self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--text", "x", "--stdin")
+        self.assertEqual(self.entries(), [])
+
+    def test_no_qso_command(self):
+        from borg.logbook import __main__ as cli
+        src = pathlib.Path(cli.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("confirm_qso", src)
+        self.assertNotIn("Kind.QSO", src)
+
+
 if __name__ == "__main__":
     unittest.main()
