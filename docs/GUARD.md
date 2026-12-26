@@ -6,11 +6,11 @@ It is no physical validation, and no RF transmission or motor movement was perfo
 ## TX/PTT
 ```mermaid
 stateDiagram-v2
-  [*] --> INHIBITED: boot / reset
+  [*] --> INHIBITED: boot / reset (LOCKOUT is kept)
   INHIBITED --> ARMED: authorize(local)
   ARMED --> KEYED: request_ptt and link alive and no HW inhibit
-  KEYED --> ARMED: release_ptt
-  KEYED --> INHIBITED: link lost / HW inhibit
+  KEYED --> ARMED: release_ptt / interlock
+  KEYED --> INHIBITED: link lost / HW inhibit / arm time-out / revoke
   KEYED --> LOCKOUT: TX time-out
   ARMED --> INHIBITED: arm time-out / revoke / HW inhibit
   LOCKOUT --> INHIBITED: local_clear_lockout(local)
@@ -19,23 +19,24 @@ stateDiagram-v2
 ## Actuator (rotor)
 ```mermaid
 stateDiagram-v2
-  [*] --> STOPPED: boot / reset
-  STOPPED --> ENABLED: enable(local)
-  ENABLED --> MOVING: move(dir) and link alive and limit free and dead time elapsed and not keyed
-  MOVING --> ENABLED: stop / limit / reverse request / TX keyed
+  [*] --> STOPPED: boot / reset (LOCKOUT is kept)
+  STOPPED --> ENABLED: enable(local) and e-stop released
+  ENABLED --> MOVING: move(dir) and link alive and limit free and dead time elapsed and no interlock
+  MOVING --> ENABLED: stop / limit / reverse request / interlock
   MOVING --> STOPPED: link lost / motion time-out
   ENABLED --> STOPPED: enable time-out / disable
-  STOPPED --> LOCKOUT: e-stop (from any state)
-  LOCKOUT --> STOPPED: local_clear_lockout(local)
+  STOPPED --> LOCKOUT: e-stop pressed (from any state)
+  LOCKOUT --> STOPPED: e-stop released and local_clear_lockout(local)
 ```
 
 ## Rules
 1. Default after boot, reset or brown-out: PTT released, motor stopped. A reset also counts as a link loss.
+   After a reset, HW inhibit, limit switches and e-stop are *unknown and treated as active* until their input levels are read again (`set_hw_inhibit`, `set_limit`, `set_estop`). The reverse dead time applies to both directions, because the motor may still be running down.
 2. Only a local source (`"local"`: physical control at the node) can authorize TX, enable the motor or clear a lockout. Network and API sources can at most request PTT or motion inside a valid local authorization.
 3. Faults (link watchdog, time-outs, hardware inhibit, limit switch, e-stop) switch the output off at once. Clearing a fault never switches it on again.
-4. A TX time-out latches a lockout by default. An e-stop always does.
+4. A TX time-out latches a lockout by default. An e-stop always does. A lockout survives reset. Firmware must keep it in reset-surviving storage (RTC/NVS) or treat every cold boot as locked out. A motor lockout is cleared locally, and only once the e-stop input reads released.
 5. Direction change: stop first, then wait the dead time (`reverse_dead_time_s`). Both directions are never driven at once.
-6. Optional mutual interlock: no rotor movement while PTT is keyed.
+6. Mutual interlock (`couple(tx, motor)`): no keying while the rotor moves and no motion while keyed. Output properties re-check inhibits and interlocks on every read, so they react without waiting for a `tick()`. If both would ever be active at once, both read off.
 7. A clock that runs backwards counts as a fault and fails safe.
 
 Default timeouts (`TxConfig`, `MotorConfig`) are placeholders, not measured values. Each station sets and documents them for its legal and technical situation.

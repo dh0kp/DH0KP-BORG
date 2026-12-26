@@ -7,24 +7,31 @@ does not depend on this software (see docs/GUARD.md).
 
 Invariants (tested in tests/test_guard.py):
   * After construction or reset() the output is OFF: PTT released, motor stopped.
+  * After reset() every physical safety input (HW inhibit, limit switches,
+    e-stop) is UNKNOWN and treated as ACTIVE until it is read again.
+  * A latched lockout survives reset(); only a local clear removes it.
   * Only a LOCAL source can authorize; network sources can at most request.
-  * Any fault (link loss, timeout, hardware inhibit, e-stop, limit) turns the
-    output OFF immediately; nothing turns it ON implicitly.
-  * Outputs are re-evaluated on every call, including tick().
+  * Any fault (link loss, timeout, hardware inhibit, e-stop, limit, interlock)
+    turns the output OFF; nothing turns it ON implicitly.
+  * The output properties (`ptt`, `drive`) re-check inhibits and interlocks on
+    every read, so a coupled guard never sees a stale ON output.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Callable, Optional
 
 LOCAL = "local"
+
+Interlock = Optional[Callable[[], bool]]  # returns True while the output must stay off
 
 
 class TxState(str, Enum):
     INHIBITED = "inhibited"   # default: receive only
     ARMED = "armed"           # locally authorized, not keyed
     KEYED = "keyed"           # PTT asserted
-    LOCKOUT = "lockout"       # fault latched; needs local reset
+    LOCKOUT = "lockout"       # fault latched; needs local clear
 
 
 class MotorState(str, Enum):
@@ -44,7 +51,7 @@ class TxConfig:
     arm_timeout_s: float = 300.0        # local authorization expires
     tx_timeout_s: float = 120.0         # time-out timer per keying
     link_timeout_s: float = 2.0         # watchdog for the control link
-    lockout_on_tx_timeout: bool = True  # TOT latches until local reset
+    lockout_on_tx_timeout: bool = True  # TOT latches until local clear
 
     def __post_init__(self):
         for name in ("arm_timeout_s", "tx_timeout_s", "link_timeout_s"):
@@ -57,7 +64,7 @@ class MotorConfig:
     enable_timeout_s: float = 300.0
     motion_timeout_s: float = 60.0      # maximum single move
     link_timeout_s: float = 2.0
-    reverse_dead_time_s: float = 1.0    # pause before reversing direction
+    reverse_dead_time_s: float = 1.0    # pause before reversing, and after reset
 
     def __post_init__(self):
         for name in ("enable_timeout_s", "motion_timeout_s", "link_timeout_s"):
@@ -78,24 +85,35 @@ class _Base:
 class TxGuard(_Base):
     """PTT guard. `ptt` is the only output; it must drive the keying line."""
 
-    def __init__(self, config: TxConfig | None = None, now: float = 0.0):
+    def __init__(self, config: TxConfig | None = None, now: float = 0.0,
+                 interlock: Interlock = None):
         super().__init__()
         self.config = config or TxConfig()
+        self.interlock = interlock
+        self.state = TxState.INHIBITED
         self.reset(now, reason="boot")
 
     # -- state -----------------------------------------------------------
     def reset(self, now: float, reason: str = "reset") -> None:
-        """Boot/reset: always INHIBITED, link considered lost."""
-        self.state = TxState.INHIBITED
+        """Boot/reset: never keyed, link lost, HW inhibit unknown (= active).
+
+        A LOCKOUT is preserved: firmware must keep it in reset-surviving
+        storage (e.g. RTC/NVS) or treat every cold boot as a lockout.
+        """
+        if self.state is not TxState.LOCKOUT:
+            self.state = TxState.INHIBITED
         self.armed_at = None
         self.keyed_at = None
         self.last_heartbeat = None
-        self.hw_inhibit = False
-        self._log(now, f"reset:{reason}")
+        self.hw_inhibit = True  # unknown until set_hw_inhibit() reports the input
+        self._log(now, f"reset:{reason}:{self.state.value}")
+
+    def _blocked(self) -> bool:
+        return self.hw_inhibit or (self.interlock is not None and self.interlock())
 
     @property
     def ptt(self) -> bool:
-        return self.state is TxState.KEYED
+        return self.state is TxState.KEYED and not self._blocked()
 
     def _link_ok(self, now: float) -> bool:
         return (self.last_heartbeat is not None
@@ -115,6 +133,7 @@ class TxGuard(_Base):
         self.tick(now)
 
     def set_hw_inhibit(self, active: bool, now: float) -> None:
+        """Report the current level of the hardware inhibit input."""
         self.hw_inhibit = bool(active)
         self.tick(now)
 
@@ -134,13 +153,14 @@ class TxGuard(_Base):
         return True
 
     def revoke(self, now: float) -> None:
-        self._drop(now, TxState.INHIBITED, "revoked")
+        if self.state is not TxState.LOCKOUT:
+            self._drop(now, TxState.INHIBITED, "revoked")
 
     def request_ptt(self, source: str, now: float) -> bool:
         self.tick(now)
         if self.state is TxState.KEYED:
-            return True
-        if self.state is not TxState.ARMED or self.hw_inhibit or not self._link_ok(now):
+            return self.ptt
+        if self.state is not TxState.ARMED or self._blocked() or not self._link_ok(now):
             self._log(now, f"deny-ptt:{source}")
             return False
         self.state = TxState.KEYED
@@ -161,17 +181,19 @@ class TxGuard(_Base):
         return True
 
     def tick(self, now: float) -> None:
-        """Evaluate timeouts and inhibits. Call periodically."""
+        """Evaluate timeouts, inhibits and interlocks. Call periodically."""
         if self.state in (TxState.INHIBITED, TxState.LOCKOUT):
             return
         if self.hw_inhibit:
             self._drop(now, TxState.INHIBITED, "hw-inhibit")
             return
         if self.state is TxState.KEYED:
-            if not self._link_ok(now):
+            if self.interlock is not None and self.interlock():
+                self._drop(now, TxState.ARMED, "interlock")
+            elif not self._link_ok(now):
                 self._drop(now, TxState.INHIBITED, "link-lost")
                 return
-            if now - self.keyed_at >= self.config.tx_timeout_s or now < self.keyed_at:
+            elif now - self.keyed_at >= self.config.tx_timeout_s or now < self.keyed_at:
                 to = TxState.LOCKOUT if self.config.lockout_on_tx_timeout else TxState.INHIBITED
                 self._drop(now, to, "tx-timeout")
                 return
@@ -181,41 +203,55 @@ class TxGuard(_Base):
 
 
 class MotorGuard(_Base):
-    """Actuator guard. Outputs: `drive` is None (stopped) or a Direction."""
+    """Actuator guard. Output: `drive` is None (stopped) or a Direction."""
 
     def __init__(self, config: MotorConfig | None = None, now: float = 0.0,
-                 tx_guard: TxGuard | None = None):
+                 interlock: Interlock = None):
         super().__init__()
         self.config = config or MotorConfig()
-        self.tx_guard = tx_guard  # optional mutual interlock: no motion while keyed
+        self.interlock = interlock
+        self.state = MotorState.STOPPED
         self.reset(now, reason="boot")
 
     def reset(self, now: float, reason: str = "reset") -> None:
-        self.state = MotorState.STOPPED
+        """Boot/reset: stopped; limits and e-stop unknown (= active); dead time
+        applies to every direction, since the motor may still be running down.
+        A LOCKOUT is preserved (see TxGuard.reset)."""
+        if self.state is not MotorState.LOCKOUT:
+            self.state = MotorState.STOPPED
         self.direction = None
         self.enabled_at = None
         self.moving_since = None
         self.stopped_at = now
         self.last_direction = None
+        self.dead_all = True  # dead time for both directions after reset
         self.last_heartbeat = None
-        self.limits = {Direction.CW: False, Direction.CCW: False}
-        self.estop = False
-        self._log(now, f"reset:{reason}")
+        self.limits = {Direction.CW: True, Direction.CCW: True}
+        self.estop = True
+        self._log(now, f"reset:{reason}:{self.state.value}")
+
+    def _blocked(self) -> bool:
+        return self.estop or (self.interlock is not None and self.interlock())
 
     @property
     def drive(self):
-        return self.direction if self.state is MotorState.MOVING else None
+        if self.state is not MotorState.MOVING or self._blocked() or self.limits[self.direction]:
+            return None
+        return self.direction
 
     def _link_ok(self, now: float) -> bool:
         return (self.last_heartbeat is not None
                 and 0 <= now - self.last_heartbeat <= self.config.link_timeout_s)
 
-    def _tx_blocks(self) -> bool:
-        return self.tx_guard is not None and self.tx_guard.ptt
+    def _in_dead_time(self, d: Direction, now: float) -> bool:
+        if now - self.stopped_at >= self.config.reverse_dead_time_s:
+            return False
+        return self.dead_all or (self.last_direction is not None and self.last_direction is not d)
 
     def _stop(self, now: float, to: MotorState, reason: str) -> None:
         if self.state is MotorState.MOVING:
             self.last_direction = self.direction
+            self.dead_all = False
             self.stopped_at = now
         if self.state is not to:
             self._log(now, f"{self.state.value}->{to.value}:{reason}")
@@ -229,25 +265,33 @@ class MotorGuard(_Base):
         self.last_heartbeat = now
         self.tick(now)
 
-    def set_limit(self, direction: Direction, active: bool, now: float) -> None:
+    def set_limit(self, direction, active: bool, now: float) -> None:
+        """Report the current level of one limit switch input."""
         self.limits[Direction(direction)] = bool(active)
         self.tick(now)
 
-    def emergency_stop(self, now: float) -> None:  # immediate, from any state
-        self.estop = True
+    def set_estop(self, active: bool, now: float) -> None:
+        """Report the current level of the e-stop input. Pressing latches a
+        lockout; releasing only allows a later local clear."""
+        self.estop = bool(active)
+        if self.estop:
+            self._stop(now, MotorState.LOCKOUT, "e-stop")
+        self.tick(now)
+
+    def emergency_stop(self, now: float) -> None:
+        """Software e-stop: latch a lockout from any state (input level unchanged)."""
         self._stop(now, MotorState.LOCKOUT, "e-stop")
 
     def local_clear_lockout(self, source: str, now: float) -> bool:
         self.tick(now)
-        if source != LOCAL or self.state is not MotorState.LOCKOUT:
+        if source != LOCAL or self.state is not MotorState.LOCKOUT or self.estop:
             return False
-        self.estop = False
         self._stop(now, MotorState.STOPPED, "lockout-cleared")
         return True
 
     def enable(self, source: str, now: float) -> bool:
         self.tick(now)
-        if source != LOCAL or self.state is MotorState.LOCKOUT:
+        if source != LOCAL or self.state is MotorState.LOCKOUT or self.estop:
             self._log(now, f"deny-enable:{source}")
             return False
         if self.state is MotorState.STOPPED:
@@ -257,21 +301,21 @@ class MotorGuard(_Base):
         return True
 
     def disable(self, now: float) -> None:
-        self._stop(now, MotorState.STOPPED, "disabled")
+        if self.state is not MotorState.LOCKOUT:
+            self._stop(now, MotorState.STOPPED, "disabled")
 
     def move(self, direction, source: str, now: float) -> bool:
         self.tick(now)
         d = Direction(direction)
         if self.state is MotorState.MOVING and self.direction is d:
-            return True
+            return self.drive is d
         if self.state is MotorState.MOVING:  # reversal: stop first, honour dead time
             self._stop(now, MotorState.ENABLED, "reverse-request")
             self._log(now, f"deny-move:{source}:reverse-dead-time")
             return False
         ok = (self.state is MotorState.ENABLED and self._link_ok(now)
-              and not self.limits[d] and not self._tx_blocks()
-              and not (self.last_direction is not None and self.last_direction is not d
-                       and now - self.stopped_at < self.config.reverse_dead_time_s))
+              and not self.limits[d] and not self._blocked()
+              and not self._in_dead_time(d, now))
         if not ok:
             self._log(now, f"deny-move:{source}:{d.value}")
             return False
@@ -289,17 +333,30 @@ class MotorGuard(_Base):
     def tick(self, now: float) -> None:
         if self.state in (MotorState.STOPPED, MotorState.LOCKOUT):
             return
+        if self.estop:
+            self._stop(now, MotorState.LOCKOUT, "e-stop")
+            return
         if self.state is MotorState.MOVING:
             if not self._link_ok(now):
                 self._stop(now, MotorState.STOPPED, "link-lost")
                 return
             if self.limits[self.direction]:
                 self._stop(now, MotorState.ENABLED, "limit")
-            elif self._tx_blocks():
-                self._stop(now, MotorState.ENABLED, "tx-interlock")
+            elif self.interlock is not None and self.interlock():
+                self._stop(now, MotorState.ENABLED, "interlock")
             elif now - self.moving_since >= self.config.motion_timeout_s or now < self.moving_since:
                 self._stop(now, MotorState.STOPPED, "motion-timeout")
                 return
         if self.enabled_at is not None and (now - self.enabled_at >= self.config.enable_timeout_s
                                             or now < self.enabled_at):
             self._stop(now, MotorState.STOPPED, "enable-timeout")
+
+
+def couple(tx: TxGuard, motor: MotorGuard) -> None:
+    """Mutual interlock: no keying while the motor moves and vice versa.
+
+    Uses the raw states (not the outputs) to avoid recursion. If both are ever
+    active at once, both outputs read OFF.
+    """
+    tx.interlock = lambda: motor.state is MotorState.MOVING
+    motor.interlock = lambda: tx.state is TxState.KEYED
