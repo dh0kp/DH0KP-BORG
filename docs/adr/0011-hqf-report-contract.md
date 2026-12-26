@@ -18,5 +18,7 @@ The operator's HQF plan (#22) asks for a versioned, structured PASS/FAIL/SKIP re
 
 ## Consequences
 - **The scan is a heuristic.** It reduces accidents; it does not prove that a report holds no identifying data. Review stays the gate.
+  - A dump split into pieces of 32 hex digits still passes; the limits only make that harder.
+  - In the other direction, any 12-digit number counts as a MAC address, and any 8 or more hex bytes separated by spaces or colons count as a dump. A report has to write such numbers differently.
 - **Long hex values are refused,** even harmless ones, outside the build hash. A real need for one is a new contract version.
 - **No JSON Schema file yet;** the rules live in `borg.hqf`.

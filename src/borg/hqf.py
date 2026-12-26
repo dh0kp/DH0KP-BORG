@@ -44,17 +44,18 @@ BUILD_HASH = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 # Identifying or raw content that must never be in a report (#22).
 FORBIDDEN = [
-    (re.compile(r"(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b"), "a MAC address"),
-    (re.compile(r"(?i)\b[0-9a-f]{12}\b|\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b"),
-     "a MAC address"),
-    (re.compile(r"(?i)\bmac[_ ]?crc\b"), "a MAC CRC"),
-    (re.compile(r"/dev/|\bCOM[0-9]+\b|\\\\\.\\"), "a local device path"),
-    (re.compile(r"(?i)\busb-\S+-if[0-9]{2}|\bserial([ _-]?(number|no))?\s*[:=]"),
-     "a USB serial number"),
     # Only firmware.build_hash may hold a long hex run (it is not scanned); anywhere
     # else 33+ hex digits or 44+ base64 characters count as a raw dump, so a dump
     # cannot be split into hash-sized pieces either.
-    (re.compile(r"[0-9A-Fa-f]{33,}|[A-Za-z0-9+/]{44,}={0,2}"), "a raw dump"),
+    (re.compile(r"[0-9A-Fa-f]{33,}|[A-Za-z0-9+/]{44,}={0,2}"
+                r"|\b[0-9A-Fa-f]{2}([ :][0-9A-Fa-f]{2}){7,}\b"), "a raw dump"),
+    (re.compile(r"(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b"), "a MAC address"),
+    (re.compile(r"(?i)\b[0-9a-f]{12}\b|\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b"
+                r"|\b[0-9a-f]{2}( [0-9a-f]{2}){5}\b"), "a MAC address"),
+    (re.compile(r"(?i)\bmac[_ ]?crc\b"), "a MAC CRC"),
+    (re.compile(r"/dev/|\bCOM[0-9]+\b|\\\\\.\\"), "a local device path"),
+    (re.compile(r"(?i)\busb-\S+-if[0-9]{2}|\busb-\S*_[0-9a-z]{4,}"
+                r"|\bserial([ _-]?(number|no))?\s*[:=]"), "a USB serial number"),
 ]
 
 
