@@ -14,8 +14,8 @@ import struct
 import wave
 from dataclasses import dataclass, field
 
-from .ax25 import BAUD, CONTROL_UI, MARK_HZ, PID_NO_L3, SPACE_HZ, Ax25Error, Frame, crc16_x25, \
-    decode_address
+from .ax25 import BAUD, CONTROL_UI, MARK_HZ, MAX_DIGIS, PID_NO_L3, SPACE_HZ, Ax25Error, Digi, \
+    Frame, crc16_x25, decode_address, h_bit
 
 MIN_FRAME = 7 + 7 + 2 + 2  # two addresses, control, PID, FCS
 MAX_FRAME = 7 * 10 + 2 + 256 + 2
@@ -120,19 +120,30 @@ def _frames_from_bits(bits: list[int], stats: DecodeStats) -> list[bytes]:
 
 
 def parse_ui(raw: bytes) -> Frame:
-    """Check FCS and parse a UI frame without digipeaters."""
+    """Check FCS and parse a UI frame with up to eight digipeater addresses."""
     if len(raw) < MIN_FRAME:
         raise Ax25Error("frame too short")
     body, fcs = raw[:-2], int.from_bytes(raw[-2:], "little")
     if crc16_x25(body) != fcs:
         raise Ax25Error("bad FCS")
     dest, dssid, dlast = decode_address(body[0:7])
-    src, sssid, slast = decode_address(body[7:14])
-    if dlast or not slast:
-        raise Ax25Error("digipeater paths are not supported")
-    if body[14] != CONTROL_UI or body[15] != PID_NO_L3:
+    if dlast:
+        raise Ax25Error("address field ends after the destination")
+    src, sssid, last = decode_address(body[7:14])
+    path: list[Digi] = []
+    pos = 14
+    while not last:
+        if len(path) == MAX_DIGIS:
+            raise Ax25Error(f"more than {MAX_DIGIS} digipeaters")
+        if pos + 7 > len(body) - 2:
+            raise Ax25Error("address field runs past the frame")
+        call, ssid, last = decode_address(body[pos:pos + 7])
+        path.append(Digi(call, ssid, h_bit(body[pos:pos + 7])))
+        pos += 7
+    if len(body) < pos + 2 or body[pos] != CONTROL_UI or body[pos + 1] != PID_NO_L3:
         raise Ax25Error("not a UI frame with PID F0")
-    return Frame(src=src, dest=dest, info=bytes(body[16:]), src_ssid=sssid, dest_ssid=dssid)
+    return Frame(src=src, dest=dest, info=bytes(body[pos + 2:]), src_ssid=sssid,
+                 dest_ssid=dssid, path=tuple(path))
 
 
 def decode_samples(samples, rate: int, stats: DecodeStats | None = None) -> list[Frame]:

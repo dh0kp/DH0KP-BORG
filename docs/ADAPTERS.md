@@ -136,5 +136,19 @@ Checks (`tests/test_afsk_demod.py`):
 
 Limits:
 - **Receive only:** samples and files only, no live audio device yet.
-- **UI frames only:** frames without digipeater paths. APRS content is not parsed.
+- **UI frames only:** with PID F0. APRS content is not parsed.
 - **No fixed sensitivity:** there is no measured threshold for weak signals, and the receiver has not been compared with Dire Wolf on real recordings.
+
+### Digipeater paths (#46)
+
+`Frame.path` holds up to eight `Digi(call, ssid, repeated)` entries.
+- **Encoding:** the encoder sets the last-address bit on the final address and the H bit for each repeated hop.
+- **TNC2 line:** a `*` follows the last digipeater that has repeated, as in `Q0TEST>APZBRG,Q1DIGI*,WIDE2-1:…`.
+- **Validation:** a hop marked repeated after an unrepeated one is refused.
+- **Parsing:** `parse_ui` reads the path and refuses more than eight digipeaters, an address field without an end bit, and a destination marked as last.
+
+Checked on the hosted CI runner both ways:
+- **Their signal, our decoder:** Dire Wolf `gen_packets` writes frames with `WIDE1-1,WIDE2-1` and with a repeated hop, and our receiver decodes them.
+- **Our signal, their decoder:** Dire Wolf `atest` decodes our frames to the same TNC2 lines.
+
+This is about reading and writing paths only. BORG does not act as a digipeater and does not retransmit anything.

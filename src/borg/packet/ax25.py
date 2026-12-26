@@ -22,6 +22,7 @@ MARK_HZ, SPACE_HZ, BAUD = 1200.0, 2200.0, 1200
 FLAG = 0x7E
 CONTROL_UI, PID_NO_L3 = 0x03, 0xF0
 MAX_INFO = 256
+MAX_DIGIS = 8
 _CALL = re.compile(r"[A-Z0-9]{1,6}")
 
 
@@ -29,21 +30,27 @@ class Ax25Error(ValueError):
     pass
 
 
-def encode_address(call: str, ssid: int = 0, last: bool = False) -> bytes:
-    """Seven-byte AX.25 address field: callsign shifted left, SSID byte."""
+def encode_address(call: str, ssid: int = 0, last: bool = False, h_bit: bool = False) -> bytes:
+    """Seven-byte AX.25 address field: callsign shifted left, SSID byte. `h_bit` is
+    bit 7 of the SSID byte: "has been repeated" for a digipeater address."""
     if not isinstance(call, str) or not _CALL.fullmatch(call):
         raise Ax25Error(f"AX.25 callsign must be 1-6 of A-Z 0-9, got {call!r}")
     if not isinstance(ssid, int) or isinstance(ssid, bool) or not 0 <= ssid <= 15:
         raise Ax25Error("SSID must be 0..15")
     body = bytes(ord(c) << 1 for c in call.ljust(6))
-    return body + bytes([0x60 | (ssid << 1) | (1 if last else 0)])
+    return body + bytes([(0x80 if h_bit else 0) | 0x60 | (ssid << 1) | (1 if last else 0)])
 
 
 def decode_address(b: bytes) -> tuple[str, int, bool]:
+    """(callsign, SSID, last-address bit). See `h_bit` for bit 7."""
     if len(b) != 7:
         raise Ax25Error("address field must be 7 bytes")
     call = "".join(chr(x >> 1) for x in b[:6]).rstrip()
     return call, (b[6] >> 1) & 0x0F, bool(b[6] & 1)
+
+
+def h_bit(b: bytes) -> bool:
+    return bool(b[6] & 0x80)
 
 
 def crc16_x25(data: bytes) -> int:
@@ -57,28 +64,57 @@ def crc16_x25(data: bytes) -> int:
 
 
 @dataclass(frozen=True)
+class Digi:
+    """One digipeater address of the path; `repeated` is its H bit."""
+    call: str
+    ssid: int = 0
+    repeated: bool = False
+
+    def __post_init__(self):
+        encode_address(self.call, self.ssid)   # validates call and SSID
+
+    def label(self) -> str:
+        return self.call + (f"-{self.ssid}" if self.ssid else "")
+
+
+@dataclass(frozen=True)
 class Frame:
-    """An AX.25 UI frame without digipeaters."""
+    """An AX.25 UI frame, optionally with up to eight digipeater addresses."""
     src: str
     dest: str
     info: bytes
     src_ssid: int = 0
     dest_ssid: int = 0
+    path: tuple[Digi, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.info, (bytes, bytearray)) or len(self.info) > MAX_INFO:
             raise Ax25Error(f"info must be bytes, at most {MAX_INFO}")
+        if not isinstance(self.path, tuple) or not all(isinstance(d, Digi) for d in self.path):
+            raise Ax25Error("path must be a tuple of Digi")
+        if len(self.path) > MAX_DIGIS:
+            raise Ax25Error(f"at most {MAX_DIGIS} digipeaters")
+        rep = [d.repeated for d in self.path]
+        if rep != sorted(rep, reverse=True):
+            raise Ax25Error("a digipeater can only be marked repeated if all before it are")
 
     def tnc2(self) -> str:
+        """TNC2 monitor format; `*` after the last digipeater that has repeated."""
         s = self.src + (f"-{self.src_ssid}" if self.src_ssid else "")
         d = self.dest + (f"-{self.dest_ssid}" if self.dest_ssid else "")
-        return f"{s}>{d}:{bytes(self.info).decode('ascii', 'replace')}"
+        last_rep = max((i for i, x in enumerate(self.path) if x.repeated), default=-1)
+        hops = "".join("," + x.label() + ("*" if i == last_rep else "")
+                       for i, x in enumerate(self.path))
+        return f"{s}>{d}{hops}:{bytes(self.info).decode('ascii', 'replace')}"
 
 
 def frame_bytes(f: Frame) -> bytes:
     """Address, control, PID, info and FCS (low byte first); no flags."""
-    body = (encode_address(f.dest, f.dest_ssid) + encode_address(f.src, f.src_ssid, last=True)
-            + bytes([CONTROL_UI, PID_NO_L3]) + bytes(f.info))
+    n = len(f.path)
+    addr = encode_address(f.dest, f.dest_ssid) + encode_address(f.src, f.src_ssid, last=n == 0)
+    for i, d in enumerate(f.path):
+        addr += encode_address(d.call, d.ssid, last=i == n - 1, h_bit=d.repeated)
+    body = addr + bytes([CONTROL_UI, PID_NO_L3]) + bytes(f.info)
     return body + struct.pack("<H", crc16_x25(body))
 
 
