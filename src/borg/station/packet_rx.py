@@ -112,6 +112,19 @@ class PacketCapture:
                         str(f.dest_ssid), e.start_utc.isoformat()))
         return replace(e, id=str(uuid.uuid5(_ID_NS, key)))
 
+    def capture_timed(self, timed, start_utc: datetime) -> list[str]:
+        """Log frames from `borg.packet.decode_samples_timed`; `start_utc` is the
+        time of the first sample. Each frame is logged at the time its closing
+        flag ended. Returns the ids of new entries."""
+        if start_utc.tzinfo is None:
+            raise ValueError("start_utc must be timezone-aware")
+        ids = []
+        for t in timed:
+            eid = self.capture(t.frame, start_utc + timedelta(seconds=t.end_s))
+            if eid is not None:
+                ids.append(eid)
+        return ids
+
     def capture(self, f: Frame, at_utc: datetime) -> str | None:
         """Log one decoded frame heard at `at_utc` (timezone-aware UTC)."""
         if at_utc.tzinfo is None:
