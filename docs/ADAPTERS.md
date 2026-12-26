@@ -123,7 +123,7 @@ Limits:
 
 ### Receive direction: `borg.packet.demod` (#46)
 
-`decode_samples(samples, rate)` and `decode_wav(path)` turn AFSK1200 audio back into AX.25 UI frames:
+`decode_samples(samples, rate)` and `decode_wav(path)` turn AFSK1200 audio back into AX.25 UI frames. `decode_samples_timed` and `decode_wav_timed` also return, for each frame, the sample index and the time in seconds at which its closing flag ended. Frames with identical content are all returned, since repeated beacons are normal. Duplicate handling is left to the caller (`PacketCapture`, 30-s window). Steps:
 
 1. **Discrimination:** sliding one-bit I/Q correlators at 1200 Hz and 2200 Hz.
 2. **Bit clock:** a digital PLL that locks to tone transitions. It also works with a non-integer number of samples per bit (44.1 kHz) and with a sender clock that is off by ±1 %.

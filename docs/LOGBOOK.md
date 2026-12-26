@@ -106,5 +106,5 @@ This says nothing about iGates.
 **Skipped:** sources that are not callsign-shaped (tactical calls, `WX`, …) are counted in `stats.non_callsign` and not logged.
 
 **Limits:**
-- **Time:** the capture time comes from the caller. The demodulator gives no per-frame timestamps yet.
+- **Time:** `capture_timed(decode_samples_timed(...), start_utc)` logs each frame at the moment its closing flag ended. The time is derived from the sample position, so it is only as good as `start_utc` and the sample clock of the recording.
 - **Not physical:** everything here has been checked in simulation only.

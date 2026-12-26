@@ -54,8 +54,10 @@ class _Correlator:
         return self.si * self.si + self.sq * self.sq
 
 
-def _bits_from_samples(samples, rate: int) -> list[int]:
-    """Raw line bits (after NRZI decode) using a DPLL locked to tone transitions."""
+def _bits_from_samples(samples, rate: int, positions: list[int] | None = None) -> list[int]:
+    """Raw line bits (after NRZI decode) using a DPLL locked to tone transitions.
+    If `positions` is given, the sample index at which each bit was decided is
+    appended to it (one entry per returned bit)."""
     spb = rate / BAUD
     n = max(4, round(spb))
     mark, space = _Correlator(MARK_HZ, rate, n), _Correlator(SPACE_HZ, rate, n)
@@ -63,7 +65,7 @@ def _bits_from_samples(samples, rate: int) -> list[int]:
     phase = 0.0          # position within the current bit, 0..spb
     last_tone = None     # tone (True = mark) of the previous decided bit
     prev = None          # previous per-sample tone decision
-    for x in samples:
+    for idx, x in enumerate(samples):
         d = mark.push(x) > space.push(x)
         if prev is not None and d != prev:
             # a tone transition marks a bit boundary; nudge the clock towards it
@@ -78,17 +80,20 @@ def _bits_from_samples(samples, rate: int) -> list[int]:
             phase -= spb
             if last_tone is not None:
                 bits.append(1 if d == last_tone else 0)
+                if positions is not None:
+                    positions.append(idx)
             last_tone = d
     return bits
 
 
-def _frames_from_bits(bits: list[int], stats: DecodeStats) -> list[bytes]:
-    out: list[bytes] = []
+def _frames_from_bits(bits: list[int], stats: DecodeStats) -> list[tuple[bytes, int]]:
+    """Candidate frames with the bit index of their closing flag's last bit."""
+    out: list[tuple[bytes, int]] = []
     shift = 0
     ones = 0
     cur: list[int] = []
     in_frame = False
-    for b in bits:
+    for bit_index, b in enumerate(bits):
         shift = ((shift >> 1) | (b << 7)) & 0xFF
         if shift == 0x7E:              # flag (LSB first: 0 1 1 1 1 1 1 0)
             stats.flags += 1
@@ -96,8 +101,8 @@ def _frames_from_bits(bits: list[int], stats: DecodeStats) -> list[bytes]:
             body = cur[:-7] if len(cur) >= 7 else []
             if in_frame and len(body) >= 8 * MIN_FRAME and len(body) % 8 == 0:
                 stats.candidates += 1
-                out.append(bytes(sum(body[k + i] << i for i in range(8))
-                                 for k in range(0, len(body), 8)))
+                out.append((bytes(sum(body[k + i] << i for i in range(8))
+                                  for k in range(0, len(body), 8)), bit_index))
             cur, ones, in_frame = [], 0, True
             continue
         if not in_frame:
@@ -146,12 +151,29 @@ def parse_ui(raw: bytes) -> Frame:
                  dest_ssid=dssid, path=tuple(path))
 
 
-def decode_samples(samples, rate: int, stats: DecodeStats | None = None) -> list[Frame]:
+@dataclass(frozen=True)
+class TimedFrame:
+    """A decoded frame and where it ended: the sample index at which the last bit
+    of its closing flag was decided, and that position in seconds from the start."""
+    frame: Frame
+    end_sample: int
+    end_s: float
+
+
+def decode_samples_timed(samples, rate: int,
+                         stats: DecodeStats | None = None) -> list[TimedFrame]:
+    """Every frame that passes the FCS, in order, with its end position.
+
+    Frames with identical content are all returned: repeated beacons are normal,
+    and deciding what counts as a duplicate is the caller's job (PacketCapture
+    uses a time window)."""
     if not isinstance(rate, int) or rate < 9600:
         raise ValueError("sample rate must be an integer >= 9600")
     st = stats if stats is not None else DecodeStats()
-    frames: list[Frame] = []
-    for raw in _frames_from_bits(_bits_from_samples(samples, rate), st):
+    positions: list[int] = []
+    bits = _bits_from_samples(samples, rate, positions)
+    out: list[TimedFrame] = []
+    for raw, bit_index in _frames_from_bits(bits, st):
         try:
             f = parse_ui(raw)
         except Ax25Error as e:
@@ -160,10 +182,15 @@ def decode_samples(samples, rate: int, stats: DecodeStats | None = None) -> list
             else:
                 st.not_ui += 1
             continue
-        if not frames or frames[-1] != f:
-            frames.append(f)
-            st.frames += 1
-    return frames
+        end = positions[bit_index]
+        out.append(TimedFrame(f, end, end / rate))
+        st.frames += 1
+    return out
+
+
+def decode_samples(samples, rate: int, stats: DecodeStats | None = None) -> list[Frame]:
+    """Every frame that passes the FCS, in order (see decode_samples_timed)."""
+    return [t.frame for t in decode_samples_timed(samples, rate, stats)]
 
 
 def read_wav(path: str) -> tuple[list[int], int]:
@@ -180,3 +207,8 @@ def read_wav(path: str) -> tuple[list[int], int]:
 def decode_wav(path: str, stats: DecodeStats | None = None) -> list[Frame]:
     samples, rate = read_wav(path)
     return decode_samples(samples, rate, stats)
+
+
+def decode_wav_timed(path: str, stats: DecodeStats | None = None) -> list[TimedFrame]:
+    samples, rate = read_wav(path)
+    return decode_samples_timed(samples, rate, stats)
