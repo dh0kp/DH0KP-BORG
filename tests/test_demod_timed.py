@@ -78,8 +78,11 @@ class CaptureTimedTests(unittest.TestCase):
         expected = [T0 + timedelta(seconds=ends[0] / low), T0 + timedelta(seconds=ends[2] / low)]
         for got, exp in zip(times, expected):
             self.assertLessEqual(abs((got - exp).total_seconds()), 1.0)   # logbook keeps seconds
-        self.assertEqual(times[0], datetime(2027, 4, 1, 12, 0, 0, tzinfo=timezone.utc))
-        self.assertEqual(times[1], datetime(2027, 4, 1, 12, 0, 40, tzinfo=timezone.utc))
+        # The logbook keeps whole seconds (truncated); derive the expectation from the
+        # computed frame ends instead of hard-coding it, so the test does not depend on
+        # how close a frame end happens to be to a second boundary.
+        for got, exp in zip(times, expected):
+            self.assertEqual(got, exp.replace(microsecond=0))
 
     def test_naive_start_refused(self):
         with self.assertRaises(ValueError):
