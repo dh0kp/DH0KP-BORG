@@ -1,0 +1,359 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""BORG ACADEMY (#52): Morse, phonetics, question catalogues, progress and badges."""
+import copy
+import datetime as dt
+import json
+import pathlib
+import struct
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg import upstream as up  # noqa: E402
+from borg.academy import morse as M  # noqa: E402
+from borg.academy import phonetic as P  # noqa: E402
+from borg.academy import progress as G  # noqa: E402
+from borg.academy import questions as Q  # noqa: E402
+from borg.logbook import Entry, Kind, Logbook, Path  # noqa: E402
+
+DEMO = ROOT / "contracts" / "question-catalogs" / "synthetic-demo.v1.json"
+DAY = dt.date(2026, 12, 27)
+T0 = datetime(2026, 12, 27, 18, 30, tzinfo=timezone.utc)
+
+
+class MorseTests(unittest.TestCase):
+    def test_round_trip_all_characters(self):
+        text = "".join(M.CHARS)
+        self.assertEqual(M.decode(M.encode(text)), text)
+        self.assertEqual(M.encode("cq de q1test"), "-.-. --.- / -.. . / --.- .---- - . ... -")
+        self.assertEqual(M.decode(M.encode("Q1TEST/P 5NN TU")), "Q1TEST/P 5NN TU")
+        self.assertEqual(M.decode(""), "")
+
+    def test_prosigns_are_one_character_without_gap(self):
+        self.assertEqual(M.encode("<SK>"), "...-.-")
+        self.assertEqual(M.encode("<AR>"), M.encode("+"))
+        self.assertEqual(M.encode("<BT>"), "-...-")
+        self.assertEqual(M.decode("...-.-"), "<SK>")
+        self.assertEqual(M.decode(".-.-."), "+")
+        self.assertEqual(M.decode(".-.-.", prefer_prosigns=True), "<AR>")
+        self.assertEqual(M.decode(M.encode("TU <SK>"), prefer_prosigns=True), "TU <SK>")
+        t = M.Timing(20)
+        plan = M.keying_plan("<SK>", t)
+        offs = [ms for on, ms in plan if not on]
+        self.assertEqual(set(offs), {t.element_gap_ms})  # no inter-character gap inside a prosign
+        self.assertIn(t.char_gap_ms, [ms for on, ms in M.keying_plan("SK", t) if not on])
+        self.assertAlmostEqual(M.plan_units(plan, t), M.plan_units(M.keying_plan("SK", t), t) - 2)
+
+    def test_unknown_input_raises(self):
+        for bad in ("Ä", "#", "<XX>", "<AR", "€"):
+            with self.subTest(bad):
+                with self.assertRaises(M.MorseError):
+                    M.encode(bad)
+        for bad in ("........-", ".-x", "-- / / --", "......."):
+            with self.subTest(bad):
+                with self.assertRaises(M.MorseError):
+                    M.decode(bad)
+
+    def test_paris_timing(self):
+        t = M.Timing(20)
+        self.assertEqual(t.dot_ms, 60.0)
+        self.assertEqual(t.dash_ms, 180.0)
+        self.assertEqual((t.char_gap_ms, t.word_gap_ms), (180.0, 420.0))
+        plan = M.keying_plan("PARIS PARIS", t)
+        self.assertAlmostEqual(M.plan_units(plan, t), 50 + 43)  # second word without trailing gap
+        self.assertAlmostEqual(sum(ms for _, ms in plan) + t.word_gap_ms, 2 * 60000 / 20)
+        ons = [on for on, _ in plan]
+        self.assertTrue(all(a != b for a, b in zip(ons, ons[1:])))
+        self.assertTrue(ons[0] and ons[-1])
+
+    def test_farnsworth(self):
+        t = M.Timing(18, effective_wpm=5)
+        u_c = 1200 / 18
+        u_f = (60000 / 5 - 37200 / 18) / 19
+        self.assertAlmostEqual(t.dot_ms, u_c)
+        self.assertAlmostEqual(t.char_gap_ms, 3 * u_f)
+        self.assertAlmostEqual(t.word_gap_ms, 7 * u_f)
+        # ARRL/KE3Z form: total spacing per PARIS word t_a = (60c - 37.2s)/(sc) seconds
+        self.assertAlmostEqual(19 * u_f, (60 * 18 - 37.2 * 5) / (5 * 18) * 1000)
+        plan = M.keying_plan("PARIS PARIS", t)
+        self.assertAlmostEqual(sum(ms for _, ms in plan) + t.word_gap_ms, 2 * 60000 / 5)
+        self.assertEqual(M.Timing(20, 20).char_gap_ms, M.Timing(20).char_gap_ms)
+        for bad in ((20, 25), (0,), (-5,), (float("nan"),), (True,)):
+            with self.subTest(bad):
+                with self.assertRaises(M.MorseError):
+                    M.Timing(*bad)
+
+    def test_tone_bytes_only(self):
+        t = M.Timing(20)
+        plan = M.keying_plan("E E", t)  # 60 on, 420 off, 60 on = 540 ms
+        pcm = M.tone_pcm16(plan, sample_rate=8000, freq_hz=700)
+        self.assertIsInstance(pcm, bytes)
+        self.assertEqual(len(pcm), round(0.540 * 8000) * 2)
+        s = struct.unpack(f"<{len(pcm) // 2}h", pcm)
+        self.assertEqual(s[0], 0)                       # ramp starts at zero
+        self.assertTrue(all(v == 0 for v in s[480:480 + 3360]))  # key up is silent
+        self.assertLessEqual(max(abs(v) for v in s), round(0.5 * 32767))
+        self.assertLess(abs(s[479]), 200)               # ramp ends near zero
+        self.assertEqual(len(M.tone_pcm16(plan, sample_rate=16000)), round(0.540 * 16000) * 2)
+        for kw in ({"sample_rate": 44100}, {"freq_hz": 4000}, {"amplitude": 1.5}):
+            with self.subTest(kw):
+                with self.assertRaises(M.MorseError):
+                    M.tone_pcm16(plan, **kw)
+
+    def test_koch_exercise_deterministic(self):
+        a = M.koch_exercise(5, seed=52, groups=20)
+        self.assertEqual(a, M.koch_exercise(5, seed=52, groups=20))
+        self.assertNotEqual(a, M.koch_exercise(5, seed=53, groups=20))
+        self.assertEqual(set(a.replace(" ", "")) <= set("KMURE"), True)
+        self.assertEqual([len(g) for g in a.split()], [5] * 20)
+        self.assertEqual(M.koch_chars(2), ["K", "M"])
+        self.assertFalse(M.KOCH_ORDER["verified"])
+        self.assertIn("Koch", M.KOCH_ORDER["method"])
+        with self.assertRaises(M.MorseError):
+            M.koch_chars(1)
+        with self.assertRaises(M.MorseError):
+            M.koch_exercise(5, seed=None)
+
+    def test_levenshtein_and_cer(self):
+        self.assertEqual(M.levenshtein("kitten", "sitting"), 3)
+        self.assertEqual(M.levenshtein("", "abc"), 3)
+        self.assertEqual(M.levenshtein("abc", "abc"), 0)
+        self.assertEqual(M.char_error_rate("KMKMK", "kmkmk"), 0.0)
+        self.assertAlmostEqual(M.char_error_rate("KMUR", "KMR"), 0.25)
+        self.assertAlmostEqual(M.char_error_rate("AB  CD", "AB CX"), 0.2)
+        with self.assertRaises(M.MorseError):
+            M.char_error_rate("", "X")
+
+
+class PhoneticTests(unittest.TestCase):
+    def test_callsign(self):
+        self.assertEqual(P.spell_callsign("Q1TEST"), "Quebec One Tango Echo Sierra Tango")
+        self.assertEqual(P.spell_callsign("q0test/p"),
+                         "Quebec Zero Tango Echo Sierra Tango Stroke Papa")
+        self.assertEqual(P.spell("359", icao_digits=True), ["Tree", "Fife", "Niner"])
+        self.assertEqual(P.spell("AJX"), ["Alfa", "Juliett", "X-ray"])
+        self.assertEqual(len(P.LETTERS), 26)
+        self.assertEqual(P.unspell("quebec one tango echo sierra tango"), "Q1TEST")
+        self.assertEqual(P.unspell(["Alpha", "Niner", "Stroke", "Papa"]), "A9/P")
+
+    def test_errors(self):
+        for bad in ("Q1-TEST", "QTEST", "", "Q1/", "Ä1A"):
+            with self.subTest(bad):
+                with self.assertRaises(P.PhoneticError):
+                    P.spell_callsign(bad)
+        with self.assertRaises(P.PhoneticError):
+            P.spell("A#")
+        with self.assertRaises(P.PhoneticError):
+            P.unspell("Alfa Banana")
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.doc = Q.load(DEMO)
+
+    def test_demo_catalog(self):
+        self.assertEqual(Q.validate(self.doc), [])
+        meta = self.doc["catalog"]
+        self.assertEqual((meta["licence"], meta["source"], meta["rights_checked"], meta["synthetic"]),
+                         ("GPL-3.0-or-later", "DH0KP-BORG synthetic", True, True))
+        self.assertEqual({q["category"] for q in self.doc["questions"]}, set(Q.CATEGORIES))
+
+    def test_rights_unchecked_refused(self):
+        d = copy.deepcopy(self.doc)
+        d["catalog"]["rights_checked"] = False
+        with self.assertRaises(Q.CatalogError):
+            Q.check(d)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "c.json"
+            p.write_text(json.dumps(d), encoding="utf-8")
+            with self.assertRaises(Q.CatalogError):
+                Q.load(p)
+            loaded = Q.load(p, allow_unchecked_synthetic=True)  # explicit synthetic mode
+            self.assertIs(loaded["catalog"]["rights_checked"], False)
+        d["catalog"]["synthetic"] = False  # synthetic mode only for synthetic catalogues
+        with self.assertRaises(Q.CatalogError):
+            Q.check(d, allow_unchecked_synthetic=True)
+        with self.assertRaises(Q.CatalogError):
+            Q.simulate_exam(d, seed=1, per_category=1, pass_ratio=0.5)
+
+    def test_metadata_rules(self):
+        cases = {
+            "no source": lambda m: m.pop("source"),
+            "bad licence": lambda m: m.update(licence="GPL 3 or so"),
+            "unknown licence but checked": lambda m: m.update(licence="unknown"),
+            "rights not bool": lambda m: m.update(rights_checked="yes"),
+            "bad class": lambda m: m.update({"class": "B"}),
+            "no version": lambda m: m.update(version=""),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                d = copy.deepcopy(self.doc)
+                change(d["catalog"])
+                self.assertTrue(Q.validate(d))
+        d = copy.deepcopy(self.doc)
+        d["catalog"].update(licence="unknown", rights_checked=False)
+        self.assertEqual(Q.validate(d), [])
+        for ok in ("MIT", "CC-BY-SA-4.0", "GPL-2.0-or-later WITH Classpath-exception-2.0",
+                   "(MIT OR Apache-2.0) AND CC0-1.0"):
+            self.assertTrue(Q._is_spdx(ok), ok)
+        for bad in ("", "MIT OR", "(MIT", "AND", "MIT MIT"):
+            self.assertFalse(Q._is_spdx(bad), bad)
+
+    def test_exactly_one_correct_answer(self):
+        for n_correct in (0, 2):
+            with self.subTest(n_correct):
+                d = copy.deepcopy(self.doc)
+                for i, o in enumerate(d["questions"][0]["options"]):
+                    o["correct"] = i < n_correct
+                self.assertTrue(any("exactly one correct" in p for p in Q.validate(d)))
+                with self.assertRaises(Q.CatalogError):
+                    Q.check(d)
+        d = copy.deepcopy(self.doc)
+        d["questions"][1]["id"] = d["questions"][0]["id"]
+        self.assertTrue(any("duplicate id" in p for p in Q.validate(d)))
+        d = copy.deepcopy(self.doc)
+        d["questions"][0]["category"] = "politik"
+        self.assertTrue(Q.validate(d))
+
+    def test_exam_simulation_deterministic(self):
+        a = Q.simulate_exam(self.doc, seed=7, per_category=2, pass_ratio=0.75)
+        b = Q.simulate_exam(self.doc, seed=7, per_category=2, pass_ratio=0.75)
+        self.assertEqual([q["id"] for q in a.questions], [q["id"] for q in b.questions])
+        self.assertEqual(len(a.questions), 6)
+        self.assertEqual({q["category"] for q in a.questions}, set(Q.CATEGORIES))
+        right = {q["id"]: next(o["id"] for o in q["options"] if o["correct"]) for q in a.questions}
+        r = Q.grade(a, right)
+        self.assertEqual((r["correct"], r["total"], r["passed"], r["official"]), (6, 6, True, False))
+        self.assertIn("not an official", r["note"])
+        half = dict(list(right.items())[:4])
+        r = Q.grade(a, half)
+        self.assertEqual((r["correct"], r["passed"]), (4, False))
+        self.assertEqual(len(r["wrong"]), 2)
+        with self.assertRaises(Q.CatalogError):
+            Q.simulate_exam(self.doc, seed=7, per_category=50, pass_ratio=0.75)
+        with self.assertRaises(Q.CatalogError):
+            Q.simulate_exam(self.doc, seed=7, per_category=1, pass_ratio=0)
+        with self.assertRaises(Q.CatalogError):
+            Q.grade(a, {"NOPE": "a"})
+
+    def test_leitner(self):
+        plan = Q.LeitnerPlan.for_catalog(self.doc)
+        self.assertEqual(len(plan.due(DAY)), len(self.doc["questions"]))
+        c = plan.review("T-001", True, DAY)
+        self.assertEqual((c.box, c.next_due), (2, DAY + timedelta(days=2)))
+        self.assertNotIn("T-001", plan.due(DAY + timedelta(days=1)))
+        self.assertIn("T-001", plan.due(DAY + timedelta(days=2)))
+        for _ in range(10):
+            c = plan.review("T-001", True, DAY)
+        self.assertEqual((c.box, c.next_due), (5, DAY + timedelta(days=16)))
+        c = plan.review("T-001", False, DAY)
+        self.assertEqual((c.box, c.next_due), (1, DAY + timedelta(days=1)))
+        self.assertEqual(plan.due(DAY)[0], "B-001")  # lowest box first, then id
+        with self.assertRaises(Q.CatalogError):
+            plan.review("T-001", True, T0)  # datetime, not a date
+        with self.assertRaises(Q.CatalogError):
+            plan.review("X-999", True, DAY)
+
+
+class ProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.lb = Logbook()
+        self.cand = self.lb.add(Entry(kind=Kind.QSO_CANDIDATE, call_raw="q0test", start_utc=T0,
+                                      rx_mhz=438.95, tx_mhz=431.35, mode="FM", path=Path.REPEATER,
+                                      repeater_id="REPEATER-TEST"))
+        self.swl = self.lb.add(Entry(kind=Kind.SWL, call_raw="q1test", start_utc=T0, rx_mhz=145.5))
+
+    def _confirm(self):
+        self.lb.confirm_qso(self.cand, operator="op", own_call="N0CALL",
+                            at=T0 + timedelta(minutes=5))
+
+    def test_simulation_never_gives_first_contact(self):
+        g = G.Progress()
+        for i in range(20):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario=f"s{i}")
+            g.record_practice("morse", 1.0, DAY, wpm=20, effective_wpm=15)
+        self.assertEqual(g.real_confirmed, ())
+        self.assertEqual(g.stats(), {"practice": 20, "simulation": 20, "real_confirmed": 0})
+        b = G.evaluate(g, self.lb)
+        self.assertFalse(b["FIRST CONTACT"]["earned"])
+        self.assertTrue(b["WORLD EXPLORER"]["earned"])
+        self.assertTrue(b["MORSE OPERATOR"]["earned"])
+        self.assertFalse(hasattr(g, "record_real"))
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("real_confirmed", 1.0, DAY)
+        with self.assertRaises(G.ProgressError):
+            g.record_simulation("qso_sim", 1.0, DAY, scenario="x", transmitted=True)
+        with self.assertRaises(G.ProgressError):
+            g.record_practice("morse", 1.0, DAY, wpm=20, ptt=True)
+
+    def test_real_confirmed_only_from_logbook_qso(self):
+        g = G.Progress()
+        for eid in (self.cand, self.swl, "no-such-id", None):
+            with self.subTest(eid):
+                with self.assertRaises(G.ProgressError):
+                    g.link_real_qso(self.lb, eid)
+        self.assertEqual(g.real_confirmed, ())
+        self._confirm()
+        ref = g.link_real_qso(self.lb, self.cand)
+        self.assertEqual(g.link_real_qso(self.lb, self.cand), ref)
+        self.assertEqual(g.real_confirmed, (ref,))
+        self.assertFalse(G.evaluate(g)["FIRST CONTACT"]["earned"])  # no logbook to check against
+        self.assertTrue(G.evaluate(g, self.lb)["FIRST CONTACT"]["earned"])
+        self.lb.retract_qso(self.cand, operator="op", reason="test")
+        self.assertFalse(G.evaluate(g, self.lb)["FIRST CONTACT"]["earned"])
+
+    def test_badge_rules(self):
+        g = G.Progress()
+        b = G.evaluate(g, self.lb)
+        self.assertEqual(set(b), set(G.BADGES))
+        self.assertFalse(any(v["earned"] for v in b.values()))
+        self.assertEqual(b["LICENSE READY"]["note"], G.LICENSE_READY_NOTE)
+        self.assertIn("not an official", b["LICENSE READY"]["note"])
+        for _ in range(3):
+            g.record_practice("morse", 0.95, DAY, wpm=20, effective_wpm=8)   # too slow overall
+            g.record_practice("band_plan", 0.9, DAY)
+            g.record_practice("exam_topic", 0.8, DAY, category="technik")
+        for _ in range(9):
+            g.record_practice("signal_id", 0.9, DAY)
+        for s in (0.9, 0.8, 0.75):
+            g.record_simulation("exam", s, DAY, catalog_id="borg-synthetic-demo", catalog_class="N")
+        b = G.evaluate(g, self.lb)
+        self.assertFalse(b["MORSE OPERATOR"]["earned"])
+        self.assertTrue(b["BAND MASTER"]["earned"])
+        self.assertTrue(b["ENGINEER"]["earned"])
+        self.assertFalse(b["SIGNAL HUNTER"]["earned"])
+        self.assertTrue(b["LICENSE READY"]["earned"])
+        self.assertEqual(b["LICENSE READY"]["classes"], ["N"])
+        self.assertFalse(b["FIRST CONTACT"]["earned"])
+        g.record_simulation("exam", 0.5, DAY, catalog_id="borg-synthetic-demo", catalog_class="N")
+        self.assertFalse(G.evaluate(g, self.lb)["LICENSE READY"]["earned"])
+        for bad in ({"score": 1.5}, {"score": True}, {"on": T0}):
+            with self.subTest(bad):
+                kw = dict(skill="band_plan", score=1.0, on=DAY)
+                kw.update(bad)
+                with self.assertRaises(G.ProgressError):
+                    g.record_practice(**kw)
+
+
+class RegistryTests(unittest.TestCase):
+    def test_academy_sources_discovered_only(self):
+        reg = up.load()
+        self.assertEqual(up.validate(reg), [])
+        ids = {e["id"] for e in up.by_issue(reg, 52)}
+        self.assertEqual(ids, {"50ohm-de", "bnetza-fragenkatalog", "lcwo-net", "ebook2cw",
+                               "morse-runner", "rufzxp"})
+        for e in up.by_issue(reg, 52):
+            with self.subTest(e["id"]):
+                self.assertEqual(e["status"], "discovered")
+                self.assertEqual(e["issues"], [52, 46])
+                self.assertIsNone(e["canonical_url"])
+                self.assertIn("URL to be verified", e["notes"])
+                self.assertFalse(up.may_integrate(e))
+
+
+if __name__ == "__main__":
+    unittest.main()

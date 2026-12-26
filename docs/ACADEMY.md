@@ -1,0 +1,62 @@
+# BORG ACADEMY (#52), first increment: offline building blocks
+
+Python standard library only, works offline. This increment does not depend on IDENTITY (#51): there are no profiles, roles or supervisor functions yet. The Virtual Radio, the Supervisor Console in COMMAND DECK (#49) and the UI are not part of this increment.
+
+## Building blocks
+| Module | Content |
+|--------|---------|
+| `borg.academy.morse` | ITU Morse table (letters, digits, ITU punctuation) and prosigns (`<AR>`, `<SK>`, `<BT>`, `<KN>`, `<AS>`, `<HH>`, `<SN>`, `<KA>`). Strict `encode`/`decode`, PARIS timing with Farnsworth spacing, keying plan, PCM16 tone as bytes, Koch drills and character error rate |
+| `borg.academy.phonetic` | ICAO/NATO spelling alphabet, digits (plain or ICAO pronunciation), callsign spelling (`Q1TEST` → `Quebec One Tango Echo Sierra Tango`), reverse lookup |
+| `borg.academy.questions` | Catalogue format `borg.question-catalog` v1, `validate()`/`load()`, exam simulation, Leitner review plan |
+| `borg.academy.progress` | Separate statistics `practice`, `simulation` and `real_confirmed`, badges as an internal learning status |
+| `contracts/question-catalogs/synthetic-demo.v1.json` | Small self-written synthetic catalogue (class N, 11 questions) |
+
+### Morse timing
+- One unit is `1200 / WPM` ms. A dot is 1 unit, a dash 3. The gap inside a character is 1 unit, between characters 3 and between words 7. "PARIS" plus its word gap is 50 units, so 20 WPM means a 60 ms dot.
+- **Farnsworth:** characters keep the character speed `wpm`, and only the gaps are stretched to reach `effective_wpm`. Of the 50 PARIS units, 31 belong to the characters and 19 to the spacing (4 × 3 + 7). With `u_c = 1200 / wpm`:
+  `31 · u_c + 19 · u_f = 60000 / effective_wpm`, so `u_f = (60000 / effective_wpm − 37200 / wpm) / 19` ms.
+  The inter-character gap is `3 · u_f` and the word gap `7 · u_f`. This is the commonly cited ARRL/KE3Z relation `t_a = (60c − 37.2s) / (s·c)` s, with `t_a = 19 · u_f`.
+- **Keying plan:** a list of `(key down, ms)`, with no leading or trailing gap.
+- **Tone:** `tone_pcm16()` renders a plan as PCM16 little-endian mono at 8 or 16 kHz, the format of `borg.audio.packet`. It uses a sine with raised-cosine ramps (default 5 ms) against key clicks. It only **returns bytes** and never opens an audio device.
+
+### Koch drills and scoring
+- The Koch order is data (`KOCH_ORDER`) with a source note. It is the order commonly used by Koch-method trainers (e.g. LCWO.net), recorded offline and **not verified** against a primary source. No official order is claimed.
+- `koch_exercise(n, seed)` draws deterministic groups from the first n characters.
+- `char_error_rate()` is the Levenshtein distance divided by the length of the expected text, after upper-casing and collapsing whitespace.
+
+### Questions
+- **Metadata:** `source`, `version`, `licence` (SPDX expression or `"unknown"`), `rights_checked` (bool), `class` (N/E/A) and `synthetic` (bool) are required.
+- **Categories:** `technik`, `betrieb` and `vorschriften`.
+- **Questions:** each question has 2 to 8 options and exactly one correct option. An explanation is optional.
+- **Exam simulation:** `simulate_exam(doc, seed, per_category, pass_ratio)` draws n questions per category, deterministically for a given seed. `grade()` scores the answers against the pass ratio given by the caller. The result always carries `official: false`.
+- **Leitner plan:** boxes 1 to 5 with review intervals of 1, 2, 4, 8 and 16 days (a BORG choice). A correct answer moves a card up one box, at most to box 5. A wrong answer sends it back to box 1. The caller passes the dates in, and nothing reads the clock.
+
+### Badges (internal learning status)
+| Badge | Basis | Rule |
+|-------|-------|------|
+| FIRST CONTACT | real_confirmed | at least 1 referenced logbook entry that is **still** a confirmed `qso` in the given logbook |
+| WORLD EXPLORER | simulation | `qso_sim` score ≥ 0.8 in ≥ 5 distinct scenarios |
+| BAND MASTER | practice | `band_plan` score ≥ 0.9 in ≥ 3 sessions |
+| MORSE OPERATOR | practice | `morse` score ≥ 0.9 at effective ≥ 12 WPM in ≥ 3 sessions |
+| SIGNAL HUNTER | practice | `signal_id` score ≥ 0.8 in ≥ 10 sessions |
+| ENGINEER | practice | `exam_topic` category technik score ≥ 0.8 in ≥ 3 sessions |
+| LICENSE READY | simulation | the last 3 exam simulations for one class each scored ≥ 0.75. **Internal learning status, not an official statement of exam readiness** |
+
+## Rules
+- **A1:** Nothing in the academy transmits, keys PTT, opens an audio device, controls hardware or uses the network. Tones are returned as bytes only. All HF gates (#17) stay closed.
+- **A2:** `practice`, `simulation` and `real_confirmed` are kept and reported separately, never summed.
+- **A3:** `real_confirmed` holds only references to logbook (#31) entry ids. `Progress.link_real_qso()` is the only way in, and it accepts only an existing entry of kind `qso` with operator confirmation. The academy never creates or confirms a QSO. The logbook stays the source of real contacts.
+- **A4:** FIRST CONTACT is earned only from `real_confirmed`, re-checked against the logbook at evaluation. A retracted QSO no longer counts, and without a logbook the badge is never earned. Simulation never counts.
+- **A5:** No badge rewards transmissions outside confirmed contacts. Practice and simulation records reject unknown detail fields, such as `transmitted` or `ptt`.
+- **A6:** `load()` refuses a catalogue with `rights_checked: false`. The only exception is the explicit synthetic mode (`allow_unchecked_synthetic=True`) for a catalogue marked `synthetic: true`. A catalogue with licence `"unknown"` cannot claim `rights_checked: true`.
+- **A7:** Exam simulations and LICENSE READY never claim official exam readiness. The question selection, the pass ratio and the badge thresholds are BORG choices.
+- **A8:** Progress holds no personal data (no names, ages, callsigns or contact details), only skill, score, date and the listed detail fields. Synthetic test data only (`Q1TEST`, `Q0TEST`, `N0CALL`).
+
+## Rights and sources
+- The demo catalogue was written for BORG (`source: "DH0KP-BORG synthetic"`, `GPL-3.0-or-later`). It contains nothing from the BNetzA catalogue or any other source.
+- 50ohm.de, the BNetzA question catalogue, LCWO.net, ebook2cw, Morse Runner and RufzXP are in the upstream registry as `discovered` (issues #52, #46). They were listed offline, without any web lookup, so their `canonical_url` is `null` ("URL to be verified") and their licence is unknown. Before any of them is used, the canonical source, licence, usage rights, local executability, age and data protection, and maintenance have to be checked (ADR-0005).
+- Importing an official catalogue is blocked until its version, source, licence and usage rights have been checked and recorded in the catalogue metadata.
+
+## Limits and open work
+- No official exam readiness, no transmission, no external services or accounts, no children's data.
+- Still open: Virtual Radio and QSO scenarios, the Supervisor Console and roles (needs #51), persistence of progress, the UI in COMMAND DECK (#49), and a checked official catalogue.
