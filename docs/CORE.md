@@ -23,10 +23,13 @@ Open points:
 | `GET /health` | `{"status": "ok" \| "degraded", "problems": [...], "api": "0"}` |
 | `GET /v0/snapshot` | Registry snapshot (`borg.core.registry-snapshot` 0.1) |
 | `GET /v0/capabilities?interface=&status=&available=1` | Discovery |
-| Anything else | 404, or 405 for any non-GET method |
+| Anything else | 404, or 405 for any non-GET method (incl. HEAD/OPTIONS) |
+
+- **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421.
+- **Lock:** Responses are built under the registry lock and sent outside it.
 
 - **Read-only:** no endpoint registers, changes or commands anything.
-- **Loopback only:** `CoreServer` refuses every non-loopback address. The API has no authentication yet, see the open points above.
+- **Loopback only:** `CoreServer` refuses every non-loopback address. `localhost` is accepted only if all of its resolved addresses are loopback. The API has no authentication yet, see the open points above.
 - `src/borg/core/sim.py`: `SimulatedNodes` registers manifests and heartbeats them. Single modules can be silenced to simulate a dead node or guard.
 - **Foreground run for development:** `PYTHONPATH=src python3 -m borg.core --manifests contracts/examples`. This is not a system service. Installing and starting it on a host belongs to #24 and needs a separate operator GO.
 

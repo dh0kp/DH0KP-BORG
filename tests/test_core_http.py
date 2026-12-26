@@ -40,8 +40,9 @@ class CoreHttpTests(unittest.TestCase):
     def tearDown(self):
         self.srv.stop()
 
-    def get(self, path, method="GET"):
-        req = urllib.request.Request(self.base + path, method=method, data=b"" if method != "GET" else None)
+    def get(self, path, method="GET", headers=None):
+        req = urllib.request.Request(self.base + path, method=method, headers=headers or {},
+                                     data=b"" if method in ("POST", "PUT", "PATCH") else None)
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
                 return r.status, json.loads(r.read())
@@ -68,12 +69,25 @@ class CoreHttpTests(unittest.TestCase):
         self.assertEqual(len(body["modules"]), 3)
 
     def test_read_only_and_errors(self):
-        for m in ("POST", "PUT", "PATCH", "DELETE"):
+        for m in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
             with self.subTest(method=m):
                 self.assertEqual(self.get("/v0/snapshot", method=m)[0], 405)
+        req = urllib.request.Request(self.base + "/v0/snapshot", method="HEAD")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(cm.exception.code, 405)
         self.assertEqual(self.get("/v0/register")[0], 404)
         self.assertEqual(self.get("/v0/capabilities?colour=red")[0], 400)
         self.assertEqual(self.get("/v0/capabilities?available=yes")[0], 400)
+
+    def test_rejects_foreign_host_header(self):
+        port = self.srv.address[1]
+        for host in ("evil.example", f"evil.example:{port}", "127.0.0.1.evil.example"):
+            with self.subTest(host=host):
+                self.assertEqual(self.get("/health", headers={"Host": host})[0], 421)
+        for host in ("127.0.0.1", f"127.0.0.1:{port}", f"localhost:{port}"):
+            with self.subTest(host=host):
+                self.assertEqual(self.get("/health", headers={"Host": host})[0], 200)
 
     def test_refuses_non_loopback_bind(self):
         for host in ("0.0.0.0", "::", "example.invalid", ""):
@@ -88,6 +102,10 @@ class CliSmokeTest(unittest.TestCase):
                               str(ROOT / "contracts" / "examples"), "--beat", "0.2"],
                              stdout=subprocess.PIPE, text=True, env=env, cwd=str(ROOT))
         try:
+            import selectors
+            sel = selectors.DefaultSelector()
+            sel.register(p.stdout, selectors.EVENT_READ)
+            self.assertTrue(sel.select(timeout=10), "CLI printed nothing within 10 s")
             line = p.stdout.readline()
             self.assertIn("http://127.0.0.1:", line)
             url = line.split()[4]

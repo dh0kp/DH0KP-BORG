@@ -5,6 +5,7 @@
 GET /health            -> {"status": "ok"|"degraded", "problems": [...]}
 GET /v0/snapshot       -> registry snapshot (borg.core.registry-snapshot 0.1)
 GET /v0/capabilities   -> discovery; query: interface, status, available=1
+Requests whose Host header is not a loopback name get 421 (DNS rebinding).
 
 Safety and exposure:
   * Read-only. There are no endpoints that register, change or command
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,12 +29,27 @@ API_VERSION = "0"
 
 
 def _is_loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
+    """True only for loopback addresses; a name counts only if every address
+    it resolves to is loopback (guards against a tampered hosts file)."""
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
+        pass
+    if host != "localhost":
         return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_loopback for i in infos)
+
+
+def _host_header_ok(value: str | None, port: int) -> bool:
+    """Accept only loopback Host headers (DNS-rebinding protection)."""
+    if not value:
+        return False
+    allowed = {"127.0.0.1", "localhost", "[::1]"}
+    return value in allowed or value in {f"{h}:{port}" for h in allowed}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -49,35 +66,47 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # client went away; nothing to clean up
 
-    def do_GET(self):  # noqa: N802
+    def _route(self) -> tuple[int, dict]:
+        """Build the response under the lock; sending happens outside it, so a
+        slow client cannot block heartbeats."""
         url = urlsplit(self.path)
         q = {k: v[-1] for k, v in parse_qs(url.query).items()}
         reg: Registry = self.server.registry
-        now = self.server.clock()
         with self.server.lock:
+            now = self.server.clock()
             if url.path == "/health":
                 problems = reg.problems(now)
-                return self._send(200, {"status": "degraded" if problems else "ok",
-                                        "problems": problems, "api": API_VERSION})
+                return 200, {"status": "degraded" if problems else "ok",
+                             "problems": problems, "api": API_VERSION}
             if url.path == "/v0/snapshot":
-                return self._send(200, reg.snapshot(now))
+                return 200, reg.snapshot(now)
             if url.path == "/v0/capabilities":
                 unknown = set(q) - {"interface", "status", "available"}
                 if unknown:
-                    return self._send(400, {"error": f"unknown query: {', '.join(sorted(unknown))}"})
+                    return 400, {"error": f"unknown query: {', '.join(sorted(unknown))}"}
                 if q.get("available", "0") not in ("0", "1"):
-                    return self._send(400, {"error": "available must be 0 or 1"})
-                return self._send(200, {"capabilities": reg.capabilities(
+                    return 400, {"error": "available must be 0 or 1"}
+                return 200, {"capabilities": reg.capabilities(
                     now, interface=q.get("interface"), status=q.get("status"),
-                    available_only=q.get("available") == "1")})
-        return self._send(404, {"error": "not found"})
+                    available_only=q.get("available") == "1")}
+        return 404, {"error": "not found"}
+
+    def do_GET(self):  # noqa: N802
+        if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
+            return self._send(421, {"error": "Host header must be a loopback name"})
+        self._send(*self._route())
 
     def _method_not_allowed(self):
         self._send(405, {"error": "read-only API"})
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = _method_not_allowed  # noqa: N815
+    # Every method except GET is refused with 405, including HEAD and OPTIONS.
+    do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = do_TRACE = \
+        do_CONNECT = _method_not_allowed  # noqa: N815
 
 
 class CoreServer:
