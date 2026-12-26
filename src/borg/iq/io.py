@@ -6,8 +6,9 @@
 * `cs16`: signed 16-bit little-endian I,Q
 * `cf32`: 32-bit float little-endian I,Q
 
-Samples are complex numbers with |I|,|Q| <= 1. Files carry no metadata: the
-sample rate and centre frequency must come from the caller.
+Samples are complex numbers. For cu8 and cs16 |I|,|Q| <= 1 by construction; cf32
+may exceed 1 (gain above full scale). Files carry no metadata: the sample rate and
+centre frequency must come from the caller.
 """
 from __future__ import annotations
 
