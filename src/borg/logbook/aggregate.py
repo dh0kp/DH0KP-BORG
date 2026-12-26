@@ -22,9 +22,21 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timezone
 
-from .model import Entry, Kind
+from .model import _BANDS, Entry, Kind, Path
 
 CONTRACT, VERSION = "borg.logbook.aggregate", 1
+# Closed value sets: band and mode come from typed input or foreign ADIF files, so
+# only known names may reach the document (a free-text BAND/MODE could carry a
+# callsign or locator). Anything else becomes "unknown" / "OTHER".
+BANDS = frozenset(b[0] for b in _BANDS) | {"unknown"}
+# ADIF 3.1 Mode enumeration (adif.org, "Mode"); submodes such as FT4 map to their mode.
+MODES = frozenset({
+    "AM", "ARDOP", "ATV", "CHIP", "CLO", "CONTESTI", "CW", "DIGITALVOICE", "DOMINO",
+    "DYNAMIC", "FAX", "FM", "FSK441", "FT8", "HELL", "ISCAT", "JT4", "JT6M", "JT9", "JT44",
+    "JT65", "MFSK", "MSK144", "MT63", "OLIVIA", "OPERA", "PAC", "PAX", "PKT", "PSK",
+    "PSK2K", "Q15", "QRA64", "ROS", "RTTY", "RTTYM", "SSB", "SSTV", "T10", "THOR", "THRB",
+    "TOR", "V4", "VOI", "WINMOR", "WSPR"}) | {"OTHER", "unknown"}
+PATHS = frozenset(p.value for p in Path)
 DEFAULT_MIN_CELL = 3
 _KINDS = tuple(k.value for k in Kind)
 _TOP = {"contract", "version", "generated_utc", "period", "publication", "min_cell",
@@ -48,8 +60,10 @@ def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL)
     qsl = 0
     for e in es:
         totals[e.kind.value] += 1
-        cells[(e.kind.value, e.band or "unknown", (e.mode or "unknown").upper(),
-               e.path.value)] += 1
+        band = e.band if e.band in BANDS else "unknown"
+        mode = (e.mode or "").strip().upper()
+        mode = mode if mode in MODES else ("OTHER" if mode else "unknown")
+        cells[(e.kind.value, band, mode, e.path.value)] += 1
         if e.kind is Kind.QSO and e.qsl_rcvd:
             qsl += 1
     shown, hidden_cells, hidden_entries = [], 0, 0
@@ -80,8 +94,20 @@ def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL)
     return doc
 
 
+def _nat(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
 def validate(doc) -> list[str]:
-    """Structural and privacy checks of a v1 document. Empty list = valid."""
+    """Structural and privacy checks of a v1 document. Empty list = valid.
+    Never raises on malformed input; it reports it."""
+    try:
+        return _validate(doc)
+    except (TypeError, AttributeError, KeyError, ValueError, IndexError) as exc:
+        return [f"malformed document: {type(exc).__name__}: {exc}"]
+
+
+def _validate(doc) -> list[str]:
     err: list[str] = []
     if not isinstance(doc, dict):
         return ["document must be an object"]
@@ -90,20 +116,40 @@ def validate(doc) -> list[str]:
         return err
     if doc["contract"] != CONTRACT or doc["version"] != VERSION:
         err.append("wrong contract or version")
+    g = doc["generated_utc"]
+    try:
+        ok = (isinstance(g, str) and len(g) == 20
+              and datetime.strptime(g, "%Y-%m-%dT%H:%M:%SZ") is not None)
+    except ValueError:
+        ok = False
+    if not ok:
+        err.append("generated_utc must be YYYY-MM-DDTHH:MM:SSZ")
+    for name, keys in (("reached", {"qso_operator_confirmed", "qsl_received"}),
+                       ("suppressed", {"cells", "entries"}),
+                       ("countries", {"status", "reason"}),
+                       ("publication", {"approved", "gate"})):
+        if not isinstance(doc[name], dict) or set(doc[name]) != keys:
+            err.append(f"{name} must have exactly the keys {sorted(keys)}")
+    if not isinstance(doc["cells"], list):
+        err.append("cells must be a list")
+    if not isinstance(doc["totals"], dict):
+        err.append("totals must be an object")
+    if err:
+        return err
     if doc["publication"] != {"approved": False,
                               "gate": "#25 privacy gate, decided by a person"}:
         err.append("publication.approved must be false; approval happens only in the #25 gate")
     m = doc["min_cell"]
-    if not isinstance(m, int) or isinstance(m, bool) or m < 1:
+    if not _nat(m) or m < 1:
         err.append("min_cell must be a positive integer")
         return err
-    if set(doc["totals"]) != set(_KINDS) or not all(
-            isinstance(v, int) and v >= 0 for v in doc["totals"].values()):
+    if set(doc["totals"]) != set(_KINDS) or not all(_nat(v) for v in doc["totals"].values()):
         err.append("totals must have a non-negative count for each kind")
         return err
     if doc["reached"].get("qso_operator_confirmed") != doc["totals"]["qso"]:
         err.append("reached counts only operator-confirmed QSOs")
-    if not 0 <= doc["reached"].get("qsl_received", -1) <= doc["totals"]["qso"]:
+    q = doc["reached"]["qsl_received"]
+    if not _nat(q) or q > doc["totals"]["qso"]:
         err.append("qsl_received must be between 0 and the number of QSOs")
     shown = 0
     for c in doc["cells"]:
@@ -112,12 +158,22 @@ def validate(doc) -> list[str]:
             continue
         if c["kind"] not in _KINDS:
             err.append(f"unknown kind {c['kind']!r}")
-        if not isinstance(c["count"], int) or c["count"] < m:
+        if c["band"] not in BANDS:
+            err.append(f"band not in the closed band list: {c['band']!r}")
+        if c["mode"] not in MODES:
+            err.append(f"mode not in the closed mode list: {c['mode']!r}")
+        if c["path"] not in PATHS:
+            err.append(f"unknown path {c['path']!r}")
+        if not _nat(c["count"]) or c["count"] < m:
             err.append(f"cell below min_cell: {c}")
         else:
             shown += c["count"]
     s = doc["suppressed"]
-    if shown + s.get("entries", -1) != sum(doc["totals"].values()):
+    if not (_nat(s["cells"]) and _nat(s["entries"])):
+        err.append("suppressed counts must be non-negative integers")
+    elif (s["cells"] == 0) != (s["entries"] == 0):
+        err.append("suppressed cells and entries must both be zero or both be positive")
+    elif shown + s["entries"] != sum(doc["totals"].values()):
         err.append("cells plus suppressed entries must add up to the totals")
     if doc["countries"].get("status") != "unknown":
         err.append("countries must stay 'unknown' until a licensed catalogue exists")

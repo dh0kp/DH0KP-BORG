@@ -96,6 +96,57 @@ class AggregateTests(unittest.TestCase):
                 change(d)
                 self.assertNotEqual(aggregate.validate(d), [])
 
+    def test_free_text_band_and_mode_never_reach_the_document(self):
+        # Review of #77: BAND from a foreign ADIF file (no frequency) and MODE are free
+        # text; three such records would otherwise form a visible cell.
+        lb = Logbook()
+        for i in range(3):
+            lb.add(Entry(kind=Kind.SWL, start_utc=T0 + timedelta(minutes=i), call_raw="Q0TEST",
+                         mode="Q3LEAK", extra={"BAND": "JO31AB"}, source="adif-import"))
+        doc = aggregate.build(lb.entries(), generated_utc=GEN)
+        text = json.dumps(doc).upper()
+        for leak in ("JO31AB", "Q3LEAK"):
+            self.assertNotIn(leak, text)
+        self.assertIn({"kind": "swl", "band": "unknown", "mode": "OTHER", "path": "unknown",
+                       "count": 3}, doc["cells"])
+        self.assertEqual(aggregate.validate(doc), [])
+        # a real ADIF band without frequency is kept
+        lb2 = Logbook()
+        for i in range(3):
+            lb2.add(Entry(kind=Kind.SWL, start_utc=T0 + timedelta(minutes=i), call_raw="Q0TEST",
+                          mode="ft8", extra={"BAND": "20M"}))
+        self.assertEqual([(c["band"], c["mode"]) for c in
+                          aggregate.build(lb2.entries(), generated_utc=GEN)["cells"]],
+                         [("20m", "FT8")])
+
+    def test_validate_never_raises_on_malformed_documents(self):
+        cases = {
+            "cells null": lambda d: d.__setitem__("cells", None),
+            "reached list": lambda d: d.__setitem__("reached", []),
+            "qsl string": lambda d: d["reached"].__setitem__("qsl_received", "x"),
+            "count bool": lambda d: d["cells"][0].__setitem__("count", True),
+            "free-text band": lambda d: d["cells"][0].__setitem__("band", "jo31ab"),
+            "free-text mode": lambda d: d["cells"][0].__setitem__("mode", "Q3LEAK"),
+            "bad path": lambda d: d["cells"][0].__setitem__("path", "secret-link"),
+            "bad time": lambda d: d.__setitem__("generated_utc", "today"),
+            "suppressed str": lambda d: d["suppressed"].__setitem__("cells", "2"),
+            "totals list": lambda d: d.__setitem__("totals", [1, 2]),
+            "not a dict": lambda d: d.clear(),
+            "period int": lambda d: d.__setitem__("period", 7),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                d = json.loads(json.dumps(self.doc))
+                change(d)
+                self.assertNotEqual(aggregate.validate(d), [])
+        # bool is not a count, even where the value would otherwise fit (min_cell=1)
+        d1 = aggregate.build(entries(), generated_utc=GEN, min_cell=1)
+        one = next(c for c in d1["cells"] if c["count"] == 1)
+        one["count"] = True
+        self.assertNotEqual(aggregate.validate(d1), [])
+        self.assertNotEqual(aggregate.validate(None), [])
+        self.assertNotEqual(aggregate.validate([]), [])
+
     def test_empty_logbook(self):
         d = aggregate.build([], generated_utc=GEN)
         self.assertIsNone(d["period"])
@@ -119,6 +170,10 @@ class AggregateTests(unittest.TestCase):
                       False)
         self.assertEqual(set(schema["properties"]["cells"]["items"]["required"]),
                          set(self.doc["cells"][0]))
+        items = schema["properties"]["cells"]["items"]["properties"]
+        self.assertEqual(set(items["band"]["enum"]), aggregate.BANDS)
+        self.assertEqual(set(items["mode"]["enum"]), aggregate.MODES)
+        self.assertEqual(set(items["path"]["enum"]), aggregate.PATHS)
 
 
 class AggregateCliTests(unittest.TestCase):

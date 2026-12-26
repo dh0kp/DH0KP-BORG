@@ -120,6 +120,6 @@ The aggregate export is the counts-only input for the public status and WORLD MA
 - **`period`:** the first and last **month** only.
 - **`countries`:** `unknown` until a country/DXCC catalogue with a clear licence exists.
 
-**What it never contains:** callsigns, locators, notes, ids, owners, repeater ids, APP fields or times of entries.
+**What it never contains:** callsigns, locators, notes, ids, owners, repeater ids, APP fields or times of entries. Band and mode are **closed lists**: ADIF band names plus `unknown`, and ADIF modes plus `OTHER`/`unknown`. Free text from typed input or a foreign ADIF file (e.g. a `BAND` without frequency) therefore cannot carry a callsign or locator into the document. `validate` checks the same lists, and it reports malformed documents instead of raising.
 
 **Not a publication:** every document says `publication.approved: false`. Only the #25 privacy gate, decided by a person, can approve one. The command writes a local file or stdout and uploads nothing.
