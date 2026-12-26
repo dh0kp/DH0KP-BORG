@@ -33,8 +33,8 @@ validator wins and the disagreement is a bug.
 | S2 | Every `tx` or `actuator` capability names the local guard module (`guard_ref`) that can inhibit it independently of the network. |
 | S3 | Interfaces that can key a transmitter or move hardware have a fixed safety class (deny by default). `borg.radio.*`, `borg.amp.*`, `borg.ptt.*`, `borg.tx.*` and `borg.guard.tx.*` are `tx`. `borg.rotor.*` (including position setpoints), `borg.actuator.*`, `borg.relay.*` and `borg.motor.*` are `actuator`. Each key covers the name itself and all sub-names, and the longest matching key wins. Exemptions are **exact names only**: `borg.radio.status` (read-only telemetry) and `borg.radio.rx` (receive audio). Sub-names such as `borg.radio.rx.ptt` stay bound. Adding an exemption needs a justification in the PR. Limit: names outside these namespaces (e.g. `borg.radio_ptt`) are not bound, so new namespaces that can key or move must be added in the same PR. |
 
-S2 checks only the reference format inside one manifest. That `guard_ref` resolves to a registered module
-with role `guard` is a duty of the core registry (#2).
+S2 checks only the reference format inside one manifest. Whether `guard_ref` resolves to a registered, live module
+with role `guard` is checked by the core registry (`borg.core.Registry.guard_status`, docs/CORE.md).
 
 A manifest only *declares* these properties. The guard state machine (#5) and the hardware
 interlocks enforce them. A valid manifest is no safety approval.
