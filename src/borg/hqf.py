@@ -48,7 +48,7 @@ FORBIDDEN = [
     # else 33+ hex digits or 44+ base64 characters count as a raw dump, so a dump
     # cannot be split into hash-sized pieces either.
     (re.compile(r"[0-9A-Fa-f]{33,}|[A-Za-z0-9+/]{44,}={0,2}"
-                r"|\b[0-9A-Fa-f]{2}([ :][0-9A-Fa-f]{2}){7,}\b"), "a raw dump"),
+                r"|\b[0-9A-Fa-f]{2}([ :-][0-9A-Fa-f]{2}){7,}\b"), "a raw dump"),
     (re.compile(r"(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b"), "a MAC address"),
     (re.compile(r"(?i)\b[0-9a-f]{12}\b|\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b"
                 r"|\b[0-9a-f]{2}( [0-9a-f]{2}){5}\b"), "a MAC address"),
