@@ -39,6 +39,13 @@ class FwLogTests(unittest.TestCase):
         self.assertEqual((s["fw"], s["heartbeats"], s["problems"]), ("0.1.0", 4, []))
         self.assertIn("no RF, PTT, guard", s["scope"])
 
+    def test_ptt_firmware_log_passes(self):
+        """Firmware 0.3.0 reports GPIO27 open-drain, the RXD pin and extra fields (#30)."""
+        boot = ("BORG BOOT fw=0.3.0 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
+                "flash=4194304 reset=1 radio=off gpio_out=ptt_od:27 rxd=35@9600")
+        text = log(boot=boot).replace("heap=280000", "heap=280000 rxd_bytes=0")
+        self.assertEqual(fwlog.check(text, BOARD, TABLE), [])
+
     def test_last_boot_counts(self):
         bad_then_good = log(beats=1).replace("radio=off", "radio=on") + log()
         self.assertEqual(fwlog.check(bad_then_good, BOARD, TABLE), [])
@@ -50,6 +57,7 @@ class FwLogTests(unittest.TestCase):
             "no boot": ("", "no 'BORG BOOT'"),
             "radio": (good.replace("radio=off", "radio=on"), "radio must be off"),
             "gpio": (good.replace("gpio_out=none", "gpio_out=4"), "gpio_out must be none"),
+            "gpio_pp": (good.replace("gpio_out=none", "gpio_out=ptt_pp:27"), "gpio_out must be none"),
             "model": (good.replace("model=1", "model=2"), "is not ESP32"),
             "rev": (good.replace("rev=301", "rev=300"), "chip revision"),
             "cores": (good.replace("cores=2", "cores=1"), "cores"),

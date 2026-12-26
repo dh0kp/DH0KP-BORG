@@ -38,7 +38,7 @@ The parser is strict. Each of these raises an exception and drops the connection
 | `SafetyRefusal` | a command refused locally; nothing was sent |
 
 ### Safety boundaries
-- **No PTT.** The adapter has no PTT command. `set_ptt()` exists only to raise `SafetyRefusal`. All commands go through an allowlist, so `T`, `\set_ptt`, `\x87` and every other command not in the table are refused before any byte is sent. PTT goes only through the local guard (`borg.guard.TxGuard`, source `LOCAL`) and a separate, gate-checked path that is not built yet.
+- **No PTT.** The adapter has no PTT command. `set_ptt()` exists only to raise `SafetyRefusal`. All commands go through an allowlist, so `T`, `\set_ptt`, `\x87` and every other command not in the table are refused before any byte is sent. PTT goes only through the local guard (`borg.guard.TxGuard`, source `LOCAL`) and a separate, gate-checked path that is not built yet. Exception: the operator-keyed TX of the RX monitor (ADR-0014), which does not use this adapter.
 - **No rotor movement.** `set_position`, `move`, `park` and `stop` raise `SafetyRefusal`. Rotor actuation is not released. Stopping a real rotor belongs to the local `MotorGuard` and the hardware, not to this adapter.
 - **Loopback only.** The host must be a loopback IP literal (`127.0.0.0/8` or `::1`). Names, including `localhost`, and all other addresses raise `ValueError` before any socket is opened.
 - **Tuning is opt-in.** Only `allow_tune=True` enables `F`/`M`; a truthy non-`True` value does not. Arguments are validated, so they cannot carry a second command.

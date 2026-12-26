@@ -1,0 +1,263 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Operator-keyed TX of the monitor (#30): every way a transmission ends sends PTT U. No hardware."""
+import http.client
+import importlib.util
+import pathlib
+import re
+import sys
+import threading
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg import radio_tx as T  # noqa: E402
+from borg.audio import alsa_capture as A  # noqa: E402
+from borg.audio import alsa_playback as P  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("rx_monitor_tx", ROOT / "tools" / "rx_monitor.py")
+M = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(M)
+
+
+class Link:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, line):
+        self.sent.append((time.monotonic(), line))
+
+    def lines(self):
+        return [x for _, x in self.sent]
+
+
+class Sink:
+    """Paces like a sound card: 20 ms per chunk."""
+    def __init__(self, fail_after=None):
+        self.n, self.fail_after, self.closed = 0, fail_after, False
+
+    def write(self, pcm):
+        self.n += 1
+        if self.fail_after is not None and self.n > self.fail_after:
+            raise OSError(5, "Input/output error")
+        time.sleep(len(pcm) / 4 / T.RATE)
+
+    def close(self):
+        self.closed = True
+
+
+def wait_idle(tx, limit=5.0):
+    end = time.monotonic() + limit
+    while tx.mode is not None and time.monotonic() < end:
+        time.sleep(0.02)
+    return tx.mode is None
+
+
+class TxTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = (T.TONE_S, T.VOICE_MAX_S, T.KEYUP_S)
+        T.TONE_S, T.VOICE_MAX_S, T.KEYUP_S = 0.4, 0.8, 0.04
+        self.link, self.sink = Link(), Sink()
+        self.tx = T.Transmitter(self.link, lambda: self.sink)
+
+    def tearDown(self):
+        self.tx.abort("test end")
+        wait_idle(self.tx)
+        T.TONE_S, T.VOICE_MAX_S, T.KEYUP_S = self.saved
+
+    def test_starts_released(self):
+        self.assertEqual(self.link.lines(), ["PTT U"])
+
+    def test_tone_is_bounded_and_unkeys(self):
+        self.assertTrue(self.tx.start_tone(-20))
+        self.assertFalse(self.tx.start_tone(-20))            # one at a time
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+        self.assertIn("PTT K", self.link.lines())
+        self.assertEqual(self.tx.last_reason, "tone done")
+        self.assertTrue(self.sink.closed)
+
+    def test_keepalive_often_enough_for_the_firmware_watchdog(self):
+        T.TONE_S = 1.0
+        self.tx.start_tone(-20)
+        wait_idle(self.tx)
+        ks = [t for t, x in self.link.sent if x == "PTT K"]
+        self.assertGreaterEqual(len(ks), 4)
+        self.assertLess(max(b - a for a, b in zip(ks, ks[1:])), 0.5)   # firmware releases after 1 s
+
+    def test_voice_ends_when_the_browser_goes_silent(self):
+        self.assertTrue(self.tx.voice(bytes(1920), press=1))
+        self.assertEqual(self.tx.mode, "voice")
+        self.assertTrue(wait_idle(self.tx, 2.0))
+        self.assertEqual(self.tx.last_reason, "browser silent")
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+        # Audio of the same press after a network gap does not key again; a new press does.
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))
+        self.assertIsNone(self.tx.mode)
+        self.assertTrue(self.tx.voice(bytes(1920), press=2))
+
+    def test_dead_serial_link_starts_nothing(self):
+        self.link.alive = False
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))
+        self.assertFalse(self.tx.start_tone(-20))
+        self.assertNotIn("PTT K", self.link.lines())
+
+    def test_queue_is_capped_in_seconds(self):
+        self.tx.voice(bytes(4096), press=1)
+        with self.tx._lock:
+            for _ in range(200):
+                self.tx._audio.append(bytes(8192))
+        self.tx.voice(bytes(4096), press=1)
+        self.assertLessEqual(sum(map(len, self.tx._audio)), T.MAX_QUEUE_S * T.RATE * 4)
+
+    def test_voice_max_locks_until_release(self):
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end and self.tx.last_reason != "max":
+            self.tx.voice(bytes(1920), press=1)
+            time.sleep(0.05)
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.tx.last_reason, "max")
+        self.assertTrue(self.tx.locked)
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))  # held on: stays off
+        self.tx.stop(press=1)
+        self.assertFalse(self.tx.locked)
+        self.assertTrue(self.tx.voice(bytes(1920), press=2))
+
+    def test_release_stops_and_late_audio_does_not_rekey(self):
+        self.tx.voice(bytes(1920), press=5)
+        time.sleep(0.1)
+        self.tx.stop(press=5)
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.tx.last_reason, "operator")
+        self.assertFalse(self.tx.voice(bytes(1920), press=5))   # in-flight chunk of the released press
+        self.assertIsNone(self.tx.mode)
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
+    def test_release_does_not_cut_a_tone_burst_but_abort_does(self):
+        self.tx.start_tone(-20)
+        self.tx.stop(press=1)
+        self.assertEqual(self.tx.mode, "tone")
+        self.tx.abort("stop")
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.tx.last_reason, "stop")
+
+    def test_sound_card_error_unkeys(self):
+        self.sink.fail_after = 3
+        self.tx.start_tone(-20)
+        self.assertTrue(wait_idle(self.tx))
+        self.assertTrue(self.tx.last_reason.startswith("error: OSError"))
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
+    def test_sink_open_error_unkeys_and_never_keys(self):
+        def bad():
+            raise OSError(13, "Permission denied")
+        tx = T.Transmitter(self.link, bad)
+        tx.start_tone(-20)
+        self.assertTrue(wait_idle(tx))
+        self.assertNotIn("PTT K", self.link.lines())
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
+    def test_release_before_the_worker_keys_never_keys(self):
+        """#129 review: a stop that arrives before the first PTT K means no keying at all."""
+        gate = threading.Event()
+
+        def slow():
+            gate.wait(2)
+            return Sink()
+        tx = T.Transmitter(self.link, slow)
+        self.assertTrue(tx.voice(b"\0" * 640, press=1))
+        tx.stop(press=1)
+        gate.set()
+        self.assertTrue(wait_idle(tx))
+        self.assertNotIn("PTT K", self.link.lines())
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
+    def test_serial_eof_after_hangup_marks_link_dead(self):
+        src = (ROOT / "src/borg/radio_tx.py").read_text()
+        self.assertIn("if not os.path.exists(self.path):", src)
+
+    def test_level_is_clamped(self):
+        self.assertAlmostEqual(T.db_to_amp(0), 10 ** (-6 / 20))
+        self.assertAlmostEqual(T.db_to_amp(-99), 10 ** (-60 / 20))
+
+    def test_mono_to_stereo(self):
+        self.assertEqual(T.mono_to_stereo(b"\x01\x00\x02\x00"), b"\x01\x00\x01\x00\x02\x00\x02\x00")
+
+
+class PlaybackTests(unittest.TestCase):
+    def test_only_playback_devices(self):
+        for dev in ("/dev/snd/pcmC1D0c", "/dev/snd/pcmC1D0p\n", "/dev/snd/controlC1", "pcmC1D0p",
+                    "/dev/snd/pcmC1D0p/../pcmC1D0c"):
+            with self.subTest(dev=dev), self.assertRaises(A.CaptureError):
+                P.Playback(dev)
+
+    def test_ioctl_numbers(self):
+        # <sound/asound.h> on LP64: _IOW('A', 0x50, 24), _IO('A', 0x43)
+        self.assertEqual((P.IOCTL_WRITEI_FRAMES, P.IOCTL_DROP), (0x40184150, 0x4143))
+
+
+class HttpTests(unittest.TestCase):
+    def serve(self, tx):
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def post(self, port, path, headers):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("POST", path, body=b"", headers=headers)
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status
+
+    def test_tx_refused_without_header_foreign_origin_or_when_disabled(self):
+        saved = T.TONE_S
+        T.TONE_S = 0.2
+        self.addCleanup(setattr, T, "TONE_S", saved)
+        link = Link()
+        tx = T.Transmitter(link, Sink)
+        port = self.serve(tx)
+        own = f"http://127.0.0.1:{port}"
+        self.assertEqual(self.post(port, "/tx/tone", {}), 403)
+        self.assertEqual(self.post(port, "/tx/tone", {"X-BORG-TX": "1", "Origin": "http://evil.example"}), 403)
+        self.assertEqual(self.post(port, "/tx/tone", {"X-BORG-TX": "1", "Host": "evil.example"}), 421)
+        self.assertEqual(link.lines(), ["PTT U"])           # none of these keyed
+        self.assertEqual(self.post(port, "/tx/tone?level=-30", {"X-BORG-TX": "1", "Origin": own}), 200)
+        self.assertTrue(wait_idle(tx))
+        self.assertEqual(link.lines()[-1], "PTT U")
+        off = self.serve(None)
+        self.assertEqual(self.post(off, "/tx/tone", {"X-BORG-TX": "1"}), 403)
+
+    def test_page_has_hold_to_talk_that_stops_on_every_release(self):
+        page = M.PAGE
+        for ev in ("'pointerup'", "'pointercancel'", "'pointerleave'", "'blur'", "visibilitychange"):
+            self.assertIn(ev, page)
+        self.assertIn("'X-BORG-TX':'1'", page)
+        self.assertIn("1750 Hz (5 s)", page)
+        self.assertIn('id="txf" type="checkbox" checked', page)   # TX filter on by default
+        self.assertIn("if(!mute.checked)", page)
+
+    def test_sigterm_releases(self):
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertIn('signal.signal(signal.SIGTERM, _term)', src)
+        self.assertIn('signal.signal(signal.SIGINT, _term)', src)
+        self.assertIn('tx.link.send("PTT U")', src)
+
+
+class FirmwareTests(unittest.TestCase):
+    def test_ptt_pin_is_open_drain_with_watchdog(self):
+        src = (ROOT / "firmware/borg-node/main/main.c").read_text()
+        self.assertIn("GPIO_MODE_OUTPUT_OD", src)
+        self.assertNotRegex(src, r"GPIO_MODE_OUTPUT[^_]|GPIO_MODE_INPUT_OUTPUT[^_]")
+        self.assertEqual(int(re.search(r"#define PTT_WATCHDOG_MS (\d+)", src).group(1)), 1000)
+        self.assertLessEqual(int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1)), 16000)
+        self.assertLess(src.index("gpio_set_level(PTT_GPIO, 1);"), src.index("gpio_config(&io)"))
+        self.assertNotIn("esp_wifi", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

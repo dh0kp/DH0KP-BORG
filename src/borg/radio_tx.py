@@ -1,0 +1,269 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Operator-keyed transmitter for the RX/TX monitor (#30, K1 adapter V1.1).
+
+Operator decision 2026-12-26 (#30): "every press = GO". Only an operator's
+press on the page keys: a 1750 Hz tone burst of fixed length, or voice for as
+long as the talk button is held. Nothing here keys on its own.
+
+Safety, in layers:
+- **Firmware** (firmware/borg-node): GPIO27 open-drain, released at boot and
+  reset; releases after 1 s without "PTT K" and after 16 s in any case.
+- **Here:** "PTT K" only while a transmission runs, every KEEPALIVE_S. Voice
+  ends when the browser sends no audio for VOICE_SILENCE_S (tab closed, link
+  lost, button released without a stop) and after VOICE_MAX_S; after the
+  maximum the transmitter stays locked until the operator releases the button.
+  Any error ends the transmission and sends "PTT U".
+- **Radio:** TOT at most 15 s (ADR-0013).
+Not covered: a host failure that removes the ESP32's power (ADR-0013).
+"""
+from __future__ import annotations
+
+import array
+import collections
+import math
+import os
+import termios
+import threading
+import time
+
+RATE = 48000
+CHUNK = 960                     # 20 ms
+KEEPALIVE_S = 0.2
+KEYUP_S = 0.25                  # silence after keying, so the radio is on air before audio
+TONE_HZ, TONE_S = 1750, 5.0
+VOICE_SILENCE_S = 0.6
+VOICE_MAX_S = 15.0
+LEVEL_MIN_DB, LEVEL_MAX_DB = -60.0, -6.0
+MAX_QUEUE_S = 1.0
+
+
+def db_to_amp(db) -> float:
+    db = min(LEVEL_MAX_DB, max(LEVEL_MIN_DB, float(db)))
+    return 10 ** (db / 20)
+
+
+class SerialLink:
+    """The ESP32 console UART, raw 115200 8N1, without pyserial."""
+
+    def __init__(self, path: str):
+        fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            import fcntl
+            a = termios.tcgetattr(fd)
+            a[0] = 0                                       # iflag
+            a[1] = 0                                       # oflag
+            a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+            a[3] = 0                                       # lflag
+            a[4] = a[5] = termios.B115200
+            a[6][termios.VMIN], a[6][termios.VTIME] = 0, 1
+            termios.tcsetattr(fd, termios.TCSANOW, a)
+            # DTR and RTS low: on the ESP32 boards they drive EN and IO0 (auto reset).
+            fcntl.ioctl(fd, termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
+            os.set_blocking(fd, True)
+        except OSError:
+            os.close(fd)
+            raise
+        self.fd = fd
+        self.path = path
+        self.lines = collections.deque(maxlen=50)
+        self.alive = True
+        self.ptt_confirmed = False
+        self._lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def send(self, line: str):
+        with self._lock:
+            try:
+                os.write(self.fd, (line + "\n").encode())
+            except OSError:
+                self.alive = False
+                raise
+
+    def _read(self):
+        buf = b""
+        while True:
+            try:
+                d = os.read(self.fd, 256)
+            except OSError:
+                self.alive = False            # device gone (USB unplugged): no new transmission starts
+                return
+            if not d:
+                if not os.path.exists(self.path):
+                    self.alive = False        # EOF after a hangup: the device node is gone
+                    return
+                time.sleep(0.05)              # VTIME timeout: do not spin
+                continue
+            buf += d
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                text = raw.decode("ascii", "replace").strip()
+                if text.startswith("BORG PTT on"):
+                    self.ptt_confirmed = True
+                elif text.startswith("BORG PTT off") or text.startswith("BORG BOOT"):
+                    self.ptt_confirmed = False
+                if text.startswith("BORG"):
+                    self.lines.append(text[:200])
+            buf = buf[-1024:]
+
+
+def tone(freq, seconds, amp, start=0):
+    """Stereo S16 chunks of a sine, CHUNK frames each."""
+    n_total = int(seconds * RATE)
+    for off in range(0, n_total, CHUNK):
+        a = array.array("h")
+        for i in range(off, min(off + CHUNK, n_total)):
+            v = int(32767 * amp * math.sin(2 * math.pi * freq * (i + start) / RATE))
+            a.extend((v, v))
+        yield a.tobytes()
+
+
+def silence(seconds):
+    return bytes(int(seconds * RATE) * 4)
+
+
+def mono_to_stereo(pcm: bytes) -> bytes:
+    m = array.array("h")
+    m.frombytes(pcm[: len(pcm) // 2 * 2])
+    s = array.array("h", bytes(len(m) * 4))
+    s[0::2] = m
+    s[1::2] = m
+    return s.tobytes()
+
+
+class Transmitter:
+    """One transmission at a time: 'tone' or 'voice'. sink_factory() opens the playback device."""
+
+    def __init__(self, link, sink_factory, clock=time.monotonic):
+        self.link, self.sink_factory, self.clock = link, sink_factory, clock
+        self._lock = threading.Lock()
+        self.mode = None              # None, "tone", "voice"
+        self.locked = False           # after VOICE_MAX_S until the operator releases
+        self.last_reason = None
+        self.started = None
+        self._audio = collections.deque()
+        self._last_audio = 0.0
+        self._stop = threading.Event()
+        self._ended_press = 0         # audio of a press that already ended never re-keys
+        self._press = 0
+        self.link.send("PTT U")
+
+    @property
+    def status(self):
+        return {"mode": self.mode, "locked": self.locked, "last_end": self.last_reason,
+                "seconds": None if self.started is None else round(self.clock() - self.started, 1),
+                "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
+                "link_alive": getattr(self.link, "alive", None),
+                "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S}
+
+    def start_tone(self, level_db=-20.0) -> bool:
+        with self._lock:
+            if self.mode is not None or not getattr(self.link, "alive", True):
+                return False
+            self._begin("tone")
+        threading.Thread(target=self._run, args=(db_to_amp(level_db),), daemon=True).start()
+        return True
+
+    def voice(self, pcm: bytes, press: int) -> bool:
+        """Audio from the held talk button (mono S16, RATE). Starts voice if idle.
+        press numbers the button presses of the page; a late chunk of a released press is refused."""
+        with self._lock:
+            if self.mode == "tone" or press <= self._ended_press:
+                return False
+            if self.mode == "voice" and press != self._press:
+                return False
+            fresh = self.mode is None
+            if fresh and not getattr(self.link, "alive", True):
+                return False
+            if fresh:
+                self._begin("voice")
+                self._press, self.locked = press, False
+            self._last_audio = self.clock()
+            self._audio.append(mono_to_stereo(pcm))
+            while sum(map(len, self._audio)) > MAX_QUEUE_S * RATE * 4:   # bytes of stereo S16
+                self._audio.popleft()
+        if fresh:
+            threading.Thread(target=self._run, args=(0.0,), daemon=True).start()
+        return True
+
+    def stop(self, press: int = 0, reason="operator"):
+        """Button released: ends voice (not a running tone burst) and unlocks."""
+        with self._lock:
+            self._ended_press = max(self._ended_press, press)
+            self.locked = False
+            if self.mode == "voice":
+                self._stop.set()
+                self.last_reason = reason
+
+    def abort(self, reason="abort"):
+        """Ends any transmission, also a tone burst."""
+        with self._lock:
+            if self.mode is not None:
+                self._stop.set()
+                self.last_reason = reason
+
+    def _begin(self, mode):
+        self.mode, self.started, self.last_reason = mode, self.clock(), None
+        self._stop.clear()
+        self._audio.clear()
+        self._last_audio = self.clock()
+
+    def _run(self, amp):
+        sink = None
+        reason = "end"
+        try:
+            sink = self.sink_factory()
+            if self._stop.is_set():          # released before the worker started: never key
+                return
+            self.link.send("PTT K")
+            last_k = self.clock()
+            pre = iter([silence(CHUNK / RATE)] * int(KEYUP_S * RATE / CHUNK))
+            src = tone(TONE_HZ, TONE_S, amp) if self.mode == "tone" else None
+            while True:
+                now = self.clock()
+                if self._stop.is_set():
+                    reason = None
+                    break
+                if self.mode == "voice":
+                    # Both ends need a new press: holding on, or audio arriving again after a
+                    # network gap, never re-keys.
+                    if now - self._last_audio > VOICE_SILENCE_S:
+                        reason = "browser silent"
+                    elif now - self.started > VOICE_MAX_S:
+                        reason = "max"
+                    if reason in ("browser silent", "max"):
+                        with self._lock:
+                            self.locked = True
+                            self._ended_press = max(self._ended_press, self._press)
+                        break
+                if now - last_k >= KEEPALIVE_S:
+                    self.link.send("PTT K")
+                    last_k = now
+                chunk = next(pre, None)
+                if chunk is None:
+                    if src is not None:
+                        chunk = next(src, None)
+                        if chunk is None:
+                            reason = "tone done"
+                            break
+                    else:
+                        with self._lock:
+                            chunk = self._audio.popleft() if self._audio else silence(CHUNK / RATE)
+                sink.write(chunk)                 # paces the loop at real time
+        except Exception as e:                    # noqa: BLE001 - any failure must unkey
+            reason = f"error: {type(e).__name__}: {e}"
+        finally:
+            try:
+                self.link.send("PTT U")
+            except OSError as e:
+                reason = f"{reason}; PTT U failed: {e}"
+            if sink is not None:
+                try:
+                    sink.close()
+                except OSError:
+                    pass
+            with self._lock:
+                if reason is not None:
+                    self.last_reason = reason
+                self.mode, self.started = None, None
+                self._audio.clear()
