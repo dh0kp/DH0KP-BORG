@@ -73,7 +73,7 @@ Every transition into BOOT, RECOVERY, DEGRADED and SAFE puts both guards into RX
 
 ## Limits
 - Simulation only. No board build, no flashing, no timing measurement, no RF, no motor. Physical acceptance stays *awaiting bench evidence*.
-- Wi-Fi, USB and the transport to the core are abstract. Real authenticated registration on the core side (CORE.md open point) is not part of this increment.
+- Wi-Fi, USB and the transport to the core are abstract. The core side of authenticated registration exists (docs/CORE.md, `borg.core.auth.NodeClient` signs `outbox` messages for loopback tests). The firmware transport and key storage are not part of this increment.
 - The HMAC doubles prove only the control flow of the checks, not the cryptography. Key management and secure boot are firmware/bench topics.
 - Default intervals and time-outs are placeholders, not measured values.
 - Rotor position, VFO frequency and audio content are not modelled, only their contracts and safety classes.

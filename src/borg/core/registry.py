@@ -9,9 +9,9 @@ and nothing it reports enables an output. A stale module or a missing guard
 only changes what discovery reports; safety is enforced locally by the guard
 (#5) and hardware interlocks, not here.
 
-Not authenticated: any caller can (re-)register or heartbeat any module id.
-Acceptable for an in-process library; the network API must add authenticated
-registration before it is exposed beyond loopback (see docs/CORE.md).
+Not authenticated itself: any in-process caller can (re-)register or heartbeat
+any module id. The HTTP API authenticates node messages per node before they
+reach the registry (borg.core.auth, docs/CORE.md).
 """
 from __future__ import annotations
 
