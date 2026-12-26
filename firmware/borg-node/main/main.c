@@ -182,11 +182,13 @@ void app_main(void)
         }
         if (got > 0) {
             total += (uint32_t)got;
-            printf("BORG RXD up_ms=%" PRId64 " len=%d hex=", esp_timer_get_time() / 1000, got);
+            /* One printf per line, so a PTT line from the other task cannot land inside it. */
+            char hex[2 * RXD_CHUNK + 1];
             for (int i = 0; i < got; i++) {
-                printf("%02x", buf[i]);
+                snprintf(hex + 2 * i, 3, "%02x", buf[i]);
             }
-            printf("\n");
+            hex[2 * got] = 0;
+            printf("BORG RXD up_ms=%" PRId64 " len=%d hex=%s\n", esp_timer_get_time() / 1000, got, hex);
         }
     }
 }

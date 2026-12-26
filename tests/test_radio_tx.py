@@ -92,6 +92,24 @@ class TxTests(unittest.TestCase):
         self.assertTrue(wait_idle(self.tx, 2.0))
         self.assertEqual(self.tx.last_reason, "browser silent")
         self.assertEqual(self.link.lines()[-1], "PTT U")
+        # Audio of the same press after a network gap does not key again; a new press does.
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))
+        self.assertIsNone(self.tx.mode)
+        self.assertTrue(self.tx.voice(bytes(1920), press=2))
+
+    def test_dead_serial_link_starts_nothing(self):
+        self.link.alive = False
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))
+        self.assertFalse(self.tx.start_tone(-20))
+        self.assertNotIn("PTT K", self.link.lines())
+
+    def test_queue_is_capped_in_seconds(self):
+        self.tx.voice(bytes(4096), press=1)
+        with self.tx._lock:
+            for _ in range(200):
+                self.tx._audio.append(bytes(8192))
+        self.tx.voice(bytes(4096), press=1)
+        self.assertLessEqual(sum(map(len, self.tx._audio)), T.MAX_QUEUE_S * T.RATE * 4)
 
     def test_voice_max_locks_until_release(self):
         end = time.monotonic() + 1.5
@@ -101,8 +119,7 @@ class TxTests(unittest.TestCase):
         self.assertTrue(wait_idle(self.tx))
         self.assertEqual(self.tx.last_reason, "max")
         self.assertTrue(self.tx.locked)
-        self.assertFalse(self.tx.voice(bytes(1920), press=1))  # held on: stays locked
-        self.assertFalse(self.tx.start_tone(-20))
+        self.assertFalse(self.tx.voice(bytes(1920), press=1))  # held on: stays off
         self.tx.stop(press=1)
         self.assertFalse(self.tx.locked)
         self.assertTrue(self.tx.voice(bytes(1920), press=2))
@@ -143,7 +160,7 @@ class TxTests(unittest.TestCase):
 
     def test_level_is_clamped(self):
         self.assertAlmostEqual(T.db_to_amp(0), 10 ** (-6 / 20))
-        self.assertAlmostEqual(T.db_to_amp(-99), 10 ** (-40 / 20))
+        self.assertAlmostEqual(T.db_to_amp(-99), 10 ** (-60 / 20))
 
     def test_mono_to_stereo(self):
         self.assertEqual(T.mono_to_stereo(b"\x01\x00\x02\x00"), b"\x01\x00\x01\x00\x02\x00\x02\x00")
@@ -204,6 +221,11 @@ class HttpTests(unittest.TestCase):
         self.assertIn("1750 Hz (5 s)", page)
         self.assertIn('id="txf" type="checkbox" checked', page)   # TX filter on by default
         self.assertIn("if(!mute.checked)", page)
+
+    def test_sigterm_releases(self):
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertIn('signal.signal(signal.SIGTERM, _term)', src)
+        self.assertIn('tx.link.send("PTT U")', src)
 
 
 class FirmwareTests(unittest.TestCase):

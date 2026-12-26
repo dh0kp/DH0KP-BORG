@@ -3,6 +3,8 @@
 `borg-node/` is the firmware skeleton for ESP32 nodes, built with ESP-IDF (ADR-0012), no fork.
 
 ## What it does
+**Wiring:** PTT and RXD assume the K1 Adapter V1.1 (`hardware/boards/examples/borg-01-k1-adapter-v1.1.pins.json`, ADR-0013, #123): BLAU directly on GPIO27, keyed by pulling LOW. **Do not use this firmware with the earlier driver proposal** (`borg-01-k1-proposal.pins.json`: a transistor or optocoupler driver with its own pull-down, active HIGH); there it would never key, and the polarity assumptions would be wrong.
+
 - **Boot report:** After each boot it prints one `BORG BOOT` line on UART0 (115200 baud), with firmware and IDF version, chip model, revision, cores, flash size and reset reason. It then prints one `BORG PART` line per partition.
 - **Heartbeat:** Every 2 s it prints one `BORG HB` line with a counter, the uptime in ms and the free heap. All values are integers.
 
@@ -15,7 +17,7 @@
 - **No writes:** It writes no flash, NVS or eFuse.
 - **No network.**
 
-The log line says this too: `radio=off gpio_out=none`. That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no radio, no outputs" is the source and the symbol check below. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
+The log line says this too: `radio=off gpio_out=ptt_od:27` (0.1.0: `gpio_out=none`). That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no radio, only GPIO27 open-drain" is the source and the symbol check below. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
 
 ## Build
 The build runs in the official ESP-IDF container, pinned by digest. The repository is mounted read-only. The container has no network and no devices, and nothing is flashed.
@@ -34,7 +36,7 @@ python3 tools/check_fw_log.py LOG
 
 The check looks at the **last** boot in the log and compares it with the board profile and the partition table:
 - chip revision and cores match the board profile (both read from the chip). Chip model and flash size are compared too, but they only show the build configuration: `model` is a constant for target esp32, and `esp_flash_get_size` returns the size from the image header, not the physical chip. The physical flash identity is checked with `esptool flash_id` before the flash;
-- `radio=off` and `gpio_out=none` (fixed text, see above);
+- `radio=off` and `gpio_out` is `none` or `ptt_od:27` (fixed text, see above);
 - reset reason only POWERON=1 or EXT=2; no `rst:0x`, Guru Meditation, Brownout, abort, Backtrace or Rebooting line after the last boot;
 - partitions by name, type, subtype, offset and size; duplicate and extra partitions are problems, the pseudo partitions for bootloader and partition table (type 2 and 3) are skipped;
 - missing or unreadable board profile fields are problems;
@@ -45,7 +47,7 @@ Exit codes: 0 pass, 1 problems found, 2 unreadable input.
 **What a pass shows:** that the board boots and reports. It is **not** evidence for RF, PTT, the guard, Wi-Fi or any pin.
 
 ## Flashing
-Flashing needs a separate GO from the operator for each flash (#23) and a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
+Flashing is covered by the operator's general flash approval of 2026-12-26 (#23; before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
 
 ## Build record (2026-12-26, local, not CI)
 

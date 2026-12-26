@@ -17,6 +17,8 @@ Binds to 127.0.0.1 only. Open http://127.0.0.1:8073/ on the host, or tunnel it
 the sound card unless TX is enabled: the capture module refuses playback devices.
 """
 import argparse
+import os
+import signal
 import array
 import json
 import math
@@ -150,7 +152,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
-<label>TX-Pegel <input id="lvl" type="range" min="-40" max="-6" step="1" value="-20"> <span id="lv">−20</span> dBFS</label><br>
+<label>TX-Pegel <input id="lvl" type="range" min="-60" max="-6" step="1" value="-40"> <span id="lv">−40</span> dBFS</label><br>
 <label><input id="txf" type="checkbox" checked> TX-Filter (300 Hz–3 kHz, Kerben 1–4 kHz)</label>
 <label><input id="mute" type="checkbox"> Mikro stumm (Prüfung: nur Träger, kein Ton)</label><br>
 <button id="t1750" style="margin-top:.5em">1750 Hz (5 s)</button>
@@ -207,7 +209,7 @@ ptt.oncontextmenu=e=>e.preventDefault();
 t1750.onclick=()=>post('/tx/tone?level='+lvl.value);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
-(s.locked?' · gesperrt (15 s erreicht, Taste loslassen)':'')+(s.last_end?' · Ende: '+s.last_end:'');
+(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
 txs.className=s.mode?'warn':'';},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
@@ -320,6 +322,14 @@ def main(argv=None) -> int:
     if a.tx_serial:
         tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
                                   lambda: Playback(a.tx_device, radio_tx.RATE, 2))
+
+        def _term(signum, frame):            # kill/systemd stop: release before exiting
+            try:
+                tx.link.send("PTT U")
+            finally:
+                os._exit(1)
+        signal.signal(signal.SIGTERM, _term)
+        signal.signal(signal.SIGHUP, _term)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()

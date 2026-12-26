@@ -34,7 +34,7 @@ KEYUP_S = 0.25                  # silence after keying, so the radio is on air b
 TONE_HZ, TONE_S = 1750, 5.0
 VOICE_SILENCE_S = 0.6
 VOICE_MAX_S = 15.0
-LEVEL_MIN_DB, LEVEL_MAX_DB = -40.0, -6.0
+LEVEL_MIN_DB, LEVEL_MAX_DB = -60.0, -6.0
 MAX_QUEUE_S = 1.0
 
 
@@ -66,13 +66,18 @@ class SerialLink:
             raise
         self.fd = fd
         self.lines = collections.deque(maxlen=50)
+        self.alive = True
         self.ptt_confirmed = False
         self._lock = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
 
     def send(self, line: str):
         with self._lock:
-            os.write(self.fd, (line + "\n").encode())
+            try:
+                os.write(self.fd, (line + "\n").encode())
+            except OSError:
+                self.alive = False
+                raise
 
     def _read(self):
         buf = b""
@@ -80,7 +85,11 @@ class SerialLink:
             try:
                 d = os.read(self.fd, 256)
             except OSError:
+                self.alive = False            # device gone (USB unplugged): no new transmission starts
                 return
+            if not d:
+                time.sleep(0.05)              # VTIME timeout or EOF: do not spin
+                continue
             buf += d
             while b"\n" in buf:
                 raw, buf = buf.split(b"\n", 1)
@@ -131,7 +140,8 @@ class Transmitter:
         self._audio = collections.deque()
         self._last_audio = 0.0
         self._stop = threading.Event()
-        self._ended_press = 0         # audio of a press that was already released never re-keys
+        self._ended_press = 0         # audio of a press that already ended never re-keys
+        self._press = 0
         self.link.send("PTT U")
 
     @property
@@ -139,11 +149,12 @@ class Transmitter:
         return {"mode": self.mode, "locked": self.locked, "last_end": self.last_reason,
                 "seconds": None if self.started is None else round(self.clock() - self.started, 1),
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
+                "link_alive": getattr(self.link, "alive", None),
                 "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S}
 
     def start_tone(self, level_db=-20.0) -> bool:
         with self._lock:
-            if self.mode is not None or self.locked:
+            if self.mode is not None or not getattr(self.link, "alive", True):
                 return False
             self._begin("tone")
         threading.Thread(target=self._run, args=(db_to_amp(level_db),), daemon=True).start()
@@ -153,14 +164,19 @@ class Transmitter:
         """Audio from the held talk button (mono S16, RATE). Starts voice if idle.
         press numbers the button presses of the page; a late chunk of a released press is refused."""
         with self._lock:
-            if self.locked or self.mode == "tone" or press <= self._ended_press:
+            if self.mode == "tone" or press <= self._ended_press:
+                return False
+            if self.mode == "voice" and press != self._press:
                 return False
             fresh = self.mode is None
+            if fresh and not getattr(self.link, "alive", True):
+                return False
             if fresh:
                 self._begin("voice")
+                self._press, self.locked = press, False
             self._last_audio = self.clock()
             self._audio.append(mono_to_stereo(pcm))
-            while len(self._audio) * CHUNK > MAX_QUEUE_S * RATE * 4:   # rough cap: drop the oldest
+            while sum(map(len, self._audio)) > MAX_QUEUE_S * RATE * 4:   # bytes of stereo S16
                 self._audio.popleft()
         if fresh:
             threading.Thread(target=self._run, args=(0.0,), daemon=True).start()
@@ -203,13 +219,16 @@ class Transmitter:
                     reason = None
                     break
                 if self.mode == "voice":
+                    # Both ends need a new press: holding on, or audio arriving again after a
+                    # network gap, never re-keys.
                     if now - self._last_audio > VOICE_SILENCE_S:
                         reason = "browser silent"
-                        break
-                    if now - self.started > VOICE_MAX_S:
+                    elif now - self.started > VOICE_MAX_S:
                         reason = "max"
+                    if reason in ("browser silent", "max"):
                         with self._lock:
                             self.locked = True
+                            self._ended_press = max(self._ended_press, self._press)
                         break
                 if now - last_k >= KEEPALIVE_S:
                     self.link.send("PTT K")
