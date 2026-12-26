@@ -109,6 +109,23 @@ class HeardTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             heard.record(lb, CLEAR, AT, by="operator")      # the author is always asr
 
+    def test_duplicates_are_skipped(self):
+        lb = Logbook(":memory:")
+        twice = CLEAR + " " + CLEAR
+        self.assertEqual(len(heard.record(lb, twice, AT, rx_mhz=145.5)), 1)
+        self.assertEqual(heard.record(lb, CLEAR, "2026-12-26T14:00:40Z", rx_mhz=145.5), [])
+        self.assertEqual(len(heard.record(lb, CLEAR, "2026-12-26T14:01:00Z", rx_mhz=145.5)), 1)
+        self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=433.5)), 1)        # other band
+        self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=145.5, mode="FM")), 1)  # other mode
+        self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=145.5, skip_duplicates=False)), 1)
+        self.assertEqual(len(lb.entries(Kind.SWL)), 5)
+
+    def test_rx_events_without_call_are_never_merged(self):
+        lb = Logbook(":memory:")
+        self.assertEqual(len(heard.record(lb, AMBIGUOUS + " and " + AMBIGUOUS, AT)), 2)
+        self.assertEqual(len(heard.record(lb, AMBIGUOUS, AT)), 1)
+        self.assertEqual(len(lb.entries(Kind.RX_EVENT)), 3)
+
     def test_record_refuses_anything_but_swl_or_rx_event(self):
         from borg.logbook import Entry
         lb = Logbook(":memory:")

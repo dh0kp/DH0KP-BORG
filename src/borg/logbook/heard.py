@@ -48,10 +48,25 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
     return out
 
 
-def record(logbook, transcript, heard_at, **kw) -> list[str]:
+def record(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw) -> list[str]:
     """Add the entries of `entries_from_transcript` in one transaction, written by
-    `asr`; returns ids."""
+    `asr`; returns the ids of the new entries.
+
+    With `skip_duplicates` an SWL entry is left out if the logbook, or an earlier
+    candidate of the same transcript, already has the same call, band, mode and
+    start minute (`Logbook.find_duplicate`). RX events without a callsign are
+    never merged: nothing shows that they were the same station."""
     entries = entries_from_transcript(transcript, heard_at, **kw)
+    if skip_duplicates:
+        kept, seen = [], set()
+        for e in entries:
+            if e.kind is Kind.SWL:
+                key = (e.call, e.band, (e.mode or "").upper(), e.start_utc.isoformat()[:16])
+                if key in seen or logbook.find_duplicate(e) is not None:
+                    continue
+                seen.add(key)
+            kept.append(e)
+        entries = kept
     if not entries:
         return []
     for e in entries:          # last line of defence: this path never writes a QSO
