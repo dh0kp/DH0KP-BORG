@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/command-envelope.v1.schema.json",
+  "title": "borg.command-envelope v1",
+  "description": "Every control command to a node or adapter (#1, #51). Validated by borg.identity.envelope. An envelope is never a TX or motion permission; keying and motion stay with the local guard (#5).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "principal_id", "lease", "issued_at", "op"],
+  "properties": {
+    "contract": {"const": "borg.command-envelope"},
+    "version": {"const": 1},
+    "principal_id": {"type": "string", "pattern": "^u-[a-z0-9-]{1,64}$"},
+    "session_id": {"type": ["string", "null"], "maxLength": 128},
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource", "token"],
+      "properties": {
+        "resource": {"type": "string", "pattern": "^(radio|rfpath|rotor|callsign):.+$"},
+        "token": {"type": "integer", "minimum": 1}
+      }
+    },
+    "issued_at": {"type": "number"},
+    "op": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,63}$"},
+    "args": {"type": "object"}
+  }
+}
