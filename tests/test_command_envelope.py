@@ -83,6 +83,16 @@ class EnvelopeTests(unittest.TestCase):
                 v = self.check(self.env(op=op), allowed_ops=frozenset({op}))
                 self.assertFalse(v)
 
+    def test_read_ops_may_name_what_they_read(self):
+        for op in ("get_ptt", "get_tx_power", "read_position", "get_azimuth"):
+            with self.subTest(op=op):
+                self.assertFalse(ev.forbidden(op))
+                self.assertTrue(self.check(self.env(op=op), allowed_ops=frozenset({op})))
+        for op in ("set_ptt", "ptt_get", "getptt", "tx_get", "setptt", "sendmorse", "dorotate",
+                   "flashfw", "setcarrier"):
+            with self.subTest(op=op):
+                self.assertTrue(ev.forbidden(op))
+
     def test_forbidden_op_in_receiver_allowlist_is_config_error(self):
         v = self.check(self.env(), allowed_ops=OPS | {"send_cw"})
         self.assertFalse(v)
