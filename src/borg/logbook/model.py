@@ -50,6 +50,7 @@ class Path(str, Enum):
 
 # Loose amateur callsign shape incl. portable prefixes/suffixes, e.g. PA/N0CALL/P.
 # A shape check only: it says nothing about licence, country or location.
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 _CALL = re.compile(r"[A-Z0-9]{1,8}(/[A-Z0-9]{1,8}){0,2}")
 
 
@@ -200,4 +201,10 @@ class Entry:
             raise ValueError("operator confirmation is only meaningful for kind 'qso'")
         if e.qsl_rcvd and kind is not Kind.QSO:
             raise ValueError("a QSL can only confirm a QSO")
+        # Short identifier fields: no control characters (tab, newline, ...). They have
+        # no meaning there and would break line-based output such as `list`/`stats`.
+        for name in ("mode", "repeater_id", "source", "rst_sent", "rst_rcvd"):
+            v = getattr(e, name)
+            if v is not None and (not isinstance(v, str) or _CTRL.search(v)):
+                raise ValueError(f"{name} must be text without control characters")
         return e
