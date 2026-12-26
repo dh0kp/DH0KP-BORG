@@ -92,7 +92,8 @@ def iq_to_pcm16(iq, iq_rate: int, *, decim: int, deviation_hz: float,
     A DC offset from a mistuned carrier is removed with a slow high-pass."""
     if not isinstance(decim, int) or isinstance(decim, bool) or decim < 1:
         raise ValueError("decim must be a positive integer")
-    if not isinstance(iq_rate, int) or iq_rate <= 0 or iq_rate % decim:
+    if (not isinstance(iq_rate, int) or isinstance(iq_rate, bool) or iq_rate <= 0
+            or iq_rate % decim):
         raise ValueError("iq_rate must be a positive integer multiple of decim")
     rate = iq_rate // decim
     audio = fm_demod(decimate(iq, decim), rate, deviation_hz)
