@@ -32,6 +32,7 @@ The first profile is [ESP32-CLASSIC-4M-UFL](boards/esp32-classic-4m-ufl.v1.json)
 | ADC2 | not usable with Wi-Fi |
 
 `tools/check_pins.py PROFILE ASSIGNMENT` checks a pin assignment without hardware:
+- **Every output states its `safety_class`** (`none`, `tx` or `actuator`). A missing class is an error, so the safety rule cannot be skipped by leaving it out.
 - **Safety rule:** a `tx` (PTT) or `actuator` signal is refused on any strapping pin and on any pin that is active during boot. It must also be an output and state its `inactive_level`, which external hardware has to hold while the pin floats at reset.
 - **Example:** the [K1 proposal from #23](boards/examples/borg-01-k1-proposal.pins.json) passes: AF in on GPIO34, AF out on GPIO25 (DAC1), PTT on GPIO27. The reserve GPIO16 named there is refused while PSRAM is unknown.
 

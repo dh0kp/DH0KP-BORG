@@ -49,6 +49,15 @@ def validate_profile(p) -> list[str]:
         return ["profile must be an object"]
     if p.get("schema") != "borg.board-profile" or p.get("version") != 1:
         out.append("schema must be borg.board-profile version 1")
+    if not isinstance(p.get("id"), str) or not p["id"]:
+        out.append("id missing")
+    for key in ("chip", "flash", "evidence"):
+        if not isinstance(p.get(key), dict) or not p[key]:
+            out.append(f"{key} missing")
+    ev = p.get("evidence")
+    if isinstance(ev, dict) and (not isinstance(ev.get("not_proven"), list)
+                                 or not ev.get("kind")):
+        out.append("evidence needs kind and not_proven")
     gpios = p.get("gpios")
     if not isinstance(gpios, list) or not gpios or not all(_int(g) for g in gpios) \
             or len(set(gpios)) != len(gpios):
@@ -122,7 +131,13 @@ def check(profile: dict, assignment: dict) -> list[Finding]:
             err("duplicate-gpio", f"GPIO {g} already used by {seen_pins[g]}", name, g)
         seen_pins.setdefault(g, name)
         direction = s.get("direction")
-        safety = s.get("safety_class", "none")
+        safety = s.get("safety_class")
+        if direction in ("out", "bidir") and safety is None:
+            # Unknown is the cautious reading: an output must say whether it can key
+            # a transmitter or move something, or the safety rule could be skipped.
+            err("safety", "every output must state its safety_class (none, tx or actuator)",
+                name, g)
+        safety = "none" if safety is None else safety
         function = s.get("function", "gpio")
         if direction not in DIRECTIONS:
             err("format", f"direction must be one of {sorted(DIRECTIONS)}", name, g)
