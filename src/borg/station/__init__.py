@@ -9,4 +9,4 @@ from .profiles import (RADIO_PROFILES, Plan, ProfileError, Purpose, RadioProfile
                        RepeaterProfile, Status, load_repeaters, plan)
 from .path import PathCategory, counts_as_direct_rf, direct_rf_distance_km  # noqa: F401
 from .rx import ActiveChannel, ActivityDetector, DetectorConfig, RxCapture, Segment  # noqa: F401
-from .packet_rx import PacketCapture, PacketCaptureStats  # noqa: F401,E402
+from .packet_rx import PacketCapture, PacketCaptureStats  # noqa: F401
