@@ -1,0 +1,12 @@
+{
+  "profile": "ESP32-CLASSIC-4M-UFL",
+  "board": "BORG-01",
+  "status": "design, not measured: BORG K1 Adapter V1.1, direct wiring (operator plan 2026-12-26); levels, contacts and breakout labels unverified",
+  "wifi": true,
+  "signals": [
+    {"name": "ptt_uart_tx", "gpio": 27, "direction": "out", "function": "uart", "safety_class": "tx", "inactive_level": "high",
+     "note": "NOT FAIL-SAFE: an ESP32 without power probably keys the radio. BLAU (3.5 mm sleeve, PTT / radio RXD) direct. Low keys the radio. While the pin floats at reset the radio's own pull-up holds the line high; that holds only while the ESP32 has power (unmeasured). UART TX here only with an operator GO"},
+    {"name": "radio_txd", "gpio": 35, "direction": "in", "function": "uart",
+     "note": "BRAUN (2.5 mm ring, radio TXD) direct; input-only pin, so the ESP32 can never drive this line; level must be measured at most 3.3 V first"}
+  ]
+}

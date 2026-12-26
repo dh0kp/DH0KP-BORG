@@ -1,0 +1,116 @@
+{
+  "schema": "borg.adapter-wiring",
+  "version": 1,
+  "id": "BORG-K1-ADAPTER-V1.1",
+  "radio": "Baofeng UV-5R (Kenwood K1 two-pin socket)",
+  "build": "direct wiring, no resistors, capacitors or switching stage (operator decision 2026-12-26); stages may follow later as an optimisation",
+  "controller": {
+    "board": "BORG-01",
+    "profile": "ESP32-CLASSIC-4M-UFL",
+    "pins": "hardware/boards/examples/borg-01-k1-adapter-v1.1.pins.json"
+  },
+  "audio": "USB sound card on the host, not the ESP32",
+  "status": "design, not measured; not fail-safe, accepted exception ADR-0013",
+  "source": "operator wiring plan 2026-12-26 (contacts, wire colours, sound card and breakout ends); breakout terminals chosen by the BORG lane",
+  "ground_star": "2.5 mm sleeve: WEISS/GRUEN, WEISS/GELB and WEISS/BRAUN all on this point; never connect the 3.5 mm sleeve to ground permanently",
+  "wires": [
+    {
+      "colour": "GELB",
+      "contact": "3.5 mm tip",
+      "signal": "+V",
+      "end": "open",
+      "connect": false,
+      "rule": "leave open, insulate the end"
+    },
+    {
+      "colour": "GRUEN",
+      "contact": "3.5 mm ring",
+      "signal": "MIC+",
+      "end": "sound card SPK OUT L",
+      "connect": true,
+      "rule": "direct; set the sound card output very low: too much level overmodulates when transmitting"
+    },
+    {
+      "colour": "BLAU",
+      "contact": "3.5 mm sleeve",
+      "signal": "PTT / RADIO_RXD",
+      "end": "breakout IO27",
+      "connect": true,
+      "gpio": 27,
+      "pin_signal": "ptt_uart_tx",
+      "rule": "direct; low keys the radio. Before connecting, measure its idle voltage against ground with the radio on: at most 3.3 V"
+    },
+    {
+      "colour": "ROT",
+      "contact": "2.5 mm tip",
+      "signal": "SPK+",
+      "end": "sound card MIC IN L",
+      "connect": true,
+      "rule": "direct; keep the radio volume low so the mic input is not overdriven"
+    },
+    {
+      "colour": "BRAUN",
+      "contact": "2.5 mm ring",
+      "signal": "RADIO_TXD",
+      "end": "breakout IO35",
+      "connect": true,
+      "gpio": 35,
+      "pin_signal": "radio_txd",
+      "rule": "direct; input-only pin. Before connecting, measure its level: at most 3.3 V (ESP32 absolute maximum 3.6 V)"
+    },
+    {
+      "colour": "WEISS/GRUEN",
+      "contact": "2.5 mm sleeve",
+      "signal": "GND",
+      "end": "sound card SPK OUT GND",
+      "connect": true
+    },
+    {
+      "colour": "WEISS/GELB",
+      "contact": "2.5 mm sleeve",
+      "signal": "GND",
+      "end": "sound card MIC IN GND",
+      "connect": true
+    },
+    {
+      "colour": "WEISS/BRAUN",
+      "contact": "2.5 mm sleeve",
+      "signal": "GND",
+      "end": "breakout GND",
+      "connect": true
+    }
+  ],
+  "ptt": {
+    "active_when": "IO27 drives low (BLAU pulled to ground)",
+    "idle": "IO27 high-impedance or high; the radio's own pull-up holds BLAU high (unmeasured)",
+    "inactive_by_hardware": [
+      "ESP32 boot and reset (IO27 floats, no strapping pin)",
+      "radio switched off"
+    ],
+    "inactive_requires_firmware": [
+      "network loss while the ESP32 keeps its power",
+      "firmware crash or hang: needs a watchdog with reset (#5)"
+    ],
+    "not_inactive": [
+      "ESP32 without power while the radio is on: its protection diodes probably pull BLAU low and key the radio",
+      "host failure, host reboot or shutdown, USB port switched off or cable pulled: the ESP32 is powered from the host, so this is the case above; no firmware can prevent it",
+      "VOX on in the radio: any audio on GRUEN from the sound card keys the radio without PTT; VOX must be OFF"
+    ],
+    "operating_rule": "VOX OFF and TOT at most 15 s in the radio menu. ESP32 powered first, radio on last; radio off first; never unattended. Antenna allowed for attended operation with BLAU connected (ADR-0013 condition 3, operator confirmed the corrected risk (host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30). No firmware PTT or UART TX without TX GO (#30) and guard (#5)",
+    "uart_tx": "UART TX on IO27 (normal polarity) keys the radio with every start bit unless the radio is in programming mode: only with an operator GO",
+    "limit_in_v1_1": "only the radio's time-out timer (TOT) limits a transmission caused by a powerless ESP32",
+    "remedy": "a switching stage that stays off without power, or an ESP32 supply independent of the host (later change)",
+    "unverified": [
+      "IO27 stays high-impedance while flashing (data sheet, not checked)"
+    ],
+    "accepted_exception": "docs/adr/0013-k1-adapter-direct-ptt-exception.md (operator, 2026-12-26): host failure may key the radio until TOT; binding conditions VOX OFF, TOT <= 15 s, never unattended, antenna for attended operation (corrected risk confirmed), dummy load for every deliberate keying"
+  },
+  "open_measurements": [
+    "K1 contact to wire colour (continuity, no shorts)",
+    "idle DC of BLAU and BRAUN against ground, radio on: at most 3.3 V before they go to IO27/IO35",
+    "DC on ROT against ground (expected about 0 V; otherwise stop: the output may be bridged)",
+    "breakout terminal labels for IO27, IO35 and GND",
+    "DC on GRUEN against ground (radio mic bias)",
+    "DC on the sound card's MIC IN L (plug-in power) and SPK OUT L, nothing connected"
+  ]
+}
