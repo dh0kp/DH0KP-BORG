@@ -98,7 +98,10 @@ class CandidateTests(unittest.TestCase):
         # longest run still read: a report, a callsign with suffix and a serial
         text = "five nine " * 2 + "Delta Lima one Alfa Bravo Charlie stroke portable" \
             + " one two three" * 10
-        self.assertLessEqual(len(text.split()) - 1, 48)
+        from borg.ear.callsign import _MAX_RUN, _symbols
+        symbols = sum(len(_symbols(w)[0]) for w in text.split()) - 1
+        self.assertEqual(symbols, 42)            # "stroke portable" gives "/P", not "//P"
+        self.assertLessEqual(symbols, _MAX_RUN)
         self.assertIn("DL1ABC/P", [a for c in candidates(text) for a in c.alternatives])
         repeated = " ".join(["Delta Lima one Alfa Bravo Charlie"] * 10)
         self.assertEqual(candidates(repeated), [])          # 60 symbols: not read
@@ -120,12 +123,21 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual([(x.call, x.first_word, x.last_word) for x in c], [("DL1ABC", 1, 6)])
 
     def test_punctuation_and_english_words_i_and_a(self):
+        # The edge word is dropped silently only where it fits no reading at all.
         for text in ("Delta Lima one Alfa Bravo Charlie, I copy you",
-                     "Delta Lima one Alfa Bravo Charlie I copy you",
                      "this is a Delta Lima one Alfa Bravo Charlie",
+                     "I am Delta Lima one Alfa Bravo Charlie",
                      "Delta Lima one Alfa Bravo Charlie. Delta Echo"):
             with self.subTest(text=text):
                 self.assertEqual(calls(text), ["DL1ABC"])
+        # fifth review of #86: where it could belong to the callsign, both readings
+        for text, alts in (("Delta Lima one Alfa Bravo Charlie I copy you",
+                            ("DL1ABC", "DL1ABCI")),
+                           ("D L 1 B C A", ("DL1BC", "DL1BCA")),
+                           ("this is a d one a b c", ("D1ABC", "AD1ABC"))):
+            with self.subTest(text=text):
+                self.assertEqual([(x.call, x.alternatives) for x in candidates(text)],
+                                 [(None, alts)])
         self.assertEqual(calls("Delta Lima one Alfa Bravo Charlie, Oscar Kilo two Delta X-ray"),
                          ["DL1ABC", "OK2DX"])
         self.assertEqual(calls("d l one a b c"), ["DL1ABC"])   # 'a' inside a run is a letter

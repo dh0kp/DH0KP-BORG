@@ -16,9 +16,12 @@ be a number); two callsigns without a word between them -> each split. If some
 letter fits no callsign at all (`Mike Nine Alfa one Alfa Alfa`), the readings that
 leave the fewest letters out are listed, and the candidate is always ambiguous.
 A run of more than 48 symbols with no other word or punctuation in it (ASR
-repetitions), or with more than 256 readings, is not read; it gives no candidate.
+repetitions), or with more than 256 readings (counted before the fewest-left-out
+filter), is not read; it gives no candidate.
 Punctuation ends a run. The English words `I` and `a` as bare letters at the edge
-of a run are taken as words, not letters (spell them `India`/`Alfa`). It writes
+of a run may be words: the run is read with and without them, and if that changes
+the result, both readings are listed (`… Charlie I copy` -> `DL1ABC` or
+`DL1ABCI`). Spell them `India`/`Alfa` to avoid this. It writes
 nothing anywhere; whether a candidate becomes a log entry is the operator's
 decision (#31).
 
@@ -105,12 +108,13 @@ def candidates(transcript) -> list[Candidate]:
     edges: list[int] = []                         # run indices of bare I/A words
 
     def flush():
-        if run and edges and edges[-1] == len(run) - 1:
-            run.pop()                             # trailing "I"/"a" is a word
-        if run and edges and edges[0] == 0:
-            run.pop(0)                            # leading "I"/"a" is a word
-        if run:
-            out.extend(_scan(run))
+        trimmed = list(run)
+        if trimmed and edges and edges[-1] == len(run) - 1:
+            trimmed.pop()                         # trailing "I"/"a" may be a word
+        if trimmed and edges and edges[0] == 0:
+            trimmed.pop(0)                        # leading "I"/"a" may be a word
+        if trimmed:
+            out.extend(_with_edge_words(run, trimmed))
         run.clear()
         edges.clear()
 
@@ -146,6 +150,25 @@ _MAX_PARSES = 256
 _MAX_RUN = 48
 
 
+def _with_edge_words(run, trimmed) -> list[Candidate]:
+    """Read the run with and without its edge words I/a. If the letter fits no
+    reading, or both give the same, that is the answer; otherwise both readings."""
+    plain = _scan(trimmed)
+    if len(trimmed) == len(run):
+        return plain
+    full = _scan(run, guess=False)      # only if the letter fits a full reading
+    if not full or full == plain:
+        return plain
+    if not plain:
+        return full
+    alts = tuple(dict.fromkeys(a for res in (plain, full) for c in res
+                               for a in (c.alternatives or (c.call,))))
+    return [Candidate(None, min(c.first_word for c in plain + full),
+                      max(c.last_word for c in plain + full),
+                      round(min(c.confidence for c in plain + full) / len(alts), 3),
+                      True, alts)]
+
+
 def _ends(text: str, k: int) -> list[int]:
     return [j for j in range(k + 1, min(len(text), k + _MAX_CALL) + 1)
             if _SHAPE.fullmatch(text, k, j)]
@@ -176,7 +199,7 @@ def _parses(text: str, drop_letters: bool):
     return tail[0]
 
 
-def _scan(run) -> list[Candidate]:
+def _scan(run, guess: bool = True) -> list[Candidate]:
     text = "".join(s for s, _, _ in run)
     if len(text) > _MAX_RUN:
         return []
@@ -184,6 +207,8 @@ def _scan(run) -> list[Candidate]:
     if parses is None:             # too many readings to list them all: not read
         return []
     guessed = not parses
+    if guessed and not guess:
+        return []
     if guessed:                    # some letter fits no callsign: every reading that
         parses = _parses(text, drop_letters=True)   # leaves fewest letters out
         if not parses:
