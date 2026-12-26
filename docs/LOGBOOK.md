@@ -93,7 +93,7 @@ Limits:
 **What is not stored:** the **info field itself**, so no third-party APRS positions, messages or comments.
 
 **Path:** on a direct channel, a frame that a digipeater has repeated is logged as `repeater`.
-- **`repeater_id`:** the last repeating digipeater, if it is a station callsign. It stays empty for an unreplaced alias such as `WIDE1*`, `TRACE3-2*` or `RELAY*`.
+- **`repeater_id`:** the last repeating digipeater, if it is a station callsign, without SSID (the SSID stays visible in `APP_BORG_AX25_PATH`). It stays empty for an unreplaced alias such as `WIDE1*`, `TRACE3-2*` or `RELAY*`.
 - **Repeater or internet-linked channel:** the channel's path is kept, so no network information is lost.
 - **Always:** the digipeater path is in `APP_BORG_AX25_PATH`, in TNC2 style with `*` only after the last repeating digipeater.
 

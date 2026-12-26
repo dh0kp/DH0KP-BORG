@@ -186,6 +186,19 @@ class ActiveChannel:
     radio: RadioProfile
     repeater_id: str | None = None
 
+    def __post_init__(self):
+        # Normalise once here, so identity checks such as `path is PathCategory.DIRECT`
+        # downstream can never be fooled by a plain string ("direct"); unknown values
+        # are refused instead of silently falling through to a weaker path.
+        try:
+            object.__setattr__(self, "path", PathCategory(self.path))
+        except ValueError:
+            raise ValueError(f"unknown path category: {self.path!r}") from None
+        if not isinstance(self.rx_hz, int) or isinstance(self.rx_hz, bool) or self.rx_hz <= 0:
+            raise ValueError("rx_hz must be a positive integer")
+        if not isinstance(self.radio, RadioProfile):
+            raise ValueError("radio must be a RadioProfile")
+
     @classmethod
     def from_repeater(cls, rep: RepeaterProfile, radio: RadioProfile) -> "ActiveChannel":
         p = plan(rep, Purpose.RX)   # RX planning is allowed for unverified profiles

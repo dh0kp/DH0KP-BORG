@@ -132,6 +132,21 @@ class PacketSwlTests(unittest.TestCase):
                          .split(",", 1)[1])
         self.assertEqual(e.repeater_id, "Q2DIGI")
 
+    def test_channel_path_given_as_string_is_normalised(self):
+        # Review of #73: a plain "direct" must not bypass the DIRECT check.
+        ch = ActiveChannel(144_800_000, "FM", "direct", RADIO_PROFILES["uv5r-class-sim"])
+        self.assertIs(ch.path, PathCategory.DIRECT)
+        e = PacketCapture(Logbook(), ch).entry_for(F_DIGI, T0)
+        self.assertEqual((e.path.value, e.repeater_id), ("repeater", "Q1DIGI"))
+        for bad in ("Direct RF", "simplex", None):
+            with self.subTest(path=bad), self.assertRaises(ValueError):
+                ActiveChannel(144_800_000, "FM", bad, RADIO_PROFILES["uv5r-class-sim"])
+        for bad_hz in (0, -1, 144.8, True):
+            with self.subTest(rx_hz=bad_hz), self.assertRaises(ValueError):
+                ActiveChannel(bad_hz, "FM", "direct", RADIO_PROFILES["uv5r-class-sim"])
+        with self.assertRaises(ValueError):
+            ActiveChannel(144_800_000, "FM", "direct", "uv5r-class-sim")
+
     def test_adif_export_has_no_info_and_no_qso(self):
         e = self.lb.get(self.cap.capture(F_DIRECT, T0))
         adif = export_adif([e])
