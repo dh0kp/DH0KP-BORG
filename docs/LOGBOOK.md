@@ -30,7 +30,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - ADI is ASCII-only (lengths are byte counts). Non-ASCII input and output, invalid field names and the reserved names `EOR`/`EOH` are rejected.
 
 ## Manual CLI
-`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|list|export-adif` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
+`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|list|export-adif|stats|aggregate` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
 
 Owner (`--owner`):
 - `add-rx` and `add-swl` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
@@ -38,10 +38,15 @@ Owner (`--owner`):
 - `list --owner` and `export-adif --owner` filter by owner. `station` also matches entries without an owner.
 - The owner never appears in ADIF.
 
+Statistics (`stats`):
+- **Output:** counts as TSV by kind, band, mode and path. With `--by-month` they are also split by UTC month. `--kind` and `--owner` filter as with `list`.
+- **Last line:** received entries (`rx_event` + `swl`), candidates, operator-confirmed QSOs and QSLs received, each counted separately.
+- **Local only:** this view is for the operator at the station. It does not suppress small counts, and modes show as logged. It is **not an export**: the only logbook data meant to leave the station is `aggregate` (ADR-0009).
+
 The CLI is a **local tool for the station operator**. Access is limited by the database file permissions, not by RBAC. Checks per user exist only through `borg.identity.authz` (`readable_entries`, `export_log`).
 
 ## Not yet included
-DXCC, prefix and country catalogue with sources and licences; UI, search and statistics; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+DXCC, prefix and country catalogue with sources and licences, and statistics by country/DXCC; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 

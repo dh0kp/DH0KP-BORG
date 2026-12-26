@@ -18,7 +18,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate
+from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, stats
 
 
 def _add(lb: Logbook, args, kind: Kind) -> int:
@@ -67,6 +67,19 @@ def _export(lb: Logbook, args) -> int:
     return 0
 
 
+def _stats(lb: Logbook, args) -> int:
+    """Local statistics for the operator; not an export (see ADR-0009)."""
+    es = _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner)
+    print("\t".join(stats.HEADER))
+    for r in stats.rows(es, by_month=args.by_month):
+        print(r.tsv())
+    s = stats.summary(es)
+    print(f"# received (rx_event+swl): {s['received']}  candidates: "
+          f"{s['totals']['qso_candidate']}  confirmed QSOs: {s['qso_operator_confirmed']}  "
+          f"QSL received: {s['qsl_received']}")
+    return 0
+
+
 def _aggregate(lb: Logbook, args) -> int:
     """Counts-only document (contract borg.logbook.aggregate v1). Not a publication."""
     doc = aggregate.build(_owner_filter(lb.entries(), args.owner),
@@ -107,6 +120,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("export-adif")
     p.add_argument("--out")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    p = sub.add_parser("stats", help="local counts by kind, band, mode and path "
+                                     "(for the operator; not an export)")
+    p.add_argument("--kind", choices=[k.value for k in Kind])
+    p.add_argument("--by-month", action="store_true", help="group by UTC month as well")
+    p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p = sub.add_parser("aggregate", help="counts-only JSON for the #25 privacy gate; "
                                          "never approved for publication by itself")
     p.add_argument("--out")
@@ -127,6 +145,8 @@ def main(argv=None) -> int:
             return _list(lb, args)
         if args.cmd == "aggregate":
             return _aggregate(lb, args)
+        if args.cmd == "stats":
+            return _stats(lb, args)
         return _export(lb, args)
     except (LogbookError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
