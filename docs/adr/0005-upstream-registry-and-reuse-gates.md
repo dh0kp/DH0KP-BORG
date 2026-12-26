@@ -1,0 +1,35 @@
+# ADR-0005: Upstream registry and reuse gates
+Status: accepted (#46, operator assignment of 2026-12-26).
+
+**Rule:** reuse comes before writing new code.
+
+**Registry:** every upstream candidate is recorded in `contracts/upstream-registry.v1.json`. `borg.upstream` validates it and the tests check it. Each entry records:
+- canonical URL
+- detected licence and its source
+- whether the licence has been verified
+- GPL-3.0 compatibility decision
+- upstream state
+- pinned version
+- integration path
+- evidence
+- linked issues
+
+**Status ladder:** `discovered` → `evaluated` → `approved-for-simulation` → `integrated` → `bench-verified`, plus `rejected` (needs a reason). Each step needs more evidence:
+- **`evaluated`:** a licence verified against the upstream licence file, a compatibility decision and a chosen integration path
+- **`approved-for-simulation`:** additionally a pinned version and simulation evidence
+- **`integrated`:** additionally CI evidence
+- **`bench-verified`:** additionally bench evidence. Simulation never counts as bench evidence.
+
+`may_integrate()` is the reuse gate. Code may use an upstream project only from `approved-for-simulation` on.
+
+**Integration preference:**
+1. existing package, API or CLI
+2. plugin or library
+3. isolated local service
+4. fork, only with a justification and an upstream update plan
+
+**Licence:** checked against LICENSING.md (GPL-3.0-or-later). Licence detection from the GitHub API is only a first hint. A process boundary is no blanket licence exemption.
+
+**Fetching:** discovery uses metadata APIs only. Upstream code is not downloaded or executed automatically.
+
+**Safety:** upstream software with its own PTT, CAT or VOX must never bypass the local guard (#5). All gates in docs/RELEASE_GATES.md stay as they are.

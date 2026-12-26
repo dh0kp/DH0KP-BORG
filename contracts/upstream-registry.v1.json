@@ -1,0 +1,866 @@
+{
+ "contract": "borg.upstream-registry",
+ "version": 1,
+ "generated": "2026-12-26",
+ "note": "Discovery data from #46. Metadata from the GitHub REST API on 2026-12-26 (license = GitHub's detection, NOT verified against the LICENSE files; 'GPL-3.0' there does not say whether 'or later' applies). Nothing was downloaded or executed. Status 'discovered' means: listed, not evaluated.",
+ "entries": [
+  {
+   "id": "alexandrerouma-sdrplusplus",
+   "name": "SDRPlusPlus",
+   "area": "sdr-ui",
+   "issues": [
+    2,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/AlexandreRouma/SDRPlusPlus",
+   "listed_as": "https://github.com/AlexandreRouma/SDRPlusPlus",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-15",
+    "latest_release": "nightly",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "bruceperens-rigcontrol",
+   "name": "rigcontrol",
+   "area": "remote",
+   "issues": [
+    2,
+    9,
+    23,
+    24
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/BrucePerens/rigcontrol",
+   "listed_as": "https://github.com/BrucePerens/rigcontrol",
+   "license": {
+    "spdx_detected": "AGPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2024-02-25",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "cgraf63-shack-server",
+   "name": "SHACK-SERVER",
+   "area": "remote",
+   "issues": [
+    2,
+    9,
+    23,
+    24
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/cgraf63/SHACK-SERVER",
+   "listed_as": "https://github.com/cgraf63/SHACK-SERVER",
+   "license": {
+    "spdx_detected": "AGPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-21",
+    "latest_release": "manual",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "dd5ht-awesome-hamradio",
+   "name": "awesome-hamradio",
+   "area": "discovery-seed",
+   "issues": [
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/DD5HT/awesome-hamradio",
+   "listed_as": "https://github.com/DD5HT/awesome-hamradio",
+   "license": {
+    "spdx_detected": "CC0-1.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-10-28",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "drowe67-codec2",
+   "name": "codec2",
+   "area": "digital-voice",
+   "issues": [
+    9,
+    20
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/drowe67/codec2",
+   "listed_as": "https://github.com/drowe67/codec2",
+   "license": {
+    "spdx_detected": "LGPL-2.1",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-23",
+    "latest_release": "1.3.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "dslotter-hampi",
+   "name": "HamPi",
+   "area": "discovery-seed",
+   "issues": [
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/dslotter/HamPi",
+   "listed_as": "https://github.com/dslotter/HamPi",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2024-04-17",
+    "latest_release": "3.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "f4exb-sdrangel",
+   "name": "sdrangel",
+   "area": "sdr-ui",
+   "issues": [
+    2,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/f4exb/sdrangel",
+   "listed_as": "https://github.com/f4exb/sdrangel",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-25",
+    "latest_release": "v8.4.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "freedv-freedv-gui",
+   "name": "freedv-gui",
+   "area": "digital-voice",
+   "issues": [
+    9,
+    20
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/freedv/freedv-gui",
+   "listed_as": "https://github.com/drowe67/freedv-gui",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-26",
+    "latest_release": "v3.0.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "listed as drowe67/freedv-gui; GitHub redirects to freedv/freedv-gui"
+  },
+  {
+   "id": "gnuradio-gnuradio",
+   "name": "gnuradio",
+   "area": "sdr-dsp",
+   "issues": [
+    10,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/gnuradio/gnuradio",
+   "listed_as": "https://github.com/gnuradio/gnuradio",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-23",
+    "latest_release": "v3.10.12.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "hamlib-hamlib",
+   "name": "Hamlib",
+   "area": "cat-rotor",
+   "issues": [
+    2,
+    7,
+    8,
+    14
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/Hamlib/Hamlib",
+   "listed_as": "https://github.com/Hamlib/Hamlib",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-24",
+    "latest_release": "4.7.2",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "jbdubbs-rig-control-web",
+   "name": "Rig-Control-Web",
+   "area": "remote",
+   "issues": [
+    2,
+    9,
+    23,
+    24
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/jbdubbs/Rig-Control-Web",
+   "listed_as": "https://github.com/jbdubbs/Rig-Control-Web",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-16",
+    "latest_release": "v1.6.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "jgaeddert-liquid-dsp",
+   "name": "liquid-dsp",
+   "area": "sdr-dsp",
+   "issues": [
+    10,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/jgaeddert/liquid-dsp",
+   "listed_as": "https://github.com/jgaeddert/liquid-dsp",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-25",
+    "latest_release": "v1.8.4",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "jketterl-openwebrx",
+   "name": "openwebrx",
+   "area": "sdr-ui",
+   "issues": [
+    2,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/jketterl/openwebrx",
+   "listed_as": "https://github.com/jketterl/openwebrx",
+   "license": {
+    "spdx_detected": "AGPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "develop",
+    "last_push": "2024-12-11",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "js8call",
+   "name": "js8call",
+   "area": "digital-modes",
+   "issues": [
+    9,
+    19
+   ],
+   "status": "discovered",
+   "canonical_url": "https://js8call.com/",
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "not on GitHub; license to be read from the project's own distribution"
+  },
+  {
+   "id": "kj7lnw-xnec2c",
+   "name": "xnec2c",
+   "area": "antenna-satellite",
+   "issues": [
+    8,
+    14,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/KJ7LNW/xnec2c",
+   "listed_as": "https://github.com/KJ7LNW/xnec2c",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-24",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "kk7ds-chirp",
+   "name": "chirp",
+   "area": "programming",
+   "issues": [
+    6,
+    23
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/kk7ds/chirp",
+   "listed_as": "https://github.com/kk7ds/chirp",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-24",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "lora-aprs",
+   "name": "lora-aprs",
+   "area": "lora",
+   "issues": [
+    4,
+    22,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/lora-aprs",
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "GitHub organisation; pick concrete repositories before evaluation"
+  },
+  {
+   "id": "m0nka-mchf",
+   "name": "mcHF",
+   "area": "open-trx",
+   "issues": [
+    10,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/m0nka/mcHF",
+   "listed_as": "https://github.com/m0nka/mcHF",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-10-31",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "m17-project",
+   "name": "m17-project",
+   "area": "digital-voice",
+   "issues": [
+    9,
+    20
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/M17-Project",
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "GitHub organisation with several repositories; pick concrete repositories before evaluation"
+  },
+  {
+   "id": "meshtastic-firmware",
+   "name": "firmware",
+   "area": "lora",
+   "issues": [
+    4,
+    22,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/meshtastic/firmware",
+   "listed_as": "https://github.com/meshtastic/firmware",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "develop",
+    "last_push": "2026-12-25",
+    "latest_release": "v2.7.26.54e0d8d",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "michaelrcolton-psdr",
+   "name": "PSDR",
+   "area": "open-trx",
+   "issues": [
+    10,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/MichaelRColton/PSDR",
+   "listed_as": "https://github.com/MichaelRColton/PSDR",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-23",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "nanovna-saver-nanovna-saver",
+   "name": "nanovna-saver",
+   "area": "measurement",
+   "issues": [
+    15,
+    39
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/NanoVNA-Saver/nanovna-saver",
+   "listed_as": "https://github.com/NanoVNA-Saver/nanovna-saver",
+   "license": {
+    "spdx_detected": null,
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-04-18",
+    "latest_release": "v0.7.3",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "pothosware-soapysdr",
+   "name": "SoapySDR",
+   "area": "sdr-dsp",
+   "issues": [
+    10,
+    11,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/pothosware/SoapySDR",
+   "listed_as": "https://github.com/pothosware/SoapySDR",
+   "license": {
+    "spdx_detected": "BSL-1.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-23",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "pyvisa-pyvisa",
+   "name": "pyvisa",
+   "area": "measurement",
+   "issues": [
+    15,
+    39
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/pyvisa/pyvisa",
+   "listed_as": "https://github.com/pyvisa/pyvisa",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-25",
+    "latest_release": "1.16.2",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "qlog",
+   "name": "qlog",
+   "area": "log-contest",
+   "issues": [
+    31,
+    18
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "listed as https://github.com/k0swe/qlog, which returns 404 (2026-12-26); canonical project identity still to be found"
+  },
+  {
+   "id": "satdump-satdump",
+   "name": "SatDump",
+   "area": "antenna-satellite",
+   "issues": [
+    8,
+    14,
+    15
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/SatDump/SatDump",
+   "listed_as": "https://github.com/SatDump/SatDump",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-11-03",
+    "latest_release": "1.2.2",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "scikit-rf-scikit-rf",
+   "name": "scikit-rf",
+   "area": "measurement",
+   "issues": [
+    15,
+    39
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/scikit-rf/scikit-rf",
+   "listed_as": "https://github.com/scikit-rf/scikit-rf",
+   "license": {
+    "spdx_detected": "BSD-3-Clause",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-25",
+    "latest_release": "v2.3.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "w1hkj-fldigi",
+   "name": "fldigi",
+   "area": "digital-modes",
+   "issues": [
+    9,
+    19
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/w1hkj/fldigi",
+   "listed_as": "https://github.com/w1hkj/fldigi",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2023-06-29",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "w1hkj-flrig",
+   "name": "flrig",
+   "area": "cat-rotor",
+   "issues": [
+    2,
+    7
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/w1hkj/flrig",
+   "listed_as": "https://github.com/w1hkj/flrig",
+   "license": {
+    "spdx_detected": "GPL-2.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2023-05-15",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "wavelog-wavelog",
+   "name": "wavelog",
+   "area": "log-contest",
+   "issues": [
+    31,
+    18
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/wavelog/wavelog",
+   "listed_as": "https://github.com/wavelog/wavelog",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-25",
+    "latest_release": "3.2.7",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "wb2osz-direwolf",
+   "name": "direwolf",
+   "area": "packet-aprs",
+   "issues": [
+    9,
+    23
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/wb2osz/direwolf",
+   "listed_as": "https://github.com/wb2osz/direwolf",
+   "license": {
+    "spdx_detected": "GPL-2.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-24",
+    "latest_release": "1.8.1",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": []
+  },
+  {
+   "id": "wsjt-x",
+   "name": "wsjt-x",
+   "area": "digital-modes",
+   "issues": [
+    9,
+    19
+   ],
+   "status": "discovered",
+   "canonical_url": "https://wsjt.sourceforge.io/",
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "not on GitHub; license to be read from the project's own distribution"
+  }
+ ]
+}
