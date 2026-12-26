@@ -60,10 +60,26 @@ class FwLogTests(unittest.TestCase):
             "gap": (log(gap=5000), "heartbeat gap 5000"),
             "lost line": (good.replace("BORG HB n=2 ", "BORG HB n=7 "), "follows"),
             "unreadable": (good.replace("heap=280000", "heap=x", 1), "unreadable"),
+            "panic reset": (good.replace("reset=1 ", "reset=4 "), "reset reason '4'"),
+            "watchdog reset": (good.replace("reset=1 ", "reset=6 "), "reset reason '6'"),
+            "brownout reset": (good.replace("reset=1 ", "reset=9 "), "reset reason '9'"),
+            "no reset field": (good.replace("reset=1 ", ""), "reset reason None"),
+            "crash after beats": (good + "Guru Meditation Error: Core  0 panic'ed\n",
+                                  "reset or crash after the last boot"),
+            "rom reset after": (good + "rst:0xc (SW_CPU_RESET),boot:0x13\n", "reset or crash"),
+            "brownout after": (good + "Brownout detector was triggered\n", "reset or crash"),
+            "type": (good.replace("name=nvs type=1 subtype=2", "name=nvs type=1 subtype=1"),
+                     "nvs: log has type/subtype"),
+            "extra part": (good.replace("BORG HB n=1 ", "BORG PART name=x type=1 subtype=2 "
+                                        "offset=0x3e0000 size=0x1000\nBORG HB n=1 "),
+                           "partition x in the log is not in the table"),
+            "board without revision": (good, "no chip.revision"),
         }
+        no_rev = {**BOARD, "chip": {k: v for k, v in BOARD["chip"].items() if k != "revision"}}
         for name, (text, msg) in cases.items():
             with self.subTest(case=name):
-                problems = fwlog.check(text, BOARD, TABLE)
+                problems = fwlog.check(text, no_rev if name == "board without revision" else BOARD,
+                                       TABLE)
                 self.assertTrue(any(msg in p for p in problems), problems)
 
     def test_never_raises(self):
@@ -71,6 +87,8 @@ class FwLogTests(unittest.TestCase):
             with self.subTest(text=str(text)[:20]):
                 self.assertTrue(fwlog.check(text, BOARD, TABLE))
         self.assertTrue(fwlog.check(log(), {}, "not,a,table"))
+        self.assertTrue(fwlog.check(log(), {"chip": "x", "flash": {}}, TABLE))
+        self.assertTrue(fwlog.check(log(), {"chip": {"cores": []}, "flash": 3}, TABLE))
 
     def test_cli(self):
         with tempfile.TemporaryDirectory() as d:

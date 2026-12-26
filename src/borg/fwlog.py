@@ -25,6 +25,19 @@ MIN_HEARTBEATS = 3
 CHIP_MODEL_ESP32 = 1                  # esp_chip_model_t CHIP_ESP32
 _KV = re.compile(r"(\w+)=(\S+)")
 _LINE = re.compile(r"^BORG (BOOT|PART|HB) (.*)$")
+# esp_reset_reason_t values accepted for the last boot: power-on (also EN/RTS
+# after flashing) and external pin. Panic (4), watchdogs (5-7), brownout (9)
+# and all others fail.
+GOOD_RESET = {1: "POWERON", 2: "EXT"}
+# ROM, panic and brownout output: after the last BORG BOOT it means the board
+# reset or crashed again, so the log does not show a stable run.
+_CRASH = re.compile(r"rst:0x|Guru Meditation|Brownout detector|abort\(\) was called|"
+                    r"Backtrace:|Rebooting\.\.\.|panic", re.IGNORECASE)
+_TYPES = {"app": 0x00, "data": 0x01}
+_SUBTYPES = {"app": {"factory": 0x00, "test": 0x20, **{f"ota_{i}": 0x10 + i for i in range(16)}},
+             "data": {"ota": 0x00, "phy": 0x01, "nvs": 0x02, "coredump": 0x03, "nvs_keys": 0x04,
+                      "efuse": 0x05, "undefined": 0x06, "esphttpd": 0x80, "fat": 0x81,
+                      "spiffs": 0x82, "littlefs": 0x83}}
 
 
 def _fields(rest: str) -> dict:
@@ -32,18 +45,21 @@ def _fields(rest: str) -> dict:
 
 
 def parse(text: str) -> dict:
-    """The lines of the last boot: {"boot": {...} or None, "parts": [...], "beats": [...]}."""
-    boot, parts, beats = None, [], []
+    """The lines of the last boot: {"boot", "parts", "beats", "crash"}; crash holds
+    ROM/panic/brownout lines that came after the last BORG BOOT."""
+    boot, parts, beats, crash = None, [], [], []
     for raw in text.splitlines():
         m = _LINE.match(raw.strip())
         if not m:
+            if boot is not None and _CRASH.search(raw):
+                crash.append(raw.strip()[:120])
             continue                    # ROM and bootloader output, logs
         kind, f = m.group(1), _fields(m.group(2))
         if kind == "BOOT":
-            boot, parts, beats = f, [], []
+            boot, parts, beats, crash = f, [], [], []
         elif boot is not None:
             (parts if kind == "PART" else beats).append(f)
-    return {"boot": boot, "parts": parts, "beats": beats}
+    return {"boot": boot, "parts": parts, "beats": beats, "crash": crash}
 
 
 def _int(v, base=10):
@@ -60,6 +76,13 @@ def _revision(text) -> int | None:
 
 
 def check(text, board: dict, table: str) -> list[str]:
+    try:
+        return _check(text, board, table)
+    except Exception as e:              # the docstring promises no exception
+        return [f"log could not be checked: {type(e).__name__}"]
+
+
+def _check(text, board: dict, table: str) -> list[str]:
     if not isinstance(text, str):
         return ["log must be text"]
     if len(text.encode("utf-8", "replace")) > MAX_LOG_BYTES:
@@ -73,8 +96,19 @@ def check(text, board: dict, table: str) -> list[str]:
         out.append(f"radio must be off, log says {b.get('radio')!r}")
     if b.get("gpio_out") != "none":
         out.append(f"gpio_out must be none, log says {b.get('gpio_out')!r}")
-    chip = board.get("chip", {}) if isinstance(board, dict) else {}
-    flash = board.get("flash", {}) if isinstance(board, dict) else {}
+    reset = _int(b.get("reset"))
+    if reset not in GOOD_RESET:
+        out.append(f"reset reason {b.get('reset')!r} is not a clean start "
+                   f"({', '.join(f'{k}={v}' for k, v in GOOD_RESET.items())})")
+    out += [f"reset or crash after the last boot: {c}" for c in log["crash"][:5]]
+    chip = board.get("chip") if isinstance(board, dict) else None
+    flash = board.get("flash") if isinstance(board, dict) else None
+    if not isinstance(chip, dict) or not isinstance(flash, dict):
+        return out + ["board profile needs chip and flash objects"]
+    for k, v in (("chip.revision", chip.get("revision")), ("chip.cores", chip.get("cores")),
+                 ("flash.size_mib", flash.get("size_mib"))):
+        if v is None:
+            out.append(f"board profile has no {k}; it cannot be compared")
     if _int(b.get("model")) != CHIP_MODEL_ESP32:
         out.append(f"chip model {b.get('model')!r} is not ESP32 ({CHIP_MODEL_ESP32})")
     rev = _revision(chip.get("revision"))
@@ -86,17 +120,23 @@ def check(text, board: dict, table: str) -> list[str]:
         out.append(f"flash {b.get('flash')!r} bytes, board profile says {flash['size_mib']} MiB")
     entries, problems = partitions.parse(table)
     out += [f"partition table: {p}" for p in problems]
-    seen = {p.get("name"): (_int(p.get("offset"), 16), _int(p.get("size"), 16))
+    seen = {p.get("name"): (_int(p.get("type")), _int(p.get("subtype")),
+                            _int(p.get("offset"), 16), _int(p.get("size"), 16))
             for p in log["parts"]}
+    names = set()
     for e in entries:
         if not e:
             continue
+        names.add(e["name"])
+        want = (_TYPES.get(e["type"]), _SUBTYPES.get(e["type"], {}).get(e["subtype"]),
+                e["offset"], e["size"])
         got = seen.get(e["name"])
         if got is None:
             out.append(f"partition {e['name']} missing in the log")
-        elif got != (e["offset"], e["size"]):
-            out.append(f"partition {e['name']}: log has offset/size {got}, table has "
-                       f"{(e['offset'], e['size'])}")
+        elif got != want:
+            out.append(f"partition {e['name']}: log has type/subtype/offset/size {got}, "
+                       f"table has {want}")
+    out += [f"partition {n} in the log is not in the table" for n in seen if n not in names]
     beats = log["beats"]
     if len(beats) < MIN_HEARTBEATS:
         out.append(f"{len(beats)} heartbeats after the last boot, need at least {MIN_HEARTBEATS}")

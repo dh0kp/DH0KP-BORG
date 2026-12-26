@@ -12,7 +12,7 @@
 - **No writes:** It writes no flash, NVS or eFuse.
 - **No network.**
 
-The log line says this too: `radio=off gpio_out=none`.
+The log line says this too: `radio=off gpio_out=none`. That text is fixed in the code: the log check confirms the string, not the property. The evidence for "no radio, no outputs" is the source and the symbol check below. The ROM and the bootloader also drive pins at boot (strapping pins, GPIO1/3 for the console) independently of the app, so nothing may be connected to those pins.
 
 ## Build
 The build runs in the official ESP-IDF container, pinned by digest. The repository is mounted read-only. The container has no network and no devices, and nothing is flashed.
@@ -62,4 +62,6 @@ This is a software build only. It is not evidence that the image boots on BORG-0
 | 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
 | 0x10000 | borg-node.bin | 8e049c11d048c76b2361cca21f1360f354c832ce1195bba8e3cb5ffff8a04be1 |
 
-Whether the image is byte-reproducible (a second build giving the same hashes) has not been checked yet.
+**Not byte-reproducible yet:** a second build from the same sources gave the same partition table and OTA data, but a different bootloader and app (probably the build date and time in the image, not yet checked). `CONFIG_APP_REPRODUCIBLE_BUILD` follows in a separate change. The one flash on BORG-01 uses exactly the files with the hashes above.
+
+**Build profile:** `tools/build_firmware.sh` runs `tools/check_build.py` on `hardware/builds/borg-node-esp32-classic-ota.json` before the container starts. It also refuses to build when `sdkconfig.defaults` does not name the profile's partition table.
