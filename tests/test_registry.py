@@ -28,12 +28,11 @@ class RegistryTests(unittest.TestCase):
     def test_licence_files_and_spdx_headers(self):
         for name in ("LICENSE", "LICENSING.md", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/CERN-OHL-S-2.0.txt"):
             self.assertTrue((ROOT / name).is_file(), name)
-        for src in sorted(ROOT.glob("**/*.py")):
-            if ".git" in src.parts:
-                continue
-            head = "\n".join(src.read_text(encoding="utf-8").splitlines()[:4])
-            with self.subTest(str(src.relative_to(ROOT))):
-                self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", head)
+        for top in ("src", "tests", "tools", "firmware"):  # project code only, no venv/build
+            for src in sorted((ROOT / top).glob("**/*.py")):
+                head = "\n".join(src.read_text(encoding="utf-8").splitlines()[:4])
+                with self.subTest(str(src.relative_to(ROOT))):
+                    self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", head)
 
 
 if __name__ == "__main__":

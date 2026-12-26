@@ -17,4 +17,4 @@ Source files carry SPDX headers:
 
 Hardware design files use `SPDX-License-Identifier: CERN-OHL-S-2.0` where the format allows comments; otherwise this file is authoritative.
 
-Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above.
+Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above. For paths whose licence is still open (documentation and data), contributions are accepted on the basis that they will be licensed under the licence the maintainer decides in #3. Until then, no licence is granted for them.
