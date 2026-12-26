@@ -113,6 +113,13 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertIn("backup of 0 entries", out)
         self.assertEqual(empty.read_bytes(), b"")
 
+    def test_backup_into_missing_directory(self):
+        out = self.d / "missing" / "b.sqlite"
+        code, _, err = self.run_cli("--db", self.db, "backup", "--out", str(out))
+        self.assertEqual(code, 1)
+        self.assertRegex(err, r"(?m)^error: cannot back up: ")
+        self.assertFalse(out.parent.exists())
+
     def test_verify_rejects_bad_files(self):
         def variant(name, fn):
             p = self.d / name
@@ -128,6 +135,11 @@ class BackupRestoreTests(unittest.TestCase):
             "old schema": (variant("o.sqlite", lambda c: c.execute("PRAGMA user_version = 0")),
                            "has schema 0"),
             "index": (variant("x.sqlite", self._break_index), "failed the integrity check"),
+            "no table": (variant("t.sqlite", lambda c: c.execute("DROP TABLE revisions")),
+                         "does not have the logbook tables"),
+            "revision": (variant("v.sqlite", lambda c: c.execute(
+                "UPDATE revisions SET after='{' WHERE rev=(SELECT max(rev) FROM revisions)")),
+                "has no readable 'after'"),
             "json": (variant("j.sqlite", lambda c: c.execute("UPDATE entries SET data='{'")),
                      "is invalid"),
             "rule": (variant("r.sqlite", lambda c: c.execute(
