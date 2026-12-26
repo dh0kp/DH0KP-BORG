@@ -32,12 +32,13 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from borg.logbook import Entry, Kind, Logbook, LogbookError
 from borg.logbook.model import Path, normalize_call
-from borg.packet import Digi, Frame
+from borg.packet import Digi, Frame, TimedFrame
 
 from .path import PathCategory, to_logbook
 from .rx import ActiveChannel
@@ -112,7 +113,7 @@ class PacketCapture:
                         str(f.dest_ssid), e.start_utc.isoformat()))
         return replace(e, id=str(uuid.uuid5(_ID_NS, key)))
 
-    def capture_timed(self, timed, start_utc: datetime) -> list[str]:
+    def capture_timed(self, timed: Iterable[TimedFrame], start_utc: datetime) -> list[str]:
         """Log frames from `borg.packet.decode_samples_timed`; `start_utc` is the
         time of the first sample. Each frame is logged at the time its closing
         flag ended. Returns the ids of new entries."""
