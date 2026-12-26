@@ -72,8 +72,23 @@ class SafetyRuleTests(unittest.TestCase):
         self.assertIn("(S1)", codes(manifest(default_state="idle")))
 
     def test_actuator_must_default_to_stopped(self):
-        self.assertIn("(S1)", codes(manifest(safety_class="actuator", default_state="rx-inhibited")))
-        self.assertEqual(vm.validate(manifest(safety_class="actuator", default_state="stopped")), [])
+        rotor = {"interface": "borg.rotor.drive", "safety_class": "actuator"}
+        self.assertIn("(S1)", codes(manifest(default_state="rx-inhibited", **rotor)))
+        self.assertEqual(vm.validate(manifest(default_state="stopped", **rotor)), [])
+
+    def test_interface_safety_floor(self):
+        out = codes(manifest(safety_class="none", default_state="idle"))  # borg.radio.ptt
+        self.assertIn("(S3)", out)
+        self.assertIn("(S3)", codes(manifest(interface="borg.rotor.drive", safety_class="tx")))
+        self.assertIn("(S3)", codes(manifest(interface="borg.relay", safety_class="none",
+                                             default_state="idle")))
+        self.assertEqual(vm.validate(manifest(interface="borg.rotor.drive", safety_class="actuator",
+                                              default_state="stopped")), [])
+        # prefix match is on namespace boundaries only
+        self.assertIsNone(vm.required_safety_class("borg.rotorinfo"))
+        self.assertIsNone(vm.required_safety_class(["borg.radio.ptt"]))
+        self.assertEqual(vm.validate(manifest(interface="borg.audio.stream", safety_class="none",
+                                              default_state="idle")), [])
 
     def test_tx_requires_guard_ref(self):
         doc = manifest()
@@ -167,6 +182,7 @@ class StructureTests(unittest.TestCase):
 
     def test_blocker_only_with_blocked_status(self):
         self.assertIn("(W1)", codes(manifest(blocker={"missing": "x", "owner": "y", "next_step": "z"})))
+        self.assertIn("(W1)", codes(manifest(blocker=None)))  # schema parity: null not allowed
 
     def test_cli_rejects_non_utf8(self):
         import tempfile, os
