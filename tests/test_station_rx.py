@@ -310,6 +310,26 @@ class CliTests(unittest.TestCase):
         self.assertIn("<CALL:6>Q0TEST", text)
         self.assertIn("<SWL:1>Y", text)
 
+    def test_owner_option(self):
+        base = ["--utc", "2026-12-27T18:30:00Z", "--freq-mhz", "438.95", "--mode", "FM"]
+        self.assertEqual(self.cli("add-swl", *base, "--call", "Q1TEST",
+                                  "--owner", "u-trainee-1").returncode, 0)
+        self.assertEqual(self.cli("add-swl", "--utc", "2026-12-27T18:40:00Z", "--freq-mhz",
+                                  "438.95", "--mode", "FM", "--call", "Q2TEST").returncode, 0)
+        rows = [line.split("\t") for line in self.cli("list").stdout.splitlines()]
+        self.assertEqual([(x[6], x[10]) for x in rows],
+                         [("Q1TEST", "u-trainee-1"), ("Q2TEST", "station")])
+        mine = self.cli("list", "--owner", "u-trainee-1").stdout
+        self.assertIn("Q1TEST", mine)
+        self.assertNotIn("Q2TEST", mine)
+        st = self.cli("export-adif", "--owner", "station").stdout
+        self.assertIn("Q2TEST", st)
+        self.assertNotIn("Q1TEST", st)
+        self.assertNotIn("u-trainee-1", self.cli("export-adif").stdout)  # never in ADIF
+        r = self.cli("add-swl", *base, "--call", "Q3TEST", "--owner", "alice")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("owner_id", r.stderr)
+
     def test_refusals(self):
         base = ["--utc", "2026-12-27T18:30:00Z", "--freq-mhz", "438.95", "--mode", "FM"]
         r = self.cli("add-rx", *base, "--call", "Q0TEST")

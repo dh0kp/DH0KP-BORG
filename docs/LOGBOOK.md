@@ -32,6 +32,14 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 ## Manual CLI
 `PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|list|export-adif` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
 
+Owner (`--owner`):
+- `add-rx` and `add-swl` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
+- `list` shows the owner in its last column.
+- `list --owner` and `export-adif --owner` filter by owner. `station` also matches entries without an owner.
+- The owner never appears in ADIF.
+
+The CLI is a **local tool for the station operator**. Access is limited by the database file permissions, not by RBAC. Checks per user exist only through `borg.identity.authz` (`readable_entries`, `export_log`).
+
 ## Not yet included
 DXCC, prefix and country catalogue with sources and licences; UI, search and statistics; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
