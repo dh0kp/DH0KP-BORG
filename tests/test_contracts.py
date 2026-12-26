@@ -146,6 +146,28 @@ class StructureTests(unittest.TestCase):
         self.assertIn("module.id", codes(doc))
         self.assertIn("interface_version", codes(manifest(interface_version="0.1\n")))
 
+    def test_unhashable_values_reported_not_raised(self):
+        for field in ("safety_class", "default_state", "status"):
+            for bad in ([], {}, ["tx"]):
+                with self.subTest(field=field, bad=bad):
+                    self.assertIn(field, codes(manifest(**{field: bad})))
+        doc = manifest()
+        doc["module"]["role"] = ["node"]
+        self.assertIn("module.role", codes(doc))
+        ev = dict(BENCH, kind={"x": 1})
+        self.assertIn("kind", codes(manifest(evidence=[ev])))
+        self.assertIn("schema_version", codes(dict(manifest(), schema_version=[1])))
+
+    def test_notes_must_be_string(self):
+        self.assertIn("notes", codes(manifest(notes=5)))
+
+    def test_impossible_date_rejected(self):
+        self.assertIn("date", codes(manifest(evidence=[dict(BENCH, date="2026-99-99")])))
+        self.assertIn("date", codes(manifest(evidence=[dict(BENCH, date="2026-02-30")])))
+
+    def test_blocker_only_with_blocked_status(self):
+        self.assertIn("(W1)", codes(manifest(blocker={"missing": "x", "owner": "y", "next_step": "z"})))
+
     def test_cli_rejects_non_utf8(self):
         import tempfile, os
         with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as fh:

@@ -5,8 +5,9 @@ Status: draft contract for #1. Interfaces inside it are versioned `0.x` and may 
 Every BORG module (core, node, radio, rotor, guard, audio, actuator) describes itself in a
 **capability manifest**: a transport-independent JSON document conforming to
 [`contracts/capability-manifest.v1.schema.json`](../contracts/capability-manifest.v1.schema.json).
-Examples live in [`contracts/examples/`](../contracts/examples/). `module.id` must be listed in
-[`hardware/registry.json`](../hardware/registry.json) (checked by the tests).
+Examples live in [`contracts/examples/`](../contracts/examples/). The `module.id` of each example must be listed in
+[`hardware/registry.json`](../hardware/registry.json) (checked by the tests). Logical guard modules (`BORG-GUARD-*`)
+are exempt, because they are not hardware items.
 
 Validate with the standard library only:
 
@@ -42,7 +43,7 @@ interlocks enforce them. A valid manifest is no safety approval.
 | `simulated` | Implemented and tested in simulation or CI. | E2: at least one `simulation` or `ci` evidence entry |
 | `bench-pending` | Implemented, waiting for physical test (*awaiting bench evidence*). | none |
 | `physically-accepted` | Verified on real hardware. | E1: at least one `bench` evidence entry with `hardware_revision`, `test_setup`, non-empty `measurements` and `log_ref` |
-| `blocked` | Cannot proceed. | W1: `blocker` with `missing`, `owner`, `next_step` |
+| `blocked` | Cannot proceed. | W1: `blocker` with `missing`, `owner`, `next_step`; `blocker` is not allowed on any other status |
 | `deprecated` | Superseded. | none |
 
 Simulation or CI evidence never satisfies E1, so a simulation result can never mark a capability as physically accepted.

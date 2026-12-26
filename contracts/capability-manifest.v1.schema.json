@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/capability-manifest.v1.schema.json",
   "title": "BORG capability manifest v1",
-  "description": "Transport-independent description of what a BORG module offers, its safety class and its evidence status. Normative safety rules that JSON Schema cannot express are enforced by tools/validate_manifest.py.",
+  "description": "Transport-independent description of what a BORG module offers, its safety class and its evidence status. Normative rules that JSON Schema cannot express (S1, S2, E1, E2, W1, calendar-valid dates) are enforced by tools/validate_manifest.py.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "schema_version", "module", "capabilities"],

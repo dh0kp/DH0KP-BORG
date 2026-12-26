@@ -9,6 +9,7 @@ Usage: validate_manifest.py FILE [FILE ...]   (exit 0 = all valid)
 """
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import sys
@@ -36,6 +37,21 @@ BENCH_REQUIRED = ("hardware_revision", "test_setup", "measurements", "log_ref")
 BLOCKER_KEYS = {"missing", "owner", "next_step"}
 
 
+def _in(v, allowed) -> bool:
+    """Membership test that never raises on unhashable JSON values."""
+    return isinstance(v, (str, int)) and not isinstance(v, bool) and v in allowed
+
+
+def _date(v) -> bool:
+    if not (isinstance(v, str) and DATE.fullmatch(v)):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
 def _nonempty_str(v) -> bool:
     return isinstance(v, str) and v.strip() != ""
 
@@ -50,10 +66,10 @@ def _check_evidence(ev, where: str, errors: list) -> None:
         errors.append(f"{where}: must be an object")
         return
     _unknown(ev, EVIDENCE_KEYS, where, errors)
-    if ev.get("kind") not in EVIDENCE_KINDS:
+    if not _in(ev.get("kind"), EVIDENCE_KINDS):
         errors.append(f"{where}.kind: must be one of {sorted(EVIDENCE_KINDS)}")
-    if not (isinstance(ev.get("date"), str) and DATE.fullmatch(ev["date"])):
-        errors.append(f"{where}.date: must be YYYY-MM-DD")
+    if not _date(ev.get("date")):
+        errors.append(f"{where}.date: must be a valid YYYY-MM-DD date")
     if not _nonempty_str(ev.get("ref")):
         errors.append(f"{where}.ref: required non-empty string")
     if "measurements" in ev and not (isinstance(ev["measurements"], list)
@@ -84,15 +100,15 @@ def _check_capability(cap, where: str, errors: list) -> None:
         errors.append(f"{where}.interface_version: must be MAJOR.MINOR")
 
     sc, ds, st = cap.get("safety_class"), cap.get("default_state"), cap.get("status")
-    if sc not in SAFETY_CLASSES:
+    if not _in(sc, SAFETY_CLASSES):
         errors.append(f"{where}.safety_class: must be one of {sorted(SAFETY_CLASSES)}")
-    if ds not in DEFAULT_STATES:
+    if not _in(ds, DEFAULT_STATES):
         errors.append(f"{where}.default_state: must be one of {sorted(DEFAULT_STATES)}")
-    if st not in STATUSES:
+    if not _in(st, STATUSES):
         errors.append(f"{where}.status: must be one of {sorted(STATUSES)}")
 
     # Safety rule S1: fail-safe default per safety class.
-    if sc in REQUIRED_DEFAULT and ds in DEFAULT_STATES and ds != REQUIRED_DEFAULT[sc]:
+    if _in(sc, REQUIRED_DEFAULT) and _in(ds, DEFAULT_STATES) and ds != REQUIRED_DEFAULT[sc]:
         errors.append(f"{where}: safety_class '{sc}' requires default_state '{REQUIRED_DEFAULT[sc]}' (S1)")
     # Safety rule S2: TX and actuator capabilities name the local guard that inhibits them.
     # Only the reference format is checked here; that it resolves to a module with
@@ -102,6 +118,9 @@ def _check_capability(cap, where: str, errors: list) -> None:
             errors.append(f"{where}: safety_class '{sc}' requires guard_ref to a BORG guard module (S2)")
     elif "guard_ref" in cap and not (isinstance(cap["guard_ref"], str) and MODULE_ID.fullmatch(cap["guard_ref"])):
         errors.append(f"{where}.guard_ref: must match {MODULE_ID.pattern}")
+
+    if "notes" in cap and not isinstance(cap["notes"], str):
+        errors.append(f"{where}.notes: must be a string")
 
     evidence = cap.get("evidence", [])
     if not isinstance(evidence, list):
@@ -123,6 +142,8 @@ def _check_capability(cap, where: str, errors: list) -> None:
     if st == "blocked":
         if not (isinstance(blocker, dict) and all(_nonempty_str(blocker.get(k)) for k in BLOCKER_KEYS)):
             errors.append(f"{where}: status 'blocked' requires blocker with missing, owner, next_step (W1)")
+    elif blocker is not None:
+        errors.append(f"{where}.blocker: only allowed with status 'blocked' (W1)")
     if isinstance(blocker, dict):
         _unknown(blocker, BLOCKER_KEYS, f"{where}.blocker", errors)
     elif blocker is not None:
@@ -147,7 +168,7 @@ def validate(doc) -> list[str]:
         _unknown(module, MODULE_KEYS, "module", errors)
         if not (isinstance(module.get("id"), str) and MODULE_ID.fullmatch(module["id"])):
             errors.append(f"module.id: must match {MODULE_ID.pattern}")
-        if module.get("role") not in ROLES:
+        if not _in(module.get("role"), ROLES):
             errors.append(f"module.role: must be one of {sorted(ROLES)}")
         for k in ("board_profile", "firmware_version"):
             if k in module and not _nonempty_str(module[k]):
