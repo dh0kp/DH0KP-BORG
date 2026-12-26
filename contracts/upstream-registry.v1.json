@@ -5,6 +5,28 @@
  "note": "Discovery data from #46. Metadata from the GitHub REST API on 2026-12-26 (license = GitHub's detection, NOT verified against the LICENSE files; 'GPL-3.0' there does not say whether 'or later' applies). Nothing was downloaded or executed. Status 'discovered' means: listed, not evaluated.",
  "entries": [
   {
+   "id": "50ohm-de",
+   "name": "50ohm.de",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. learning content for the German amateur radio licence; check linking and usage rights"
+  },
+  {
    "id": "alexandrerouma-sdrplusplus",
    "name": "SDRPlusPlus",
    "area": "sdr-ui",
@@ -31,6 +53,28 @@
    "pinned_version": null,
    "integration": "unassessed",
    "evidence": []
+  },
+  {
+   "id": "bnetza-fragenkatalog",
+   "name": "BNetzA Fragenkatalog",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. official German exam question catalogue (N/E/A); check current version, source and usage rights before any import"
   },
   {
    "id": "bruceperens-rigcontrol",
@@ -168,6 +212,28 @@
    "pinned_version": null,
    "integration": "unassessed",
    "evidence": []
+  },
+  {
+   "id": "ebook2cw",
+   "name": "ebook2cw",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. text-to-CW audio converter; check licence and local offline use"
   },
   {
    "id": "f4exb-sdrangel",
@@ -446,6 +512,28 @@
    "evidence": []
   },
   {
+   "id": "lcwo-net",
+   "name": "LCWO.net",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. online CW course (Koch method); check API and licence; no external accounts or data transfer"
+  },
+  {
    "id": "lora-aprs",
    "name": "lora-aprs",
    "area": "lora",
@@ -575,6 +663,28 @@
    "evidence": []
   },
   {
+   "id": "morse-runner",
+   "name": "Morse Runner",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. CW contest simulator; check licence, canonical repository and local execution"
+  },
+  {
    "id": "nanovna-saver-nanovna-saver",
    "name": "nanovna-saver",
    "area": "measurement",
@@ -677,6 +787,28 @@
    "integration": "unassessed",
    "evidence": [],
    "notes": "listed as https://github.com/k0swe/qlog, which returns 404 (2026-12-26); canonical project identity still to be found"
+  },
+  {
+   "id": "rufzxp",
+   "name": "RufzXP",
+   "area": "academy",
+   "issues": [
+    52,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": null,
+   "license": {
+    "spdx_detected": null,
+    "source": "none",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": null,
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. callsign copying trainer; check licence, canonical source and local execution"
   },
   {
    "id": "satdump-satdump",

@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-26, **all 32 entries are `discovered`.** None is evaluated or approved, and no upstream code is used.
+As of 2026-12-26, **all 38 entries are `discovered`.** None is evaluated or approved, and no upstream code is used.
 
 ## How the data was collected
 - **Source:** GitHub REST API (`repos/{owner}/{repo}`, `releases/latest`), read-only.
@@ -10,6 +10,7 @@ As of 2026-12-26, **all 32 entries are `discovered`.** None is evaluated or appr
 - **Not on GitHub:** WSJT-X and JS8Call are recorded without licence data.
 - **Organisations:** M17 and LoRa-APRS are GitHub organisations. Concrete repositories still have to be picked from them.
 - **Not found:** `k0swe/qlog` returned 404. The project's identity is still open.
+- **Academy (#52):** 50ohm.de, the BNetzA question catalogue, LCWO.net, ebook2cw, Morse Runner and RufzXP were added offline, without any web lookup. Their `canonical_url` is `null` ("URL to be verified") and their licence is unknown. See [ACADEMY.md](ACADEMY.md).
 - **Redirect:** `drowe67/freedv-gui` redirects to `freedv/freedv-gui`, which is recorded as canonical.
 
 ## Licence hints (not decisions)
@@ -32,12 +33,15 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 ## Table
 | id | area | licence (detected) | latest release | issues |
 |----|------|--------------------|----------------|--------|
+| `50ohm-de` | academy | – | – | #52, #46 |
 | `alexandrerouma-sdrplusplus` | sdr-ui | GPL-3.0 | nightly | #2, #11, #15 |
+| `bnetza-fragenkatalog` | academy | – | – | #52, #46 |
 | `bruceperens-rigcontrol` | remote | AGPL-3.0 | – | #2, #9, #23, #24 |
 | `cgraf63-shack-server` | remote | AGPL-3.0 | manual | #2, #9, #23, #24 |
 | `dd5ht-awesome-hamradio` | discovery-seed | CC0-1.0 | – | #46 |
 | `drowe67-codec2` | digital-voice | LGPL-2.1 | 1.3.0 | #9, #20 |
 | `dslotter-hampi` | discovery-seed | GPL-3.0 | 3.0 | #46 |
+| `ebook2cw` | academy | – | – | #52, #46 |
 | `f4exb-sdrangel` | sdr-ui | GPL-3.0 | v8.4.0 | #2, #11, #15 |
 | `freedv-freedv-gui` | digital-voice | NOASSERTION | v3.0.0 | #9, #20 |
 | `gnuradio-gnuradio` | sdr-dsp | GPL-3.0 | v3.10.12.0 | #10, #11, #15 |
@@ -48,15 +52,18 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `js8call` | digital-modes | – | – | #9, #19 |
 | `kj7lnw-xnec2c` | antenna-satellite | GPL-3.0 | – | #8, #14, #15 |
 | `kk7ds-chirp` | programming | GPL-3.0 | – | #6, #23 |
+| `lcwo-net` | academy | – | – | #52, #46 |
 | `lora-aprs` | lora | – | – | #4, #22, #15 |
 | `m0nka-mchf` | open-trx | GPL-3.0 | – | #10, #11, #15 |
 | `m17-project` | digital-voice | – | – | #9, #20 |
 | `meshtastic-firmware` | lora | GPL-3.0 | v2.7.26.54e0d8d | #4, #22, #15 |
 | `michaelrcolton-psdr` | open-trx | NOASSERTION | – | #10, #11, #15 |
+| `morse-runner` | academy | – | – | #52, #46 |
 | `nanovna-saver-nanovna-saver` | measurement | – | v0.7.3 | #15, #39 |
 | `pothosware-soapysdr` | sdr-dsp | BSL-1.0 | – | #10, #11, #15 |
 | `pyvisa-pyvisa` | measurement | MIT | 1.16.2 | #15, #39 |
 | `qlog` | log-contest | – | – | #31, #18 |
+| `rufzxp` | academy | – | – | #52, #46 |
 | `satdump-satdump` | antenna-satellite | GPL-3.0 | 1.2.2 | #8, #14, #15 |
 | `scikit-rf-scikit-rf` | measurement | BSD-3-Clause | v2.3.0 | #15, #39 |
 | `w1hkj-fldigi` | digital-modes | GPL-3.0 | – | #9, #19 |

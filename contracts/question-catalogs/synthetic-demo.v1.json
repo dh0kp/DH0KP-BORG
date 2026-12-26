@@ -1,0 +1,325 @@
+{
+ "contract": "borg.question-catalog",
+ "version": 1,
+ "catalog": {
+  "id": "borg-synthetic-demo",
+  "title": "BORG ACADEMY synthetic demo catalogue",
+  "source": "DH0KP-BORG synthetic",
+  "version": "1.0.0",
+  "licence": "GPL-3.0-or-later",
+  "rights_checked": true,
+  "class": "N",
+  "synthetic": true,
+  "note": "Self-written synthetic questions for tests and demos. Not taken from the BNetzA catalogue or any other source; not an official exam catalogue."
+ },
+ "questions": [
+  {
+   "id": "T-001",
+   "category": "technik",
+   "question": "An einem Widerstand von 6 Ω liegen 12 V. Welcher Strom fließt?",
+   "options": [
+    {
+     "id": "a",
+     "text": "2 A",
+     "correct": true
+    },
+    {
+     "id": "b",
+     "text": "72 A",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "0,5 A",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "18 A",
+     "correct": false
+    }
+   ],
+   "explanation": "Ohmsches Gesetz: I = U / R = 12 V / 6 Ω = 2 A."
+  },
+  {
+   "id": "T-002",
+   "category": "technik",
+   "question": "Ein Gerät nimmt an 12 V einen Strom von 2 A auf. Welche Leistung nimmt es auf?",
+   "options": [
+    {
+     "id": "a",
+     "text": "6 W",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "24 W",
+     "correct": true
+    },
+    {
+     "id": "c",
+     "text": "14 W",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "144 W",
+     "correct": false
+    }
+   ],
+   "explanation": "P = U · I = 12 V · 2 A = 24 W."
+  },
+  {
+   "id": "T-003",
+   "category": "technik",
+   "question": "Welche Wellenlänge hat ungefähr eine Welle mit 10 MHz?",
+   "options": [
+    {
+     "id": "a",
+     "text": "3 m",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "300 m",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "30 m",
+     "correct": true
+    },
+    {
+     "id": "d",
+     "text": "10 m",
+     "correct": false
+    }
+   ],
+   "explanation": "λ = c / f ≈ 300 000 000 m/s / 10 000 000 Hz = 30 m."
+  },
+  {
+   "id": "T-004",
+   "category": "technik",
+   "question": "In welcher Einheit wird die Kapazität eines Kondensators angegeben?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Henry",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "Ohm",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "Watt",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "Farad",
+     "correct": true
+    }
+   ],
+   "explanation": "Die Einheit der Kapazität ist das Farad (F)."
+  },
+  {
+   "id": "B-001",
+   "category": "betrieb",
+   "question": "Wie lautet das Buchstabierwort für den Buchstaben K im ICAO/NATO-Alphabet?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Kilo",
+     "correct": true
+    },
+    {
+     "id": "b",
+     "text": "King",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "Konrad",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "Kappa",
+     "correct": false
+    }
+   ],
+   "explanation": "ICAO/NATO-Alphabet: K = Kilo."
+  },
+  {
+   "id": "B-002",
+   "category": "betrieb",
+   "question": "Was bedeutet die Q-Gruppe QTH als Aussage?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Meine Sendeleistung ist …",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "Mein Standort ist …",
+     "correct": true
+    },
+    {
+     "id": "c",
+     "text": "Ich wechsle die Frequenz.",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "Ihre Signale sind schwach.",
+     "correct": false
+    }
+   ],
+   "explanation": "QTH steht für den Standort der Station."
+  },
+  {
+   "id": "B-003",
+   "category": "betrieb",
+   "question": "Was bedeutet die Q-Gruppe QRM?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Atmosphärische Störungen",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "Frequenzwechsel",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "Störungen durch andere Stationen oder technische Quellen",
+     "correct": true
+    },
+    {
+     "id": "d",
+     "text": "Signalstärke",
+     "correct": false
+    }
+   ],
+   "explanation": "QRM bezeichnet von Menschen verursachte Störungen; atmosphärische Störungen heißen QRN."
+  },
+  {
+   "id": "B-004",
+   "category": "betrieb",
+   "question": "Welches Betriebszeichen (Prosign) kennzeichnet in Telegrafie das Ende einer Verbindung?",
+   "options": [
+    {
+     "id": "a",
+     "text": "<AR>",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "<BT>",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "<KN>",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "<SK>",
+     "correct": true
+    }
+   ],
+   "explanation": "<SK> beendet die Verbindung, <AR> das Ende einer Nachricht."
+  },
+  {
+   "id": "V-001",
+   "category": "vorschriften",
+   "question": "Wozu dient die Nennung des Rufzeichens bei einer Aussendung?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Zur Identifizierung der sendenden Station",
+     "correct": true
+    },
+    {
+     "id": "b",
+     "text": "Zur Messung der Sendeleistung",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "Zur Wahl des Frequenzbands",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "Zur Verschlüsselung der Nachricht",
+     "correct": false
+    }
+   ],
+   "explanation": "Das Rufzeichen identifiziert die sendende Station."
+  },
+  {
+   "id": "V-002",
+   "category": "vorschriften",
+   "question": "Darf eine BORG-Übung im Virtual Radio eine echte Aussendung auslösen?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Ja, wenn die Übung bestanden wurde",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "Nein, Simulationen haben keine physischen Ausgänge",
+     "correct": true
+    },
+    {
+     "id": "c",
+     "text": "Ja, mit geringer Leistung",
+     "correct": false
+    },
+    {
+     "id": "d",
+     "text": "Ja, auf jedem Amateurfunkband",
+     "correct": false
+    }
+   ],
+   "explanation": "BORG-Regel: Simulation und Übung senden nie; alle HF-Gates bleiben geschlossen."
+  },
+  {
+   "id": "V-003",
+   "category": "vorschriften",
+   "question": "Was bedeutet der BORG-Lernstatus LICENSE READY?",
+   "options": [
+    {
+     "id": "a",
+     "text": "Die amtliche Prüfung gilt als bestanden",
+     "correct": false
+    },
+    {
+     "id": "b",
+     "text": "Das Rufzeichen wurde zugeteilt",
+     "correct": false
+    },
+    {
+     "id": "c",
+     "text": "Ein interner Lernstatus ohne amtliche Aussage",
+     "correct": true
+    },
+    {
+     "id": "d",
+     "text": "Die Station darf senden",
+     "correct": false
+    }
+   ],
+   "explanation": "LICENSE READY ist nur ein interner Lernstatus und keine amtliche Prüfungsreife."
+  }
+ ]
+}
