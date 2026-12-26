@@ -10,3 +10,4 @@ dist/
 *.key
 *.pem
 local/
+/build-fw/

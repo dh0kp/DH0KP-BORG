@@ -22,12 +22,17 @@ APPROVED = {
 
 
 class UpstreamRegistryTests(unittest.TestCase):
-    def test_shipped_registry_valid_and_nothing_integrable(self):
+    def test_shipped_registry_valid_and_only_esp_idf_integrable(self):
         reg = up.load()
         self.assertEqual(up.validate(reg), [])
         self.assertGreaterEqual(len(reg["entries"]), 25)
         for e in reg["entries"]:
             with self.subTest(e["id"]):
+                if e["id"] == "espressif-esp-idf":       # #124: licence checked, build only
+                    self.assertEqual(e["status"], "approved-for-simulation")
+                    self.assertTrue(up.may_integrate(e))
+                    self.assertEqual(e["license"]["spdx_detected"], "Apache-2.0")
+                    continue
                 self.assertEqual(e["status"], "discovered")
                 self.assertFalse(up.may_integrate(e))
                 self.assertIs(e["license"]["verified"], False)

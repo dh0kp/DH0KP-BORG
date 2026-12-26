@@ -242,19 +242,28 @@
    "issues": [
     22
    ],
-   "status": "discovered",
-   "canonical_url": null,
+   "status": "approved-for-simulation",
+   "canonical_url": "https://github.com/espressif/esp-idf",
    "license": {
-    "spdx_detected": null,
-    "source": "none",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "Apache-2.0",
+    "source": "LICENSE file of the pinned tree (/opt/esp/idf/LICENSE in the pinned image, sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
-   "upstream": null,
-   "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "Listed offline from #22 (ADR-0012) without any web lookup; URL, licence (upstream states Apache-2.0, not checked against its LICENSE file) and release still to be verified per ADR-0005."
+   "upstream": "espressif/esp-idf, tag v5.5.7, commit 90072eb93770b5edeea9fe97456a240fc71645fd",
+   "pinned_version": "v5.5.7 in docker.io/espressif/idf@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe",
+   "integration": "package",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "/opt/esp/idf/LICENSE in the pinned image: Apache License 2.0. Linked parts of the skeleton: FreeRTOS kernel MIT (components/freertos/FreeRTOS-Kernel/LICENSE.md), newlib/picolibc (COPYING.NEWLIB, COPYING.picolibc), libgcc with the GCC runtime exception. Apache-2.0 and these are compatible with GPL-3.0-or-later (one-way)."
+    },
+    {
+     "kind": "simulation",
+     "ref": "PR #124: hardware-free build of firmware/borg-node in the pinned image (--network=none, no devices), image_info valid, symbol check, tests/test_fwlog.py"
+    }
+   ],
+   "notes": "Official, unmodified container image, used only at build time; no fork, nothing redistributed. No Wi-Fi/BT binary blobs are linked in the skeleton; once they are, their licences need their own check. Bench evidence still missing: approved-for-simulation is not a hardware acceptance."
   },
   {
    "id": "f4exb-sdrangel",

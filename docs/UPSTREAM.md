@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-26, **all 38 entries are `discovered`.** None is evaluated or approved, and no upstream code is used.
+As of 2026-12-26, **37 of 38 entries are `discovered`.** The exception is **ESP-IDF** (`approved-for-simulation`, #124): its licence (Apache-2.0) is checked against the LICENSE file of the pinned tree v5.5.7, and it is used unmodified from the official container image, at build time only. No other upstream code is used.
 
 ## How the data was collected
 - **Source:** GitHub REST API (`repos/{owner}/{repo}`, `releases/latest`), read-only.

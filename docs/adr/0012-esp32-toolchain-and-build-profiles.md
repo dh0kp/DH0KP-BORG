@@ -1,5 +1,5 @@
 # ADR-0012: ESP32 toolchain, build profiles and board binding
-Status: proposed (#22). Nothing has been built. No ESP-IDF version is chosen, and no board has been flashed.
+Status: proposed (#22). **Update 2026-12-26:** the first build exists, see `firmware/README.md`. Chosen for it is ESP-IDF v5.5.7 in `docker.io/espressif/idf@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe`. Until build-profile v2 carries release tag and digest machine-readably (point 2), they stand in `firmware/README.md` and are enforced by `tools/build_firmware.sh`, which refuses an image that is not pinned by digest. No board has been flashed yet. The licence is checked: registry entry `espressif-esp-idf` is `approved-for-simulation` (Apache-2.0 against the pinned tree's LICENSE, #124).
 
 ## Context
 The common base for ESP32 nodes (#22) needs one way to build firmware for several board families: the classic ESP32 of BORG-01, and later ESP32-S3, Heltec and PoE boards. The rules for this are:
