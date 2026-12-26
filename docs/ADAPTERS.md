@@ -78,3 +78,16 @@ Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
 
 ## Findings from the real Hamlib dummy in CI
 - `get_ptt` on `rigctld -m 1` answers `RPRT -11` (RIG_ENAVAIL, feature not available). The adapter returns `None`, meaning "unknown". `None` is never read as "released". Any other negative `RPRT` stays an error.
+
+## Command front: `RigCommandService` (#46, ADR-0008)
+
+`borg.adapters.rig_service.RigCommandService(client, leases, resource)` accepts control commands only as a
+[command envelope](CONTRACTS.md#command-envelope-v1-51). Before every call it runs `borg.identity.envelope.check()`.
+
+- **Ops offered:** `get_freq`, `get_mode` and `get_ptt` (an unknown state is returned as `"unknown"`). `set_freq` and `set_mode` are offered only if the `RigctldClient` was built with `allow_tune=True`. Everything else is refused before the rig is contacted.
+- **Never PTT:** PTT, CW/Morse, tune and transmit ops never reach the rig, whatever the receiver configuration.
+- **Lease:** The principal must hold the current control lease on exactly this `radio:` resource, with the current fencing token. `seq` must strictly increase.
+- **`stop`:** always accepted, even without a lease. It does nothing on the rig, because this adapter never keys.
+- **Journal:** Each command leaves an entry (time, principal, op, outcome) with no arguments.
+
+Tests: `tests/test_rig_service.py`, against the fake rigctld only.

@@ -74,7 +74,10 @@ before it acts. The check fails closed:
 - **E3:** Some ops are refused in every case, even if the receiver lists them:
   - the ops in `LOCAL_ONLY_OPS`;
   - exact keying and motion names;
+  - any op containing an unambiguous forbidden substring (`ptt`, `transmit`, `morse`, `rotat`, `flash` …);
   - any op with a forbidden name part (`ptt`, `tx`, `cw`, `morse`, `tune`, `rotate`, `pos`, `goto`, `ota`, `flash` …).
+
+  Read-only ops starting with `get_` or `read_` (such as `get_ptt`) are exempt from the name-part rule, but not from the exact names.
 
   If the receiver lists one of them, that is a configuration error and every op is refused. **An envelope is never a TX or motion permission.**
 - **E4:** The safe direction (`stop`, `release_ptt`, `disable`, `safe_state`) is never blocked by lease state.
