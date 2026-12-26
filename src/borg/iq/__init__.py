@@ -7,4 +7,4 @@ talks to an SDR, a sound card or a transmitter.
 """
 from .dsp import (decimate, fm_demod, fm_modulate, iq_to_pcm16, lowpass_taps,  # noqa: F401
                   pcm16_to_unit)
-from .io import FORMATS, read_iq, write_iq  # noqa: F401
+from .io import FORMATS, MAX_SAMPLES, read_iq, write_iq  # noqa: F401
