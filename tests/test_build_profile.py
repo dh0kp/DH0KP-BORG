@@ -75,7 +75,10 @@ class BuildProfileTests(unittest.TestCase):
                               # review of #101: unknown variants never fall back to esp32
                               ("ESP32-H2", None), ("ESP32-C2", None), ("ESP32-C5", None),
                               ("ESP32-P4", None), ("ESP32-", None), ("ESP32-PICO-V3-02", "esp32"),
-                              ("ESP32-U4WDH", "esp32"), ("ESP32-D0WDQ6", "esp32")):
+                              ("ESP32-U4WDH", "esp32"), ("ESP32-D0WDQ6", "esp32"),
+                              # second review of #101: a digit after the prefix is another chip
+                              ("ESP32-C61", None), ("ESP32-S31", None), ("ESP32-C3FH4", "esp32c3"),
+                              ("ESP32-S3R8", "esp32s3"), ("ESP32-D0WDR2-V3", "esp32")):
             self.assertEqual(bp.chip_target(model), target)
 
     def test_app_budget_uses_partition_check(self):
@@ -114,6 +117,24 @@ class BuildProfileTests(unittest.TestCase):
         d = build()
         del d["psram"]
         self.assertIn("missing field 'psram'", problems(d))
+
+    def test_wrong_types_get_their_own_message(self):
+        msg = problems(build(psram=["required"], status={}, target=["esp32"]))
+        for expect in ("psram must be", "status must be", "target must be"):
+            self.assertIn(expect, msg)
+        self.assertNotIn("could not be checked", msg)
+        self.assertNotIn("could not be checked", problems(build(partition_table=["a.csv"])))
+
+    def test_symlink_out_of_repository_refused(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            root = pathlib.Path(d)
+            shutil.copytree(ROOT / "hardware", root / "hardware")
+            target = pathlib.Path(outside) / "t.csv"
+            target.write_text((ROOT / "hardware" / "boards" / "examples" /
+                               "esp32-classic-4m-ota.partitions.csv").read_text())
+            (root / "hardware" / "link.csv").symlink_to(target)
+            self.assertIn("relative .csv path", problems(build(partition_table="hardware/link.csv"), root))
+            self.assertEqual(bp.check(build(), root), [])
 
     def test_never_raises(self):
         for bad in (None, [], "x", {"board_profile": {}}, {"psram": []}, {"target": {}}):

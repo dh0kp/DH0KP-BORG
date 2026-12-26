@@ -42,13 +42,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def chip_target(model) -> str | None:
     """ESP-IDF target for a chip model such as ESP32-D0WD-V3 or ESP32-S3.
-    Only known model prefixes map to a target; any other model, e.g. ESP32-H2,
-    ESP32-C2 or ESP32-P4, gives None, so a build never matches it by default."""
+    Only known model prefixes map to a target, and a digit right after the
+    prefix makes it another chip (ESP32-C61). Any other model, e.g. ESP32-H2,
+    ESP32-C2 or ESP32-P4, gives None, so a build never matches it by default.
+    Limit: a future chip named with a letter after a known prefix would still
+    match; new chips need a review of this table."""
     if not isinstance(model, str):
         return None
     m = model.upper()
     for prefix, target in CHIP_PREFIXES:
-        if m.startswith(prefix):
+        # The next character must not be a digit: ESP32-C61 is its own chip, not a C6.
+        if m.startswith(prefix) and not m[len(prefix):len(prefix) + 1].isdigit():
             return target
     return None
 
@@ -70,7 +74,10 @@ def _table_path(value, root: Path):
     p = PurePosixPath(value)
     if p.is_absolute() or ".." in p.parts or "\\" in value:
         return None
-    return root / Path(*p.parts)
+    full = (root / Path(*p.parts)).resolve()
+    if not full.is_relative_to(root.resolve()):
+        return None                       # a symlink pointing out of the repository
+    return full
 
 
 def check(build, root=None) -> list[str]:
@@ -90,6 +97,9 @@ def _check(b, root: Path) -> list[str]:
         out.append(f"schema must be {SCHEMA} version {VERSION}")
     if not (isinstance(b.get("id"), str) and BUILD_ID.fullmatch(b["id"])):
         out.append("id must be 3..64 lowercase letters, digits or hyphens")
+    for k in ("status", "target", "psram", "board_profile", "partition_table"):
+        if k in b and not isinstance(b[k], str):
+            b = dict(b, **{k: None})     # report it below with its own message
     if b.get("status") not in STATUSES:
         out.append(f"status must be one of {sorted(STATUSES)}")
     if b.get("target") not in TARGETS:
