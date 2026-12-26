@@ -226,7 +226,11 @@ def main(argv=None) -> int:
         if args.cmd == "list":
             return _list(lb, args)
         if args.cmd == "backup":
-            n = lb.backup(args.out)
+            try:
+                n = lb.backup(args.out)
+            except Exception as exc:  # LogbookError, OSError, sqlite3 errors
+                print(f"error: cannot back up: {exc}", file=sys.stderr)
+                return 1
             print(f"backup of {n} entries verified: {args.out}")
             return 0
         if args.cmd == "aggregate":

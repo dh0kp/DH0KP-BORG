@@ -87,9 +87,10 @@ def _load(s: str) -> Entry:
 
 
 def verify(path: str) -> int:
-    """Check a logbook file without changing it: SQLite integrity, a known schema
-    version, and every entry loads and validates. Returns the entry count; raises
-    `LogbookError` with the first problem."""
+    """Check a logbook file without changing it: SQLite integrity, exactly the
+    current schema version, every entry loads and validates under its own id, and
+    every revision holds readable JSON. Returns the entry count; raises
+    `LogbookError` with the first problem, also for a missing table or column."""
     if not os.path.isfile(path):
         raise LogbookError(f"{path} is not a file")
     try:
@@ -107,18 +108,33 @@ def verify(path: str) -> int:
             raise LogbookError(f"{path} failed the integrity check: {check}")
         if version != SCHEMA_VERSION:
             raise LogbookError(f"{path} has schema {version}, expected {SCHEMA_VERSION}")
-        n = 0
-        for eid, data in con.execute("SELECT id, data FROM entries"):
-            try:
-                e = _load(data).validated()
-            except Exception as exc:     # JSON, field or rule error in a stored entry
-                raise LogbookError(f"{path}: entry {eid} is invalid: {exc}") from None
-            if e.id != eid:
-                raise LogbookError(f"{path}: entry {eid} stores id {e.id}")
-            n += 1
-        return n
+        try:
+            return _verify_rows(con, path)
+        except sqlite3.Error as exc:     # a table or column is missing or different
+            raise LogbookError(f"{path} does not have the logbook tables: {exc}") from None
     finally:
         con.close()
+
+
+def _verify_rows(con, path: str) -> int:
+    n = 0
+    for eid, data in con.execute("SELECT id, data FROM entries"):
+        try:
+            e = _load(data).validated()
+        except Exception as exc:     # JSON, field or rule error in a stored entry
+            raise LogbookError(f"{path}: entry {eid} is invalid: {exc}") from None
+        if e.id != eid:
+            raise LogbookError(f"{path}: entry {eid} stores id {e.id}")
+        n += 1
+    for rid, before, after in con.execute("SELECT rev, before, after FROM revisions"):
+        for name, text in (("before", before), ("after", after)):
+            if text is None and name == "before":
+                continue                 # the first revision has no previous state
+            try:
+                json.loads(text)
+            except (TypeError, ValueError):
+                raise LogbookError(f"{path}: revision {rid} has no readable '{name}'") from None
+    return n
 
 
 class Logbook:
@@ -345,7 +361,10 @@ class Logbook:
                 dst.close()
             return verify(path)
         except BaseException:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except OSError:
+                pass                     # keep the original error
             raise
 
     @classmethod
