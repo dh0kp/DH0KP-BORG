@@ -1,0 +1,24 @@
+{
+  "contract": "borg.release-gates",
+  "version": 1,
+  "note": "Operator-maintained register (#17). Every gate is closed unless it carries an operator decision, a date and an evidence reference. No legal interpretation is encoded here; the sources are references only.",
+  "sources": [
+    "https://www.gesetze-im-internet.de/afuv_2005/__13.html",
+    "https://www.gesetze-im-internet.de/afuv_2005/__16.html",
+    "https://www.darc.de/fileadmin/filemounts/referate/conteste/contest/AllgemeineRegeln/Allgemeine_Contestregeln_des_DARC_2025.pdf",
+    "https://www.arrl.org/news/arrl-contest-and-dxcc-rules-now-prohibit-automated-contacts",
+    "https://www.iaru-r1.org/wp-content/uploads/2026/09/Rules-IARU-R1-VHF-up-Contests.pdf"
+  ],
+  "gates": [
+    {"mode": "manual-attended", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "manual-attended", "purpose": "contest-scoring", "status": "closed"},
+    {"mode": "assisted-attended", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "assisted-attended", "purpose": "contest-scoring", "status": "closed"},
+    {"mode": "remote", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "remote", "purpose": "contest-scoring", "status": "closed"},
+    {"mode": "unattended-automatic", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "unattended-automatic", "purpose": "contest-scoring", "status": "closed"},
+    {"mode": "autonomous-ai", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "autonomous-ai", "purpose": "contest-scoring", "status": "closed"}
+  ]
+}
