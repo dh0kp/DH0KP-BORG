@@ -8,9 +8,14 @@ firmware must use an asymmetric signature (e.g. Ed25519 / ECDSA with secure
 boot); only the public key lives on the node, and no signing key is ever
 committed to this repository (docs/NODE.md, N12).
 
-Image format (reference): MAGIC + version (uint32 big endian) + body. The
-version is part of the signed bytes, so it cannot be changed without breaking
-the signature.
+Image format (reference):
+- v1: MAGIC + version (uint32 big endian) + body;
+- v2: MAGIC2 + version (uint32 big endian) + board length (1 byte) + board
+  profile id (ASCII) + body.
+Version and board profile are part of the signed bytes, so neither can be
+changed without breaking the signature. A manager bound to a board profile
+accepts only v2 images for exactly that profile (N17); this is the "wrong
+board" case of the hardware-free CI in #22.
 """
 from __future__ import annotations
 
@@ -20,20 +25,49 @@ from enum import Enum
 from typing import Callable
 
 MAGIC = b"BORGFW1\0"
+MAGIC2 = b"BORGFW2\0"
 HEADER_LEN = len(MAGIC) + 4
+MAX_BOARD_ID = 64
 
 Verify = Callable[[bytes, bytes, str], bool]
 
 
-def build_image(version: int, body: bytes) -> bytes:
-    """Build a reference image (for simulation and tests)."""
-    return MAGIC + int(version).to_bytes(4, "big") + bytes(body)
+def build_image(version: int, body: bytes, board: str | None = None) -> bytes:
+    """Build a reference image (for simulation and tests); v2 if `board` is given."""
+    if board is None:
+        return MAGIC + int(version).to_bytes(4, "big") + bytes(body)
+    b = board.encode("ascii")
+    if not 0 < len(b) <= MAX_BOARD_ID:
+        raise ValueError("board id must be 1..64 ASCII characters")
+    return MAGIC2 + int(version).to_bytes(4, "big") + bytes([len(b)]) + b + bytes(body)
 
 
 def image_version(image: bytes):
-    if len(image) < HEADER_LEN or image[:len(MAGIC)] != MAGIC:
+    if len(image) < HEADER_LEN or image[:len(MAGIC)] not in (MAGIC, MAGIC2):
         return None
     return int.from_bytes(image[len(MAGIC):HEADER_LEN], "big")
+
+
+def image_board(image: bytes):
+    """Board profile id of a v2 image; None for v1, a short or a malformed header."""
+    if len(image) <= HEADER_LEN or image[:len(MAGIC2)] != MAGIC2:
+        return None
+    n = image[HEADER_LEN]
+    raw = image[HEADER_LEN + 1:HEADER_LEN + 1 + n]
+    if not 0 < n <= MAX_BOARD_ID or len(raw) != n:
+        return None
+    try:
+        return raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+
+
+def slot_limit(app_slots: dict) -> int:
+    """Largest image every app slot can hold, from `borg.partitions.summary()["app_slots"]`."""
+    sizes = list(app_slots.values()) if isinstance(app_slots, dict) else []
+    if not sizes or not all(type(v) is int and v > HEADER_LEN for v in sizes):
+        raise ValueError("app_slots must map names to slot sizes in bytes")
+    return min(sizes)
 
 
 class SlotState(str, Enum):
@@ -63,9 +97,16 @@ class OtaManager:
     `rollback_counter` is the anti-rollback floor (eFuse-like, only rises)."""
 
     def __init__(self, verify: Verify, running_version: int, *, trial_period_s: float = 120.0,
-                 max_image_bytes: int = 2 * 1024 * 1024):
+                 max_image_bytes: int = 2 * 1024 * 1024, board_profile: str | None = None):
         if not callable(verify):
             raise ValueError("verify must be callable")
+        if board_profile is not None and not (isinstance(board_profile, str)
+                                              and 0 < len(board_profile) <= MAX_BOARD_ID
+                                              and board_profile.isascii()):
+            raise ValueError("board_profile must be 1..64 ASCII characters")
+        if type(max_image_bytes) is not int or max_image_bytes <= HEADER_LEN:
+            raise ValueError("max_image_bytes must be an int larger than the header")
+        self.board_profile = board_profile
         if not trial_period_s > 0:
             raise ValueError("trial_period_s must be > 0")
         self.verify = verify
@@ -161,6 +202,8 @@ class OtaManager:
             self._fail(now, "version-mismatch")
         if v <= self.running_version or v < self.rollback_counter:
             self._fail(now, "downgrade")
+        if self.board_profile is not None and image_board(data) != self.board_profile:
+            self._fail(now, "wrong-board")
         if not self.verify(data, s["signature"], s["key_id"]):
             self._fail(now, "signature")
         self._session = None

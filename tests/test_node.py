@@ -17,6 +17,7 @@ from borg.node import (PROFILES, USB, ConfigStore, Node, NodeConfig, NodeState, 
                        OtaManager, SlotState, backoff_delay, build_image, check_manifest,
                        guard_manifest, manifest_for)
 from borg.node.config import ConfigError  # noqa: E402
+from borg.node.ota import image_board, image_version, slot_limit  # noqa: E402
 
 # TEST DOUBLES ONLY. Real firmware uses an asymmetric signature (public key on
 # the node, signing key never in this repository). These keys are public.
@@ -534,3 +535,96 @@ class ProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OtaBoardBindingTests(unittest.TestCase):
+    """N17: an image for another board, or without a board, is refused (#22)."""
+    BOARD = "ESP32-CLASSIC-4M-UFL"
+
+    def stage(self, image, board=BOARD, max_bytes=2 * 1024 * 1024):
+        ota = OtaManager(test_only_verify, 1, board_profile=board, max_image_bytes=max_bytes)
+        ota.begin(version=2, size=len(image), sha256=hashlib.sha256(image).hexdigest(),
+                  signature=test_only_sign(image), key_id=TEST_ONLY_KEY_ID, busy=False, now=0.0)
+        ota.write(image)
+        return ota, ota.finish(1.0)
+
+    def test_matching_board_is_staged(self):
+        img = build_image(2, b"z" * 64, board=self.BOARD)
+        self.assertEqual(image_board(img), self.BOARD)
+        ota, slot = self.stage(img)
+        self.assertIs(ota.slots[slot].state, SlotState.TRIAL)
+
+    def test_wrong_or_missing_board_is_refused(self):
+        for img in (build_image(2, b"z" * 64, board="HELTEC-V3"), build_image(2, b"z" * 64),
+                    build_image(2, b"z" * 64, board=self.BOARD + "X")):
+            with self.subTest(board=image_board(img)):
+                with self.assertRaises(OtaError) as e:
+                    self.stage(img)
+                self.assertEqual(e.exception.reason, "wrong-board")
+        ota = OtaManager(test_only_verify, 1, board_profile=self.BOARD)
+        img = build_image(2, b"z" * 64, board="HELTEC-V3")
+        ota.begin(version=2, size=len(img), sha256=hashlib.sha256(img).hexdigest(),
+                  signature=test_only_sign(img), key_id=TEST_ONLY_KEY_ID, busy=False, now=0.0)
+        ota.write(img)
+        with self.assertRaises(OtaError):
+            ota.finish(1.0)
+        self.assertIs(ota.slots["B"].state, SlotState.INVALID)
+        self.assertEqual((ota.active, ota.running_version), ("A", 1))
+        self.assertIn((1.0, "reject:wrong-board"), ota.events)
+
+    def test_unbound_manager_keeps_v1_and_reads_v2_version(self):
+        ota = OtaManager(test_only_verify, 1)
+        self.assertIsNone(ota.board_profile)
+        img = build_image(2, b"z" * 64, board="HELTEC-V3")
+        self.assertEqual(image_version(img), 2)
+        ota.begin(version=2, size=len(img), sha256=hashlib.sha256(img).hexdigest(),
+                  signature=test_only_sign(img), key_id=TEST_ONLY_KEY_ID, busy=False, now=0.0)
+        ota.write(img)
+        self.assertEqual(ota.finish(1.0), "B")
+
+    def test_board_is_signed(self):
+        img = build_image(2, b"z" * 64, board="HELTEC-V3")
+        forged = img.replace(b"HELTEC-V3", b"ESP32-CLA", 1)   # same length, other board
+        ota = OtaManager(test_only_verify, 1, board_profile="ESP32-CLA")
+        ota.begin(version=2, size=len(forged), sha256=hashlib.sha256(forged).hexdigest(),
+                  signature=test_only_sign(img), key_id=TEST_ONLY_KEY_ID, busy=False, now=0.0)
+        ota.write(forged)
+        with self.assertRaises(OtaError) as e:
+            ota.finish(1.0)
+        self.assertEqual(e.exception.reason, "signature")
+
+    def test_malformed_headers(self):
+        good = build_image(2, b"z" * 8, board="AB")
+        n = len(b"BORGFW2\0") + 4
+        for bad in (good[:n], good[:n] + bytes([0]) + b"z" * 8, good[:n] + bytes([200]) + b"AB",
+                    good[:n] + bytes([2]) + b"\xff\xfe" + b"z", b"BORGFW1\0" + good[8:]):
+            with self.subTest(bad=bad[:20]):
+                self.assertIsNone(image_board(bad))
+        for board in ("", "x" * 65, "ä"):
+            with self.subTest(board=board[:5]):
+                with self.assertRaises((ValueError, UnicodeEncodeError)):
+                    build_image(2, b"z", board=board)
+                with self.assertRaises(ValueError):
+                    OtaManager(test_only_verify, 1, board_profile=board)
+        for bad in (True, 0, "2M", 12):
+            with self.subTest(max_image_bytes=bad):
+                with self.assertRaises(ValueError):
+                    OtaManager(test_only_verify, 1, max_image_bytes=bad)
+
+    def test_slot_limit_from_partition_table(self):
+        from borg import partitions
+        root = pathlib.Path(__file__).resolve().parents[1]
+        table = (root / "hardware" / "boards" / "examples" / "esp32-classic-4m-ota.partitions.csv").read_text()
+        limit = slot_limit(partitions.summary(table)["app_slots"])
+        self.assertEqual(limit, 0x1E0000)
+        ota = OtaManager(test_only_verify, 1, board_profile=self.BOARD, max_image_bytes=limit)
+        with self.assertRaises(OtaError) as e:
+            ota.begin(version=2, size=limit + 1, sha256="0" * 64, signature=b"", key_id="k",
+                      busy=False, now=0.0)
+        self.assertEqual(e.exception.reason, "size")
+        self.assertGreater(OtaManager(test_only_verify, 1).max_image_bytes, limit)  # default is too big
+        self.assertEqual(slot_limit({"factory": 0x100000, "ota_0": 0x200000}), 0x100000)
+        for bad in ({}, {"a": 0}, {"a": True}, [], None):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    slot_limit(bad)
