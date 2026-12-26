@@ -1,12 +1,13 @@
 # Licensing
 
-Maintainer decision of 2026-12-26 (#3).
+Maintainer decisions of 2026-12-26 (#3): software and hardware first, documentation and data the same day.
 
 | Content | Licence | Text |
 |---------|---------|------|
 | Software: source code, tests, tools, firmware, build scripts | GPL-3.0-or-later | [LICENSE](LICENSE), [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 | Own hardware design files (schematics, PCB, mechanical) | CERN-OHL-S-2.0 | [LICENSES/CERN-OHL-S-2.0.txt](LICENSES/CERN-OHL-S-2.0.txt) |
-| Documentation (`docs/`, `*.md`) and data (`hardware/registry.json`, `contracts/`) | **open**, decision pending in #3 | none |
+| Documentation (`docs/`, `*.md` outside `LICENSES/`) | CC-BY-SA-4.0 | [LICENSES/CC-BY-SA-4.0.txt](LICENSES/CC-BY-SA-4.0.txt) |
+| Data (`hardware/registry.json`, `contracts/`, example manifests, tables in code) | GPL-3.0-or-later, like the software | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 Source files carry SPDX headers:
 
@@ -17,4 +18,4 @@ Source files carry SPDX headers:
 
 Hardware design files use `SPDX-License-Identifier: CERN-OHL-S-2.0` where the format allows comments; otherwise this file is authoritative.
 
-Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above. For paths whose licence is still open (documentation and data), contributions are accepted on the basis that they will be licensed under the licence the maintainer decides in #3. Until then, no licence is granted for them.
+Third-party material (manuals, firmware, datasheets) is not included unless its licence permits it, and keeps its own licence. By contributing, you agree that your contribution is licensed under the licence that applies to its path, as listed above. Documentation is attributed as "DH0KP-BORG contributors", with a link to the repository. The licence texts in `LICENSES/` keep their own terms.

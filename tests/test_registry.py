@@ -26,8 +26,12 @@ class RegistryTests(unittest.TestCase):
             self.assertTrue((ROOT / name).is_file(), name)
 
     def test_licence_files_and_spdx_headers(self):
-        for name in ("LICENSE", "LICENSING.md", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/CERN-OHL-S-2.0.txt"):
+        for name in ("LICENSE", "LICENSING.md", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/CERN-OHL-S-2.0.txt",
+                     "LICENSES/CC-BY-SA-4.0.txt"):
             self.assertTrue((ROOT / name).is_file(), name)
+        licensing = (ROOT / "LICENSING.md").read_text(encoding="utf-8")
+        self.assertIn("CC-BY-SA-4.0", licensing)
+        self.assertNotIn("open**", licensing)  # no licence left undecided
         for top in ("src", "tests", "tools", "firmware"):  # project code only, no venv/build
             for src in sorted((ROOT / top).glob("**/*.py")):
                 head = "\n".join(src.read_text(encoding="utf-8").splitlines()[:4])
