@@ -1,0 +1,67 @@
+<!-- SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors -->
+<!-- SPDX-License-Identifier: CERN-OHL-S-2.0 -->
+# BORG K1 Adapter V1.1 (direct wiring)
+
+**Status: design, not measured.** Nothing here is a physical acceptance. Machine-readable form: [borg-k1-adapter-v1.1.json](borg-k1-adapter-v1.1.json), pins: [borg-01-k1-adapter-v1.1.pins.json](../boards/examples/borg-01-k1-adapter-v1.1.pins.json).
+
+- **Source:** the operator's wiring plan of 2026-12-26 gives the contacts, wire colours and the sound card and breakout ends. The breakout terminals are chosen by the BORG lane.
+- **Build:** direct wiring, by operator decision. No resistors, capacitors or switching stage. Protection and level stages may follow later as an optimisation.
+- **Audio:** goes through a USB sound card on the host, not through the ESP32. The ESP32 carries only PTT/serial and the radio's serial output.
+- **Supersedes:** V1.0 (audio over ESP32 ADC/DAC, optocoupler PTT), which was never built.
+
+## Wiring by wire colour
+
+| Wire | Radio contact | Signal | Goes to |
+|---|---|---|---|
+| GELB | 3.5 mm tip | +V | **open**, insulate the end |
+| GRÜN | 3.5 mm ring | MIC+ | sound card SPK OUT L |
+| BLAU | 3.5 mm sleeve | PTT / radio RXD | breakout **IO27** |
+| ROT | 2.5 mm tip | SPK+ | sound card MIC IN L |
+| BRAUN | 2.5 mm ring | radio TXD | breakout **IO35** |
+| WEISS/GRÜN | 2.5 mm sleeve | GND | sound card SPK OUT GND |
+| WEISS/GELB | 2.5 mm sleeve | GND | sound card MIC IN GND |
+| WEISS/BRAUN | 2.5 mm sleeve | GND | breakout **GND** |
+
+- Sound card SPK OUT R and MIC IN R stay free.
+- **Ground star point:** the 2.5 mm sleeve. All three white wires go there. The 3.5 mm sleeve must never be connected to ground permanently: that is PTT.
+- **Breakout labels** are not verified. The terminal is meant by its GPIO number (often printed as `27`, `G27` or `IO27`).
+
+## Why these pins
+- **IO27** is no strapping pin and is not used by the console. At boot, reset and flashing it stays high-impedance, so the radio's own pull-up keeps BLAU high and the radio does not key.
+- **IO35** is input only. The ESP32 can never drive the radio's serial output.
+- **Not to be used:** IO0, 2, 5, 12, 15 (strapping), IO1/IO3 (USB console), IO6–11 (flash).
+
+## What direct wiring means
+- **PTT:** IO27 driven low keys the radio. Idle is IO27 high-impedance or high.
+- **Serial to the radio:** UART TX on IO27 with normal polarity. Every start bit pulls BLAU low, so it keys the radio unless the radio is in programming mode. Reading the radio's memory also needs this. **Only with an operator GO.**
+- **No defect expected** from the plan as drawn, provided BLAU and BRAUN are at most 3.3 V (measure first, below). The ESP32's absolute maximum on a pin is 3.6 V.
+- **PTT inactive:**
+  - **By hardware:** ESP32 boot, reset and flashing (IO27 floats), and radio off.
+  - **Needs firmware:** host or network loss, firmware crash or hang. That needs a watchdog with reset (#5); the skeleton firmware never touches IO27.
+  - **Not inactive:** an ESP32 **without power** while the radio is on. Its protection diodes probably pull BLAU low, and the radio transmits.
+- **Operating rule:** ESP32 powered first, radio on last; radio off first. With the radio on, a dummy load instead of the antenna, until #30 allows otherwise.
+- **Audio levels:** set only by volume. Sound card output very low (too much overmodulates and splatters when transmitting). Radio volume low, so the sound card's mic input is not overdriven.
+- **Ground loop:** if the ESP32 hangs on one host by USB and the sound card on another, both grounds meet at the star point. That may hum, but is no safety problem.
+
+## Checklist before the first test
+
+**No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU.
+
+1. **Continuity (radio off, nothing connected).** Each 2.5 mm and 3.5 mm contact to its wire colour. No two wires shorted; GELB touches nothing.
+2. **Levels (radio on, receiving; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve:
+   - **BLAU:** idle DC. **At most 3.3 V**, otherwise do not connect it to IO27 and stop.
+   - **BRAUN:** idle DC. **At most 3.3 V**, otherwise do not connect it to IO35 and stop.
+   - **ROT:** DC about 0 V. If it sits at several volts, stop: the output may be bridged.
+   - **GELB:** record the voltage; it stays open.
+3. **Radio off.** Connect the breakout (IO27, IO35, GND) and the sound card. ESP32 powered and running the skeleton firmware.
+4. **Radio on (dummy load).** It must not transmit. Watch the TX indicator.
+5. **Reset and flash do not key (radio on, dummy load).** Press EN/RESET; the radio must not transmit.
+6. **Receive:** with the sound card, record received audio at a low radio volume. With the firmware, watch IO35 for serial output (input only).
+
+Record steps 1–6 in an HQF bench report (#22, `borg.hqf-report`).
+
+## Needs a separate operator TX GO (#30)
+Each of these keys the radio and needs the evidence from steps 1–6, a dummy load on the antenna socket and the operator's GO for exactly that test. **Never** key without a load: removing the antenna is not a substitute, and keying without a load can damage the power amplifier.
+- PTT by firmware (IO27 low) under a guard grant (#5).
+- TX audio level from the sound card.
+- Any UART TX to the radio, programming included.
