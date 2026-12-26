@@ -31,7 +31,6 @@ python3 tools/check_fw_log.py LOG
 
 The check looks at the **last** boot in the log and compares it with the board profile and the partition table:
 - chip revision and cores match the board profile (both read from the chip). Chip model and flash size are compared too, but they only show the build configuration: `model` is a constant for target esp32, and `esp_flash_get_size` returns the size from the image header, not the physical chip. The physical flash identity is checked with `esptool flash_id` before the flash;
-- every partition is there, with the right offset and size;
 - `radio=off` and `gpio_out=none` (fixed text, see above);
 - reset reason only POWERON=1 or EXT=2; no `rst:0x`, Guru Meditation, Brownout, abort, Backtrace or Rebooting line after the last boot;
 - partitions by name, type, subtype, offset and size; duplicate and extra partitions are problems, the pseudo partitions for bootloader and partition table (type 2 and 3) are skipped;
@@ -50,12 +49,13 @@ Flashing needs a separate GO from the operator for each flash (#23) and a lab al
 This is a software build only. It is not evidence that the image boots on BORG-01.
 
 - **Image:** `docker.io/espressif/idf:v5.5.7`, pinned as `docker.io/espressif/idf@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe`. It was pulled once with user rights and is used only to build; it is not redistributed.
-- **Licence:** the licence check for ESP-IDF (ADR-0005, upstream registry entry `espressif-esp-idf`) is still open, as stated in ADR-0012.
+- **Licence:** checked. Registry entry `espressif-esp-idf` is `approved-for-simulation` (ADR-0005): Apache-2.0, verified against the LICENSE file of the pinned tree (#124).
 - **Compiler:** xtensa-esp-elf esp-14.4.0_20261030 (from the image).
 - **Result:** `Project build complete`.
   - `borg-node.bin` is 136 640 bytes. That leaves a large reserve in the smallest app slot (0x1E0000), and `check_sizes.py` passed.
   - `esptool image_info` reports 6 segments, checksum valid, validation hash valid.
 - **Symbols:** in `borg-node.elf` there is no `esp_wifi_init`, no `esp_bt_controller_init`, no `gpio_set_level`/`gpio_config` and no `esp_efuse_write*` (checked with `xtensa-esp32-elf-nm`). The only GPIO symbol is the bootloader's internal `bootloader_flash_gpio_config` for the SPI flash pins.
+- **Linked archives** (from `borg-node.map`): app_update, bootloader_support, c, cxx, efuse, esp_app_format, esp_common, esp_driver_gpio, esp_hw_support, esp_mm, esp_partition, esp_rom, esp_security, esp_system, esp_timer, freertos, gcc, hal, heap, log, main, mbedcrypto, newlib, pthread, soc, spi_flash, xt_hal, xtensa. No `esp_phy`, `esp_wifi`, `bt`, `libphy`, `librtc`, `libpp`, `libnet80211`, `libcoexist` or `libbtdm_app`. `libxt_hal.a` is the precompiled Xtensa HAL shipped with ESP-IDF; its licence comes with the ESP-IDF tree and is not checked separately.
 - **Flash layout** (`flash_args`: `--flash_mode dio --flash_freq 40m --flash_size 4MB`):
 
 | Offset | File | SHA-256 |
