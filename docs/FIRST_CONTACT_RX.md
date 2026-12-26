@@ -94,3 +94,9 @@ Rules:
 Limits:
 - No ASR and no audio: the transcript has to come from somewhere else.
 - Tested on synthetic transcripts only. Recognition rate, latency and SNR dependence on real recordings have not been measured (#20 acceptance).
+
+### Into the logbook (`borg.logbook.heard`, #31)
+`entries_from_transcript(transcript, heard_at, rx_mhz=…, mode=…, path=…)` makes one logbook entry per candidate. It stores nothing; `record(logbook, …)` adds them in one transaction, written by `asr`.
+- **Unambiguous callsign:** an **SWL** entry with `source: asr` and the candidate's confidence.
+- **Ambiguous candidate or no callsign:** an **RX event** without a callsign. The readings go only into `notes`, as text for the operator, cut at 200 characters.
+- **Never a QSO:** no QSO or QSO candidate, no transmit frequency, no operator confirmation. A QSO is still made only by the operator with `Logbook.confirm_qso`.
