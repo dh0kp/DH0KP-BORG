@@ -49,6 +49,24 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
     return out
 
 
+NEW, DUPLICATE = "new", "duplicate"
+
+
+def plan(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw) -> list:
+    """(entry, "new" | "duplicate") per candidate, in spoken order; writes nothing.
+    The single duplicate rule for `record` and the CLI dry run (see `record`)."""
+    out, seen = [], set()
+    for e in entries_from_transcript(transcript, heard_at, **kw):
+        status = NEW
+        if skip_duplicates and e.kind is Kind.SWL:
+            key = dedup_key(e)
+            if key in seen or logbook.find_duplicate(e) is not None:
+                status = DUPLICATE
+            seen.add(key)
+        out.append((e, status))
+    return out
+
+
 def record(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw) -> list[str]:
     """Add the entries of `entries_from_transcript` in one transaction, written by
     `asr`; returns the ids of the new entries.
@@ -58,17 +76,8 @@ def record(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw)
     start minute (`dedup_key`, `Logbook.find_duplicate`). In the logbook that is an
     entry of any kind: an SWL, a QSO candidate or a QSO. RX events without a callsign are
     never merged: nothing shows that they were the same station."""
-    entries = entries_from_transcript(transcript, heard_at, **kw)
-    if skip_duplicates:
-        kept, seen = [], set()
-        for e in entries:
-            if e.kind is Kind.SWL:
-                key = dedup_key(e)
-                if key in seen or logbook.find_duplicate(e) is not None:
-                    continue
-                seen.add(key)
-            kept.append(e)
-        entries = kept
+    entries = [e for e, status in plan(logbook, transcript, heard_at,
+                                       skip_duplicates=skip_duplicates, **kw) if status == NEW]
     if not entries:
         return []
     for e in entries:          # last line of defence: this path never writes a QSO

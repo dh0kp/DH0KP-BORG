@@ -212,6 +212,47 @@ class AddHeardCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([ln.split("\t")[0] for ln in out.splitlines()], ["new", "duplicate"])
 
+    def test_dry_run_never_changes_the_file(self):
+        import hashlib
+        import os
+        self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--text", CLEAR)
+        before = hashlib.sha256(pathlib.Path(self.db).read_bytes()).hexdigest()
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                    "--text", CLEAR)
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("duplicate\tswl\tDL1ABC"))
+        self.assertEqual(hashlib.sha256(pathlib.Path(self.db).read_bytes()).hexdigest(), before)
+        os.chmod(self.db, 0o444)                          # read-only file: a dry run still works
+        try:
+            code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                        "--text", CLEAR)
+            self.assertEqual(code, 0)
+        finally:
+            os.chmod(self.db, 0o644)
+
+    def test_dry_run_into_missing_directory_fails_like_storing(self):
+        bad = str(pathlib.Path(self.tmp.name) / "missing" / "log.sqlite")
+        for extra in (("--dry-run",), ()):
+            with self.subTest(dry_run=bool(extra)):
+                code, _, err = self.run_cli("--db", bad, "add-heard", "--utc", AT, *extra,
+                                            "--text", CLEAR)
+                self.assertEqual(code, 1)
+                self.assertIn("cannot open logbook", err)
+        self.assertFalse(pathlib.Path(bad).parent.exists())
+
+    def test_plan_matches_record(self):
+        lb = Logbook(":memory:")
+        heard.record(lb, CLEAR, AT, rx_mhz=145.5)
+        text = CLEAR + " and " + AMBIGUOUS + " and papa two bravo bravo and papa two bravo bravo"
+        p = heard.plan(lb, text, AT, rx_mhz=145.5)
+        self.assertEqual([(e.kind.value, e.call, s) for e, s in p],
+                         [("swl", "DL1ABC", "duplicate"), ("rx_event", None, "new"),
+                          ("swl", "P2BB", "new"), ("swl", "P2BB", "duplicate")])
+        self.assertEqual(len(lb.entries()), 1)                  # plan writes nothing
+        self.assertEqual(len(heard.record(lb, text, AT, rx_mhz=145.5)), 2)
+        self.assertTrue(all(s == "new" for _, s in heard.plan(lb, text, AT, rx_mhz=145.5,
+                                                              skip_duplicates=False)))
+
     def test_dry_run_note_has_no_tab_or_newline(self):
         c = Candidate(call=None, first_word=0, last_word=1, confidence=0.2, ambiguous=True,
                       alternatives=("A1\tB", "C2\nD"))
