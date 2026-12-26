@@ -176,6 +176,11 @@ class Node:
     def _boot(self, now: float, reason: str) -> None:
         self._set(now, NodeState.BOOT, reason)
         self._safe_outputs(now, f"boot:{reason}")
+        if self.nvs.get("safe_latched"):
+            # SAFE survives reset and power loss; only recover(LOCAL) clears it (N8).
+            self._set(now, NodeState.SAFE, "safe-latched")
+            self._last_tick = now
+            return
         if self.ota is not None:
             try:
                 self.ota.boot(now)
@@ -201,10 +206,15 @@ class Node:
         self._safe_outputs(now, f"reset:{reason}")
         if self.ota is not None:
             self.ota.abort(now)  # RAM is lost: an interrupted download leaves its slot invalid
+        if self.state is NodeState.SAFE or self.nvs.get("safe_latched"):
+            self._set(now, NodeState.SAFE, f"reset-in-safe:{reason}")
+            self._last_tick = now
+            return
         if reason not in PLANNED_RESETS:
             w = self.cfg.boot_loop_window_s
             self._unplanned = [t for t in self._unplanned if 0 <= now - t <= w] + [now]
             if len(self._unplanned) >= self.cfg.max_unplanned_resets:
+                self.nvs["safe_latched"] = True
                 self._set(now, NodeState.SAFE, f"boot-loop:{reason}")
                 self._last_tick = now
                 return
@@ -349,6 +359,7 @@ class Node:
         if source != LOCAL or self.state is not NodeState.SAFE:
             return False
         self._unplanned = []
+        self.nvs.pop("safe_latched", None)
         self._boot(now, "local-recover")
         return True
 
