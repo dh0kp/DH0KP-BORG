@@ -39,13 +39,18 @@ def check_not_root(euid=None) -> dict:
 
 
 def _bind_error(family: int, host: str, port: int) -> OSError | None:
-    s = socket.socket(family, socket.SOCK_STREAM)
-    # Same option the HTTP server uses, so TIME_WAIT sockets of a previous
-    # run do not make a restart fail; a listening socket still blocks.
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    if family == socket.AF_INET6:
-        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+    """Return the error of a short test bind, or None if it worked. Creating
+    the socket can fail too (e.g. IPv6 disabled in the kernel)."""
     try:
+        s = socket.socket(family, socket.SOCK_STREAM)
+    except OSError as exc:
+        return exc
+    try:
+        # Same option the HTTP server uses, so TIME_WAIT sockets of a previous
+        # run do not make a restart fail; a listening socket still blocks.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if family == socket.AF_INET6:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
         s.bind((host, port))
         return None
     except OSError as exc:
@@ -61,6 +66,8 @@ def check_port_free(port: int) -> dict:
     if err is not None:
         return {"check": "port", "ok": False,
                 "detail": f"loopback port {port} not available on IPv4 ({err.strerror})"}
+    # Only "address in use" counts on IPv6; no IPv6 at all (EAFNOSUPPORT,
+    # EADDRNOTAVAIL, ...) means nothing can listen there, so the check is skipped.
     if socket.has_ipv6:
         err6 = _bind_error(socket.AF_INET6, "::1", port)
         if err6 is not None and err6.errno == errno.EADDRINUSE:

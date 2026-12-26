@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Preflight (#24) is read-only and reports without host details."""
 import importlib.util
+import errno
 import io
 import json
 import os
@@ -90,7 +91,10 @@ class PreflightTests(unittest.TestCase):
     def test_port_check_sees_ipv6_listener(self):
         if not socket.has_ipv6:
             self.skipTest("no IPv6")
-        s = socket.socket(socket.AF_INET6)
+        try:
+            s = socket.socket(socket.AF_INET6)
+        except OSError:
+            self.skipTest("IPv6 disabled in the kernel")
         try:
             s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             s.bind(("::1", 0))
@@ -100,13 +104,26 @@ class PreflightTests(unittest.TestCase):
         s.listen()
         port = s.getsockname()[1]
         try:
+            if pf._bind_error(socket.AF_INET, "127.0.0.1", port) is not None:
+                self.skipTest("IPv4 side of the port taken by chance")
             res = pf.check_port_free(port)
         finally:
             s.close()
-        if not res["ok"]:
-            self.assertIn("IPv6", res["detail"])
-        else:  # IPv4 side may be taken by chance; only a free IPv4 port makes this meaningful
-            self.fail("IPv6 listener not detected")
+        self.assertFalse(res["ok"], "IPv6 listener not detected")
+        self.assertIn("IPv6", res["detail"])
+
+    def test_port_check_survives_missing_ipv6(self):
+        real = socket.socket
+
+        def no_v6(family=socket.AF_INET, *a, **kw):
+            if family == socket.AF_INET6:
+                raise OSError(errno.EAFNOSUPPORT, "Address family not supported by protocol")
+            return real(family, *a, **kw)
+
+        from unittest import mock
+        with mock.patch.object(pf.socket, "socket", no_v6):
+            res = pf.check_port_free(0)
+        self.assertTrue(res["ok"], res)
 
     def test_unit_template_is_hardened_and_loopback_only(self):
         unit = (ROOT / "deploy" / "systemd" / "borg-core.service").read_text()
