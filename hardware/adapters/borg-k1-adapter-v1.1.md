@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors -->
-<!-- SPDX-License-Identifier: CERN-OHL-S-2.0 -->
+<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
 # BORG K1 Adapter V1.1 (direct wiring)
 
 **Status: design, not measured.** Nothing here is a physical acceptance. Machine-readable form: [borg-k1-adapter-v1.1.json](borg-k1-adapter-v1.1.json), pins: [borg-01-k1-adapter-v1.1.pins.json](../boards/examples/borg-01-k1-adapter-v1.1.pins.json).
@@ -45,18 +45,22 @@
 
 ## Checklist before the first test
 
-**No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU.
+**No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU. **Whenever the radio is on: dummy load on the antenna socket.**
+
+0. **VOX off.** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
 
 1. **Continuity (radio off, nothing connected).** Each 2.5 mm and 3.5 mm contact to its wire colour. No two wires shorted; GELB touches nothing.
-2. **Levels (radio on, receiving; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve:
+2. **Levels (radio on, receiving, dummy load; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve. Careful with the probes: a slipped probe between BLAU and ground keys the radio.
    - **BLAU:** idle DC. **At most 3.3 V**, otherwise do not connect it to IO27 and stop.
    - **BRAUN:** idle DC. **At most 3.3 V**, otherwise do not connect it to IO35 and stop.
    - **ROT:** DC about 0 V. If it sits at several volts, stop: the output may be bridged.
+   - **GRÜN:** DC (mic bias of the radio). Record it; it then sits on the sound card output.
    - **GELB:** record the voltage; it stays open.
+   - **Sound card, separately:** DC on MIC IN L against its GND with nothing connected ("plug-in power"). That voltage lands on ROT. If the sound card output (SPK OUT L) shows DC with nothing connected, it is DC-coupled: record it.
 3. **Radio off.** Connect the breakout (IO27, IO35, GND) and the sound card. ESP32 powered and running the skeleton firmware.
 4. **Radio on (dummy load).** It must not transmit. Watch the TX indicator.
 5. **Reset and flash do not key (radio on, dummy load).** Press EN/RESET; the radio must not transmit.
-6. **Receive:** with the sound card, record received audio at a low radio volume. With the firmware, watch IO35 for serial output (input only).
+6. **Receive (dummy load):** with the sound card, record received audio at a low radio volume. With the firmware, watch IO35 for serial output (input only).
 
 Record steps 1–6 in an HQF bench report (#22, `borg.hqf-report`).
 

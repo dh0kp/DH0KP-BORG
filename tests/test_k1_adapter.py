@@ -55,6 +55,8 @@ class K1AdapterTests(unittest.TestCase):
         self.assertTrue(any("watchdog" in s for s in p["inactive_requires_firmware"]))
         self.assertTrue(any("without power" in s for s in p["not_inactive"]))
         self.assertIn("radio on last", p["operating_rule"])
+        self.assertIn("VOX OFF", p["operating_rule"])
+        self.assertTrue(any("VOX" in s for s in p["not_inactive"]))
         self.assertIn("operator GO", p["uart_tx"])
 
     def test_checklist_does_not_key(self):
@@ -62,10 +64,14 @@ class K1AdapterTests(unittest.TestCase):
         self.assertIn("No step of this checklist keys the radio", checklist)
         self.assertNotIn("ammeter between", checklist)
         self.assertIn("At most 3.3 V", checklist)
+        self.assertIn("0. **VOX off.**", checklist)         # review of #123: VOX keys without PTT
+        self.assertIn("**GRÜN:** DC", checklist)
+        self.assertIn("plug-in power", checklist)
+        self.assertIn("dummy load on the antenna socket", checklist)
         self.assertIn("Never", DOC[DOC.index("## Needs a separate"):])
         self.assertNotIn("antenna off", DOC)
         self.assertNotIn("antenna removed or", DOC)
-        self.assertIn("SPDX-License-Identifier: CERN-OHL-S-2.0", DOC.splitlines()[1])
+        self.assertIn("SPDX-License-Identifier: CC-BY-SA-4.0", DOC.splitlines()[1])  # LICENSING.md as decided in #3
 
     def test_status_is_not_an_acceptance(self):
         self.assertIn("not measured", WIRING["status"])
