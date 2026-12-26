@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Preflight (#24) is read-only and reports without host details."""
 import importlib.util
+import errno
 import io
 import json
 import os
+import re
 import pathlib
 import socket
 import tempfile
@@ -80,8 +82,48 @@ class PreflightTests(unittest.TestCase):
             out = buf.getvalue()
         doc = json.loads(out)
         self.assertEqual(doc["preflight"], "borg-core")
-        for secret in (socket.gethostname(), d, os.path.expanduser("~")):
+        details = " ".join(c["detail"] for c in doc["checks"])
+        for secret in (d, os.path.expanduser("~")):
             self.assertNotIn(secret, out)
+        # Word match, so a host called e.g. "core" does not clash with fixed words.
+        self.assertIsNone(re.search(rf"(?<![\w.-]){re.escape(socket.gethostname())}(?![\w.-])", details))
+
+    def test_port_check_sees_ipv6_listener(self):
+        if not socket.has_ipv6:
+            self.skipTest("no IPv6")
+        try:
+            s = socket.socket(socket.AF_INET6)
+        except OSError:
+            self.skipTest("IPv6 disabled in the kernel")
+        try:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            s.bind(("::1", 0))
+        except OSError:
+            s.close()
+            self.skipTest("no IPv6 loopback")
+        s.listen()
+        port = s.getsockname()[1]
+        try:
+            if pf._bind_error(socket.AF_INET, "127.0.0.1", port) is not None:
+                self.skipTest("IPv4 side of the port taken by chance")
+            res = pf.check_port_free(port)
+        finally:
+            s.close()
+        self.assertFalse(res["ok"], "IPv6 listener not detected")
+        self.assertIn("IPv6", res["detail"])
+
+    def test_port_check_survives_missing_ipv6(self):
+        real = socket.socket
+
+        def no_v6(family=socket.AF_INET, *a, **kw):
+            if family == socket.AF_INET6:
+                raise OSError(errno.EAFNOSUPPORT, "Address family not supported by protocol")
+            return real(family, *a, **kw)
+
+        from unittest import mock
+        with mock.patch.object(pf.socket, "socket", no_v6):
+            res = pf.check_port_free(0)
+        self.assertTrue(res["ok"], res)
 
     def test_unit_template_is_hardened_and_loopback_only(self):
         unit = (ROOT / "deploy" / "systemd" / "borg-core.service").read_text()
