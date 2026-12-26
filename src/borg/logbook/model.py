@@ -18,13 +18,17 @@ from datetime import datetime, timezone
 from enum import Enum
 
 
-# ADIF fields that carry the logbook's own data. They are written only from
-# Entry attributes, never from `extra`, and `extra` changes to them on a
-# confirmed QSO are rejected; otherwise `extra` could bypass the core-field lock.
-ADIF_CORE_FIELDS = frozenset({
-    "CALL", "STATION_CALLSIGN", "OPERATOR", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
-    "FREQ", "FREQ_RX", "BAND", "BAND_RX", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD", "SWL",
-    "PROP_MODE", "QSL_RCVD", "APP_BORG_PATH", "APP_BORG_REPEATER_ID"})
+# ADIF fields the exporter writes from Entry attributes. Copies of them in
+# `extra` are never exported, so `extra` cannot override what the entry says.
+ADIF_ATTRIBUTE_FIELDS = frozenset({
+    "CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
+    "FREQ", "FREQ_RX", "BAND", "MODE", "RST_SENT", "RST_RCVD", "SWL", "PROP_MODE", "QSL_RCVD",
+    "APP_BORG_PATH", "APP_BORG_REPEATER_ID"})
+# Fields that describe what the operator confirmed. On a confirmed QSO they
+# cannot be changed, neither as attributes nor inside `extra`. SUBMODE,
+# OPERATOR and BAND_RX have no attribute; they live in `extra` and are exported
+# from there, but are locked like the others.
+ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 
 
 class Kind(str, Enum):

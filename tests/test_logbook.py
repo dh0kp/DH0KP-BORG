@@ -410,6 +410,22 @@ class AdifTests(unittest.TestCase):
         self.assertNotIn("SWL", r)
         lb.close()
 
+    def test_submode_operator_band_rx_roundtrip_and_locked(self):
+        """Review #36: fields without an attribute are exported from extra, and locked on a QSO."""
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <FREQ:5>14.08 <FREQ_RX:5>14.08 "
+                "<BAND_RX:3>20m <MODE:4>MFSK <SUBMODE:3>FT4 <OPERATOR:6>Q1TEST <EOR>")
+        lb = Logbook()
+        adif.import_into(lb, text)
+        e = lb.entries()[0]
+        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0 + timedelta(hours=1))
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual((r["SUBMODE"], r["OPERATOR"], r["BAND_RX"], r["MODE"]),
+                         ("FT4", "Q1TEST", "20m", "MFSK"))
+        for change in ({"SUBMODE": "FT8"}, {"OPERATOR": "Q2TEST"}, {"BAND_RX": "40m"}):
+            with self.subTest(change=change), self.assertRaises(LogbookError):
+                lb.correct(e.id, by="op", reason="x", extra=dict(e.extra, **change))
+        lb.close()
+
     def test_parse_errors(self):
         for bad in ("<CALL:6>Q0TEST", "<CALL>Q0TEST <EOR>", "<CALL:10>Q0TEST<EOR>", "no header"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

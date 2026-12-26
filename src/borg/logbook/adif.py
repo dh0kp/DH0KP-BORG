@@ -13,13 +13,14 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from .model import ADIF_CORE_FIELDS, Entry, Kind, Path
+from .model import ADIF_ATTRIBUTE_FIELDS, Entry, Kind, Path
 
 ADIF_VERSION = "3.1.4"
 PROGRAM_ID = "BORG"
-# Fields mapped into Entry attributes on import; every other field (including
-# QSL_RCVD of an unconfirmed candidate, or BAND without a frequency) is kept
-# verbatim in Entry.extra and written back on export unless already emitted.
+# Fields mapped into Entry attributes on import. Every other field is kept
+# verbatim in Entry.extra and written back on export, except copies of fields
+# the exporter writes from attributes (model.ADIF_ATTRIBUTE_FIELDS, e.g. BAND
+# without a frequency) and foreign QSL claims.
 _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
              "MODE", "RST_SENT", "RST_RCVD", "SWL", "APP_BORG_PATH",
              "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX per record kind; PROP_MODE kept in extra
@@ -33,9 +34,7 @@ _PROP_TO_PATH = {"RPT": Path.REPEATER, "INTERNET": Path.NETWORK_LINKED,
 # claims the least direct RF reach.
 _PATH_RANK = {Path.DIRECT: 0, Path.UNKNOWN: 1, Path.REPEATER: 2, Path.NETWORK_LINKED: 3}
 _RESERVED = {"EOR", "EOH"}
-# Core ADIF fields are only ever written from Entry attributes, never from
-# `extra` (see model.ADIF_CORE_FIELDS).
-_CORE_ADIF = ADIF_CORE_FIELDS
+
 _QSL_CLAIMS = {"QSL_RCVD", "QSLRDATE", "LOTW_QSL_RCVD", "LOTW_QSLRDATE", "EQSL_QSL_RCVD",
                "EQSL_QSLRDATE", "QRZCOM_QSO_DOWNLOAD_STATUS", "CREDIT_GRANTED",
                "CREDIT_SUBMITTED"}
@@ -125,7 +124,7 @@ def export(entries) -> str:
         for k, v in sorted(e.extra.items()):
             # Foreign QSL claims stay in the database but are not re-exported:
             # only this log's own qsl_rcvd is written.
-            if k.upper() not in emitted and k.upper() not in _CORE_ADIF and not _is_qsl_claim(k):
+            if k.upper() not in emitted and k.upper() not in ADIF_ATTRIBUTE_FIELDS and not _is_qsl_claim(k):
                 f.append(_field(k.upper(), v))
         out.append(" ".join(f) + " <EOR>\n")
     return "".join(out)
