@@ -14,4 +14,20 @@ Open points:
 - **No authentication:** any caller can register or heartbeat any module ID, including `BORG-GUARD-*` with role `guard`. That is acceptable for an in-process library. The network API must authenticate registration (per-node identity, #24 credential isolation) before it is reachable beyond loopback.
 - **Self-guarding:** a guard module may name itself as `guard_ref` (example `borg-guard-sim.json`), and the registry accepts that as `ok`. Independence from the network comes from the guard's local logic and hardware (H1–H4 in docs/GUARD.md), not from this reference.
 
-Next increments: HTTP API on loopback only (health, discovery, snapshot), a simulated adapter, and the start/stop plan per #24, without host changes.
+## Read-only HTTP API and simulated nodes
+
+`src/borg/core/http.py` (standard library only):
+
+| Method / path | Response |
+|---------------|----------|
+| `GET /health` | `{"status": "ok" \| "degraded", "problems": [...], "api": "0"}` |
+| `GET /v0/snapshot` | Registry snapshot (`borg.core.registry-snapshot` 0.1) |
+| `GET /v0/capabilities?interface=&status=&available=1` | Discovery |
+| Anything else | 404, or 405 for any non-GET method |
+
+- **Read-only:** no endpoint registers, changes or commands anything.
+- **Loopback only:** `CoreServer` refuses every non-loopback address. The API has no authentication yet, see the open points above.
+- `src/borg/core/sim.py`: `SimulatedNodes` registers manifests and heartbeats them. Single modules can be silenced to simulate a dead node or guard.
+- **Foreground run for development:** `PYTHONPATH=src python3 -m borg.core --manifests contracts/examples`. This is not a system service. Installing and starting it on a host belongs to #24 and needs a separate operator GO.
+
+Next increments: authenticated registration and heartbeats from real nodes (#22), and the service/bootstrap plan per #24, without host changes.
