@@ -40,6 +40,11 @@ _MIGRATIONS = {
 }
 
 
+# Fields the operator confirmed; changing them invalidates the confirmation.
+CORE_FIELDS = {"call_raw", "own_call", "start_utc", "end_utc", "rx_mhz", "tx_mhz", "mode",
+               "path", "repeater_id", "rst_sent", "rst_rcvd"}
+
+
 class LogbookError(Exception):
     pass
 
@@ -143,7 +148,21 @@ class Logbook:
         for k in ("id", "kind", "operator_confirmed_by", "operator_confirmed_at"):
             if k in changes:
                 raise LogbookError(f"{k} cannot be changed by a correction; use confirm_qso()")
+        if _load(old_row[0]).kind is Kind.QSO and CORE_FIELDS & set(changes):
+            raise LogbookError("core fields of a confirmed QSO cannot be corrected; "
+                               "retract_qso(), correct, then confirm_qso() again")
         return self._apply(entry_id, old_row[0], by, reason, changes)
+
+    def retract_qso(self, entry_id: str, operator: str, reason: str) -> Entry:
+        """Operator withdraws a confirmation: the QSO goes back to qso_candidate."""
+        if not operator or not reason:
+            raise LogbookError("retract_qso needs operator and reason")
+        row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
+        if not row or _load(row[0]).kind is not Kind.QSO:
+            raise LogbookError("only a confirmed qso can be retracted")
+        return self._apply(entry_id, row[0], operator, f"retracted: {reason}",
+                           dict(kind=Kind.QSO_CANDIDATE, operator_confirmed_by=None,
+                                operator_confirmed_at=None, qsl_rcvd=False))
 
     def _apply(self, entry_id, before: str, by: str, reason: str, changes: dict) -> Entry:
         new = replace(_load(before), **changes).validated()

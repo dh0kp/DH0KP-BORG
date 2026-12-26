@@ -11,6 +11,7 @@ An external QSL confirmation is a separate field and never creates a QSO.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -126,6 +127,15 @@ class Entry:
             e.call  # raises if malformed
         if e.own_call:
             e = replace(e, own_call=normalize_call(e.own_call))
+        for name in ("rx_mhz", "tx_mhz"):
+            v = getattr(e, name)
+            if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool)
+                                  or not math.isfinite(v) or v <= 0):
+                raise ValueError(f"{name} must be a positive finite number")
+        if kind in (Kind.SWL, Kind.RX_EVENT) and e.tx_mhz is not None:
+            raise ValueError(f"{kind.value} has no transmit frequency")
+        if e.operator_confirmed_at is not None and e.operator_confirmed_at < e.start_utc:
+            raise ValueError("confirmation cannot precede the contact")
         if e.confidence is not None and not 0.0 <= e.confidence <= 1.0:
             raise ValueError("confidence must be within 0..1")
         confirmed = bool(e.operator_confirmed_by) and e.operator_confirmed_at is not None

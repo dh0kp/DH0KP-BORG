@@ -21,21 +21,56 @@ PROGRAM_ID = "BORG"
 # QSL_RCVD of an unconfirmed candidate, or BAND without a frequency) is kept
 # verbatim in Entry.extra and written back on export unless already emitted.
 _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
-             "MODE", "RST_SENT", "RST_RCVD", "SWL", "PROP_MODE", "APP_BORG_PATH",
-             "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX are handled per record kind
+             "MODE", "RST_SENT", "RST_RCVD", "SWL", "APP_BORG_PATH",
+             "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX per record kind; PROP_MODE kept in extra
 _FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # Path -> ADIF PROP_MODE. DIRECT/UNKNOWN set none: no propagation is claimed.
 _PROP_MODE = {Path.REPEATER: "RPT", Path.NETWORK_LINKED: "INTERNET"}
-_PROP_TO_PATH = {"RPT": Path.REPEATER, "INTERNET": Path.NETWORK_LINKED}
+# ADIF PROP_MODE values that mean a network link (EchoLink, IRLP, Internet).
+_PROP_TO_PATH = {"RPT": Path.REPEATER, "INTERNET": Path.NETWORK_LINKED,
+                 "ECH": Path.NETWORK_LINKED, "IRL": Path.NETWORK_LINKED}
+# Conflicting path signals: the most conservative claim wins, i.e. the one that
+# claims the least direct RF reach.
+_PATH_RANK = {Path.DIRECT: 0, Path.UNKNOWN: 1, Path.REPEATER: 2, Path.NETWORK_LINKED: 3}
+_RESERVED = {"EOR", "EOH"}
+_QSL_CLAIMS = {"QSL_RCVD", "QSLRDATE", "LOTW_QSL_RCVD", "LOTW_QSLRDATE", "EQSL_QSL_RCVD",
+               "EQSL_QSLRDATE", "QRZCOM_QSO_DOWNLOAD_STATUS", "CREDIT_GRANTED",
+               "CREDIT_SUBMITTED"}
 
 
 def _is_qsl_claim(name: str) -> bool:
-    """Foreign QSL/confirmation fields (QSL_RCVD, LOTW_QSL_RCVD, EQSL_QSL_RCVD, QSLRDATE, ...)."""
-    return "QSL" in name.upper()
+    """Foreign confirmation fields (QSL received, LoTW/eQSL received, award credit).
+    QSL_VIA, QSLMSG etc. are routing/messages, not confirmations, and are kept."""
+    n = name.upper()
+    return n in _QSL_CLAIMS or n.endswith("_QSL_RCVD") or n.endswith("_QSLRDATE")
+
+
+def _path_from_record(r: dict) -> Path:
+    signals = []
+    if r.get("APP_BORG_PATH"):
+        try:
+            signals.append(Path(r["APP_BORG_PATH"]))
+        except ValueError:
+            signals.append(Path.UNKNOWN)
+    pm = r.get("PROP_MODE", "").upper()
+    if pm:
+        signals.append(_PROP_TO_PATH.get(pm, Path.UNKNOWN))
+    return max(signals, key=_PATH_RANK.__getitem__) if signals else Path.UNKNOWN
+
+
+def _prop_mode_for(e) -> str | None:
+    """Keep an imported PROP_MODE if it is consistent with the stored path;
+    otherwise derive it from the path."""
+    orig = str(e.extra.get("PROP_MODE", "")).upper()
+    if orig:
+        mapped = _PROP_TO_PATH.get(orig)
+        if mapped is e.path or (mapped is None and e.path in (Path.DIRECT, Path.UNKNOWN)):
+            return orig
+    return _PROP_MODE.get(e.path)
 
 
 def _field(name: str, value) -> str:
-    if not _FIELD_NAME.fullmatch(name):
+    if not _FIELD_NAME.fullmatch(name) or name in _RESERVED:
         raise ValueError(f"invalid ADIF field name {name!r}")
     s = str(value)
     if not s.isascii():
@@ -73,8 +108,9 @@ def export(entries) -> str:
         for name, val in (("MODE", e.mode), ("RST_SENT", e.rst_sent), ("RST_RCVD", e.rst_rcvd)):
             if val:
                 f.append(_field(name, val))
-        if e.path in _PROP_MODE:
-            f.append(_field("PROP_MODE", _PROP_MODE[e.path]))
+        pm = _prop_mode_for(e)
+        if pm:
+            f.append(_field("PROP_MODE", pm))
         f.append(_field("APP_BORG_PATH", e.path.value))  # never pass network-linked off as RF
         if e.repeater_id:
             f.append(_field("APP_BORG_REPEATER_ID", e.repeater_id))
@@ -86,7 +122,7 @@ def export(entries) -> str:
         for k, v in sorted(e.extra.items()):
             # Foreign QSL claims stay in the database but are not re-exported:
             # only this log's own qsl_rcvd is written.
-            if k.upper() not in emitted and not _is_qsl_claim(k):
+            if k.upper() not in emitted and k.upper() != "PROP_MODE" and not _is_qsl_claim(k):
                 f.append(_field(k.upper(), v))
         out.append(" ".join(f) + " <EOR>\n")
     return "".join(out)
@@ -148,11 +184,7 @@ def record_to_entry(r: dict) -> Entry:
     else:
         rx, tx = freq_rx, freq
         used |= {"FREQ", "FREQ_RX"}
-    try:
-        path = Path(r["APP_BORG_PATH"]) if r.get("APP_BORG_PATH") else \
-            _PROP_TO_PATH.get(r.get("PROP_MODE", "").upper(), Path.UNKNOWN)
-    except ValueError:
-        path = Path.UNKNOWN
+    path = _path_from_record(r)
     return Entry(
         kind=Kind.SWL if swl else Kind.QSO_CANDIDATE,
         call_raw=r.get("CALL"),

@@ -145,6 +145,30 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(lb.entries(), [])
             lb.close()
 
+    def test_confirmed_core_fields_need_retract(self):
+        a = self.lb.add(candidate())
+        self.lb.confirm_qso(a, operator="op", own_call=OWN, at=T0)
+        with self.assertRaises(LogbookError):
+            self.lb.correct(a, by="op", reason="x", call_raw="Q0TEXT")
+        self.lb.correct(a, by="op", reason="typo in note", notes="ok")  # non-core field
+        e = self.lb.retract_qso(a, operator="op", reason="misheard")
+        self.assertIs(e.kind, Kind.QSO_CANDIDATE)
+        self.assertIsNone(e.operator_confirmed_by)
+        self.lb.correct(a, by="op", reason="misheard", call_raw="Q0TEXT")
+        self.assertIs(self.lb.confirm_qso(a, operator="op", own_call=OWN, at=T0).kind, Kind.QSO)
+        with self.assertRaises(LogbookError):
+            self.lb.retract_qso(self.lb.add(candidate(call_raw="Q8TEST")), operator="op", reason="x")
+
+    def test_invalid_values(self):
+        for v in (float("nan"), float("inf"), -1.0, 0.0, True):
+            with self.subTest(v=v), self.assertRaises(ValueError):
+                candidate(rx_mhz=v).validated()
+        with self.assertRaises(ValueError):
+            Entry(kind=Kind.SWL, call_raw="Q1TEST", start_utc=T0, tx_mhz=145.5).validated()
+        a = self.lb.add(candidate())
+        with self.assertRaises(ValueError):
+            self.lb.confirm_qso(a, operator="op", own_call=OWN, at=T0 - timedelta(minutes=1))
+
     def test_corrections_keep_history(self):
         a = self.lb.add(candidate())
         self.lb.correct(a, by="op", reason="misheard", call_raw="Q0TEXT")
@@ -278,7 +302,7 @@ class AdifTests(unittest.TestCase):
         adif.import_into(lb, text)
         e = lb.entries()[0]
         self.assertIn("LOTW_QSL_RCVD", e.extra)  # kept in the database
-        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0)
+        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0 + timedelta(hours=1))
         r = adif.parse(adif.export(lb.entries()))[0]
         self.assertEqual(r["QSL_RCVD"], "N")
         self.assertNotIn("LOTW_QSL_RCVD", r)
@@ -306,6 +330,48 @@ class AdifTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             adif.export(lb.entries())
         lb.close()
+
+    def test_conflicting_path_signals_most_conservative_wins(self):
+        base = "<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <MODE:2>FM "
+        cases = (("<APP_BORG_PATH:6>direct <PROP_MODE:8>INTERNET", Path.NETWORK_LINKED, "INTERNET"),
+                 ("<APP_BORG_PATH:6>bogus! <PROP_MODE:8>INTERNET", Path.NETWORK_LINKED, "INTERNET"),
+                 ("<APP_BORG_PATH:8>repeater <PROP_MODE:3>ECH", Path.NETWORK_LINKED, "ECH"),
+                 ("<PROP_MODE:3>IRL", Path.NETWORK_LINKED, "IRL"),
+                 ("<PROP_MODE:3>RPT", Path.REPEATER, "RPT"),
+                 ("<PROP_MODE:3>SAT", Path.UNKNOWN, "SAT"),
+                 ("<APP_BORG_PATH:6>direct", Path.DIRECT, None))
+        for extra, path, pm in cases:
+            with self.subTest(extra=extra):
+                lb = Logbook()
+                adif.import_into(lb, base + extra + " <EOR>")
+                e = lb.entries()[0]
+                self.assertIs(e.path, path)
+                lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0 + timedelta(hours=1))
+                r = adif.parse(adif.export(lb.entries()))[0]
+                self.assertEqual(r.get("PROP_MODE"), pm)  # original value kept (ECH, IRL, SAT)
+                self.assertEqual(r["APP_BORG_PATH"], path.value)
+                lb.close()
+
+    def test_qsl_routing_fields_kept_award_credit_dropped(self):
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <MODE:2>FM <QSL_VIA:6>Q9TEST "
+                "<QSLMSG:2>hi <CREDIT_GRANTED:4>DXCC <EOR>")
+        lb = Logbook()
+        adif.import_into(lb, text)
+        e = lb.entries()[0]
+        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0 + timedelta(hours=1))
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual((r.get("QSL_VIA"), r.get("QSLMSG")), ("Q9TEST", "hi"))
+        self.assertNotIn("CREDIT_GRANTED", r)
+        lb.close()
+
+    def test_reserved_field_names_rejected(self):
+        for name in ("EOR", "EOH"):
+            lb = Logbook()
+            a = lb.add(candidate(extra={name: "x"}))
+            lb.confirm_qso(a, operator="op", own_call=OWN, at=T0)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                adif.export(lb.entries())
+            lb.close()
 
     def test_parse_errors(self):
         for bad in ("<CALL:6>Q0TEST", "<CALL>Q0TEST <EOR>", "<CALL:10>Q0TEST<EOR>", "no header"):
