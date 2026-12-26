@@ -15,6 +15,7 @@ no hostnames, user names or addresses, so it can be pasted into a public issue.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import shutil
@@ -37,19 +38,35 @@ def check_not_root(euid=None) -> dict:
             "detail": "running unprivileged" if euid != 0 else "must not run as root"}
 
 
-def check_port_free(port: int, host: str = "127.0.0.1") -> dict:
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def _bind_error(family: int, host: str, port: int) -> OSError | None:
+    s = socket.socket(family, socket.SOCK_STREAM)
     # Same option the HTTP server uses, so TIME_WAIT sockets of a previous
     # run do not make a restart fail; a listening socket still blocks.
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if family == socket.AF_INET6:
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
     try:
         s.bind((host, port))
-        ok, detail = True, f"loopback port {port} is free"
+        return None
     except OSError as exc:
-        ok, detail = False, f"loopback port {port} not available ({exc.strerror})"
+        return exc
     finally:
         s.close()
-    return {"check": "port", "ok": ok, "detail": detail}
+
+
+def check_port_free(port: int) -> dict:
+    """The port must be free on IPv4 and, where the host has it, IPv6 loopback,
+    so the conflict matrix also catches a service listening on [::1]."""
+    err = _bind_error(socket.AF_INET, "127.0.0.1", port)
+    if err is not None:
+        return {"check": "port", "ok": False,
+                "detail": f"loopback port {port} not available on IPv4 ({err.strerror})"}
+    if socket.has_ipv6:
+        err6 = _bind_error(socket.AF_INET6, "::1", port)
+        if err6 is not None and err6.errno == errno.EADDRINUSE:
+            return {"check": "port", "ok": False,
+                    "detail": f"loopback port {port} in use on IPv6 ({err6.strerror})"}
+    return {"check": "port", "ok": True, "detail": f"loopback port {port} is free"}
 
 
 def _existing_parent(path: str) -> str:

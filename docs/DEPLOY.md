@@ -4,6 +4,7 @@ Status: **plan only**. Nothing in this repository installs, enables or starts a 
 
 ## Principles
 - **Separation:** own repository checkout, own unprivileged runtime account, own data, log and backup paths, own port. No shared credentials, no sudo, no access to the Docker socket.
+- **Simulated data only:** at this stage the unit runs `borg.core` with `contracts/examples` and `SimulatedNodes`. `/health` and `/v0/snapshot` then show simulated modules, not real nodes, until authenticated registration (#22) exists.
 - **Exposure:** loopback only. The core API (`python3 -m borg.core`, docs/CORE.md) is read-only, refuses non-loopback binds and rejects non-loopback `Host` headers until authenticated access exists.
 - **Fail-safe:** if the core stops or fails, nothing is transmitted and nothing moves. Nodes keep their local guard (#5), and the registry never commands anything.
 - **Coexistence:** the service must not affect existing services. Resource limits are enforced by systemd/cgroups, and heavy builds run through the host's single build slot.
@@ -30,7 +31,7 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 | RF / PTT / actuators | none | The core has no output. TX and motion stay with the node's local guard and hardware interlocks. |
 
 ## Install plan (after operator GO)
-1. Run the preflight as the runtime account and paste the JSON into #24. It contains no host details: `python3 tools/preflight.py --json`.
+1. Run the preflight as the runtime account: `python3 tools/preflight.py --json --data <data dir>`. The output contains no host details and can be pasted into #24. Expect `data-dir` to FAIL until step 2 has created the directory; everything else must pass.
 2. Check out a reviewed release tag into the runtime account's home and create the data directory (`mkdir -p` as the runtime account); `ReadWritePaths=` needs it to exist. Rerun the preflight with `--data` pointing at it.
 3. Fill in the placeholders in `deploy/systemd/borg-core.service` and install the unit. This step needs the operator, because installing a system unit requires privileges the lane does not have.
 4. `systemctl start borg-core`, then `curl -s http://127.0.0.1:8740/health`.

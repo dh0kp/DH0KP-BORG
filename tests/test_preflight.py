@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import pathlib
 import socket
 import tempfile
@@ -80,8 +81,32 @@ class PreflightTests(unittest.TestCase):
             out = buf.getvalue()
         doc = json.loads(out)
         self.assertEqual(doc["preflight"], "borg-core")
-        for secret in (socket.gethostname(), d, os.path.expanduser("~")):
+        details = " ".join(c["detail"] for c in doc["checks"])
+        for secret in (d, os.path.expanduser("~")):
             self.assertNotIn(secret, out)
+        # Word match, so a host called e.g. "core" does not clash with fixed words.
+        self.assertIsNone(re.search(rf"(?<![\w.-]){re.escape(socket.gethostname())}(?![\w.-])", details))
+
+    def test_port_check_sees_ipv6_listener(self):
+        if not socket.has_ipv6:
+            self.skipTest("no IPv6")
+        s = socket.socket(socket.AF_INET6)
+        try:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            s.bind(("::1", 0))
+        except OSError:
+            s.close()
+            self.skipTest("no IPv6 loopback")
+        s.listen()
+        port = s.getsockname()[1]
+        try:
+            res = pf.check_port_free(port)
+        finally:
+            s.close()
+        if not res["ok"]:
+            self.assertIn("IPv6", res["detail"])
+        else:  # IPv4 side may be taken by chance; only a free IPv4 port makes this meaningful
+            self.fail("IPv6 listener not detected")
 
     def test_unit_template_is_hardened_and_loopback_only(self):
         unit = (ROOT / "deploy" / "systemd" / "borg-core.service").read_text()
