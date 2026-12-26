@@ -1,7 +1,5 @@
-<!-- SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors -->
-<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
 # ADR-0013: K1 Adapter V1.1 – accepted exception: direct PTT wiring without a fail-safe stage
-Status: accepted by the operator (dh0kp), 2026-12-26 (#6, #123). Time-limited: until a switching stage or a host-independent ESP32 supply is fitted.
+Status: accepted by the operator (dh0kp), 2026-12-26 (#6, #123). Records of the decisions: [risk accepted with TOT](https://github.com/dh0kp/DH0KP-BORG/issues/6#issuecomment-8100244507), [antenna amendment](https://github.com/dh0kp/DH0KP-BORG/issues/6#issuecomment-8100360651), [renewed with the corrected risk](https://github.com/dh0kp/DH0KP-BORG/issues/6#issuecomment-8100907552). Time-limited: until a switching stage or a host-independent ESP32 supply is fitted.
 
 ## Context
 - **The rule:** AGENTS.md requires local fail-safe behaviour. A network or server failure must not trigger a transmission; default to RX/stop.
