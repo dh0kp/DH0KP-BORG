@@ -75,7 +75,11 @@ class HqfTests(unittest.TestCase):
                            ("on COM3", "device path"),
                            ("usb-Silicon_Labs_CP2102_0001-if00", "USB serial"),
                            ("serial: 12345", "USB serial"), ("ab" * 40, "raw dump"),
-                           ("QUJD" * 25, "raw dump")):
+                           ("QUJD" * 25, "raw dump"),
+                           # review of #92
+                           ("mac 48aff3001122", "MAC address"), ("48af.f300.1122", "MAC address"),
+                           ("serial number: 12", "USB serial"), ("Serial-No = 9", "USB serial"),
+                           ("chunk " + "ab" * 17, "raw dump"), ("QUJD" * 11, "raw dump")):
             d = sim()
             d["tests"][0]["detail"] = text[:200]
             with self.subTest(text=text[:30]):
@@ -89,11 +93,22 @@ class HqfTests(unittest.TestCase):
         self.assertEqual(hqf.validate(dict(copy.deepcopy(BENCH),
                                            firmware={"version": "1.0.0", "build_hash": "f" * 64})),
                          [])   # a SHA-256 build hash is not a raw dump
+        for harmless in ("usb-c cable used", "VBUS 5.02 V, 48 mA", "see #23, run 2026-12-26"):
+            d = sim()
+            d["tests"][0]["detail"] = harmless
+            with self.subTest(harmless=harmless):
+                self.assertEqual(hqf.validate(d), [])
+        b = copy.deepcopy(BENCH)
+        b["tests"][0]["measurements"] = ["m %d" % i for i in range(33)]
+        self.assertIn("at most 32", problems(b))
+        b["tests"][0]["measurements"] = ["m %d" % i for i in range(32)]
+        self.assertEqual(hqf.validate(b), [])
 
     def test_structure(self):
         cases = [
             (lambda d: d.update(contract="x"), "contract must be"),
             (lambda d: d.update(version=True), "contract must be"),
+            (lambda d: d.update(version=1.0), "contract must be"),
             (lambda d: d.update(board_profile="HELTEC-V3"), "board_profile must be"),
             (lambda d: d.update(module="borg-01"), "module must be"),
             (lambda d: d["firmware"].update(version="1.0"), "semantic version"),

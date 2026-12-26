@@ -35,6 +35,7 @@ CALIBRATION_KEYS = {"adc_vref_mv"}
 BENCH_CONTEXT = ("hardware_revision", "test_setup", "log_ref")
 MAX_TEXT = 200
 MAX_TESTS = 500
+MAX_MEASUREMENTS = 32
 
 TEST_ID = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 MODULE_ID = re.compile(r"^BORG-[A-Z0-9-]+$")
@@ -44,11 +45,16 @@ DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 # Identifying or raw content that must never be in a report (#22).
 FORBIDDEN = [
     (re.compile(r"(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b"), "a MAC address"),
+    (re.compile(r"(?i)\b[0-9a-f]{12}\b|\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b"),
+     "a MAC address"),
     (re.compile(r"(?i)\bmac[_ ]?crc\b"), "a MAC CRC"),
     (re.compile(r"/dev/|\bCOM[0-9]+\b|\\\\\.\\"), "a local device path"),
-    (re.compile(r"(?i)usb-[^ ]*_[0-9a-z]{4,}|\bserial(_number)?\s*[:=]"), "a USB serial number"),
-    # longer than a SHA-256 build hash (64 hex digits)
-    (re.compile(r"[0-9A-Fa-f]{65,}|[A-Za-z0-9+/]{80,}={0,2}"), "a raw dump"),
+    (re.compile(r"(?i)\busb-\S+-if[0-9]{2}|\bserial([ _-]?(number|no))?\s*[:=]"),
+     "a USB serial number"),
+    # Only firmware.build_hash may hold a long hex run (it is not scanned); anywhere
+    # else 33+ hex digits or 44+ base64 characters count as a raw dump, so a dump
+    # cannot be split into hash-sized pieces either.
+    (re.compile(r"[0-9A-Fa-f]{33,}|[A-Za-z0-9+/]{44,}={0,2}"), "a raw dump"),
 ]
 
 
@@ -106,8 +112,8 @@ def _validate(r, profiles) -> list[str]:
     if not isinstance(r, dict):
         return ["report must be an object"]
     _unknown(r, TOP_KEYS, "report", out)
-    if r.get("contract") != CONTRACT or r.get("version") != VERSION \
-            or isinstance(r.get("version"), bool):
+    if r.get("contract") != CONTRACT or type(r.get("version")) is not int \
+            or r["version"] != VERSION:
         out.append(f"contract must be {CONTRACT} version {VERSION}")
     if not (isinstance(r.get("board_profile"), str) and r["board_profile"] in profiles):
         out.append(f"board_profile must be one of {sorted(profiles)}")
@@ -171,8 +177,10 @@ def _validate(r, profiles) -> list[str]:
             if k in t and not _text(t[k]):
                 out.append(f"{where}.{k} must be a short non-empty text")
         ms = t.get("measurements")
-        if ms is not None and not (isinstance(ms, list) and all(_text(m) for m in ms)):
-            out.append(f"{where}.measurements must be a list of short texts")
+        if ms is not None and not (isinstance(ms, list) and len(ms) <= MAX_MEASUREMENTS
+                                   and all(_text(m) for m in ms)):
+            out.append(f"{where}.measurements must be a list of at most "
+                       f"{MAX_MEASUREMENTS} short texts")
         if kind == "bench" and res in ("PASS", "FAIL") and not (isinstance(ms, list) and ms):
             out.append(f"{where}: a bench {res} needs measurements")
 
@@ -189,7 +197,10 @@ def _validate(r, profiles) -> list[str]:
                                              and 1000 <= v <= 1200):
                 out.append("calibration.adc_vref_mv must be an integer 1000..1200")
 
-    for s in _strings(r):
+    scanned = dict(r)
+    if isinstance(fw, dict):
+        scanned["firmware"] = {k: v for k, v in fw.items() if k != "build_hash"}
+    for s in _strings(scanned):
         for pattern, what in FORBIDDEN:
             if pattern.search(s):
                 out.append(f"report contains {what}; remove it")
