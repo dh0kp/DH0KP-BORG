@@ -137,7 +137,7 @@ button{font-size:1em;padding:.5em 1em}#meter{width:600px;height:22px;background:
 canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{color:#f66}</style></head>
 <body><h1>BORG RX-Monitor</h1>
 <p>Nur Empfang. Audio vom Funkgerät über den Aufnahmekanal der Soundkarte. Ziel: Spitzen um −6 dBFS, kein Clipping.</p>
-<button id="go">Mithören starten</button> <label><input id="flt" type="checkbox" checked> Störfilter (Kerben im 1-kHz-Raster, Tiefpass 3,4 kHz)</label> <label>Lautstärke <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
+<button id="go">Mithören starten</button> <label><input id="flt" type="checkbox" checked> Störfilter (Kerben 1–4 kHz, Tiefpass 3,4 kHz)</label> <label>Lautstärke <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
@@ -146,10 +146,10 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 const RATE=48000,NOTCH=1000;let ctx,gain,an,t0=0;
 async function start(){ctx=new AudioContext({sampleRate:RATE});gain=ctx.createGain();an=ctx.createAnalyser();
 an.fftSize=4096;
-// Notches on the 1 kHz raster (USB full-speed frames: 1 ms) and a 3.4 kHz low-pass (FM voice band),
+// Notches on the 1 kHz raster up to 4 kHz (assumed: USB full-speed frames, 1 ms) and a 3.4 kHz low-pass,
 // in the browser so the host spends no CPU on it. Levels on the page stay unfiltered.
 const raw=ctx.createGain(),flt=ctx.createGain();let prev=gain;const fl=[];
-for(let f=NOTCH;f<RATE/2-1000;f+=NOTCH){const n=ctx.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;prev.connect(n);prev=n;fl.push(n);}
+for(let f=NOTCH;f<=4000;f+=NOTCH){const n=ctx.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;prev.connect(n);prev=n;fl.push(n);}
 const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3400;lp.Q.value=0.7;prev.connect(lp);lp.connect(flt);
 gain.connect(raw);const out=ctx.createGain();out.connect(an);an.connect(ctx.destination);
 const route=()=>{const on=document.getElementById('flt').checked;raw.disconnect();flt.disconnect();(on?flt:raw).connect(out);};

@@ -75,7 +75,11 @@ class Capture:
             raise CaptureError(errno.ENOSYS, "capture needs a 64-bit (LP64) Linux: the ioctl structs differ")
         # O_NONBLOCK only for the open: a busy device fails at once instead of hanging the start.
         fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
-        os.set_blocking(fd, True)
+        try:
+            os.set_blocking(fd, True)
+        except OSError:
+            os.close(fd)
+            raise
         self._fd = fd
         try:
             fcntl.ioctl(self._fd, IOCTL_HW_PARAMS, hw_params(channels, rate, period, periods), True)
