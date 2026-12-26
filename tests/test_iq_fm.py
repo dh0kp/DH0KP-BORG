@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -60,6 +61,7 @@ class IqFileTests(unittest.TestCase):
             self.assertEqual(len(iq.read_iq(p, "cu8")), 2)
 
     def test_checks(self):
+        self.assertEqual(iq.MAX_SAMPLES, 4_000_000)    # documented limit (~40 s at 96 kHz)
         with self.assertRaises(ValueError):
             iq.read_iq("/nonexistent", "wav")
         for n, c in ((4, 0.1), (1, 0.1), (31, 0.0), (31, 0.5)):
@@ -71,12 +73,18 @@ class IqFileTests(unittest.TestCase):
             iq.fm_demod([0j], 48000, 0)
 
     def test_size_limits_and_bad_floats(self):
+        # The limit is lowered for this test (the logic is the same): building 4 M
+        # Python complex values cost ~0.5 GB RAM on a shared 3.8 GB host (review of #84).
         import struct
+        limit = mock.patch("borg.iq.io.MAX_SAMPLES", 1000)
+        limit.start()
+        self.addCleanup(limit.stop)
+        self.assertEqual(iq.io.MAX_SAMPLES, 1000)
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / "x.cf32"
             p.write_bytes(struct.pack("<4f", 0.5, 0.5, 0.25, -0.25))
             self.assertEqual(len(iq.read_iq(str(p), "cf32", max_samples=1)), 1)
-            for bad in (0, -1, iq.MAX_SAMPLES + 1, True, 1.5):
+            for bad in (0, -1, iq.io.MAX_SAMPLES + 1, True, 1.5):
                 with self.subTest(max_samples=bad), self.assertRaises(ValueError):
                     iq.read_iq(str(p), "cf32", max_samples=bad)
             for bad in (float("nan"), float("inf"), float("-inf")):
@@ -87,13 +95,13 @@ class IqFileTests(unittest.TestCase):
             self.assertEqual(iq.read_iq(str(p), "cf32"), [complex(2.5, -3.0)])
             big = pathlib.Path(d) / "big.cu8"
             with open(big, "wb") as f:                      # sparse file, no real disk use
-                f.truncate((iq.MAX_SAMPLES + 1) * 2)
+                f.truncate((iq.io.MAX_SAMPLES + 1) * 2)
             with self.assertRaisesRegex(ValueError, "more than"):
                 iq.read_iq(str(big), "cu8")
             exact = pathlib.Path(d) / "exact.cu8"                # exactly MAX_SAMPLES + 1 byte
             with open(exact, "wb") as f:
-                f.truncate(iq.MAX_SAMPLES * 2 + 1)
-            self.assertEqual(len(iq.read_iq(str(exact), "cu8")), iq.MAX_SAMPLES)
+                f.truncate(iq.io.MAX_SAMPLES * 2 + 1)
+            self.assertEqual(len(iq.read_iq(str(exact), "cu8")), iq.io.MAX_SAMPLES)
             self.assertEqual(len(iq.read_iq(str(big), "cu8", max_samples=10)), 10)
 
     def test_more_checks(self):
