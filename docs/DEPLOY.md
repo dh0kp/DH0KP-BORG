@@ -1,0 +1,48 @@
+# Running borg-core on a shared Linux host (#24), plan
+
+Status: **plan only**. Nothing in this repository installs, enables or starts a service. Each step below that touches a host needs a separate operator GO in #24. No host-specific values (names, addresses, users, paths) are recorded here. The preflight determines them locally at runtime.
+
+## Principles
+- **Separation:** own repository checkout, own unprivileged runtime account, own data, log and backup paths, own port. No shared credentials, no sudo, no access to the Docker socket.
+- **Exposure:** loopback only. The core API is read-only and refuses non-loopback binds until authenticated access exists (docs/CORE.md).
+- **Fail-safe:** if the core stops or fails, nothing is transmitted and nothing moves. Nodes keep their local guard (#5), and the registry never commands anything.
+- **Coexistence:** the service must not affect existing services. Resource limits are enforced by systemd/cgroups, and heavy builds run through the host's single build slot.
+
+## Resource budget (starting values, to be confirmed by measurement)
+The operator stated in #24 that the host has 2 CPU cores and 3.8 GB RAM. The values below are conservative starting points for a pure-Python, read-only registry. They are not measured results.
+
+| Resource | Limit | Rationale |
+|----------|-------|-----------|
+| CPU | `CPUQuota=25%`, `Nice=10` | Registry and JSON only; leaves the cores to existing services |
+| Memory | `MemoryHigh=192M`, `MemoryMax=256M` | Python process plus a small registry |
+| Tasks | `TasksMax=64` | HTTP threads are short-lived |
+| IO | `IOSchedulingClass=idle` | No IO-heavy work |
+| Disk | at least 200 MiB free in the data path (preflight) | Logbook database and backups later |
+
+Measure before enabling: RSS and CPU of `python3 -m borg.core` under a typical poll rate. Record the results in #24 and adjust the unit.
+
+## Port / USB conflict matrix
+| Resource | BORG use | Conflict rule |
+|----------|----------|---------------|
+| TCP 8740 on loopback | borg-core API (proposed default) | Preflight checks it is free. If it is taken, choose another port and record it in #24. Never share a port with another lane. |
+| Other TCP ports | none | No listening sockets beyond loopback |
+| USB / serial | **none** | No device access (`PrivateDevices=yes`, `DevicePolicy=closed`). Boards only through the shared lab allocation (exclusive lease with owner, expiry and STOP) and only for provisioning and recovery. Never by `ttyUSB` number. |
+| RF / PTT / actuators | none | The core has no output. TX and motion stay with the node's local guard and hardware interlocks. |
+
+## Install plan (after operator GO)
+1. Run the preflight as the runtime account and paste the JSON into #24. It contains no host details: `python3 tools/preflight.py --json`.
+2. Check out a reviewed release tag into the runtime account's home.
+3. Fill in the placeholders in `deploy/systemd/borg-core.service` and install the unit. This step needs the operator, because installing a system unit requires privileges the lane does not have.
+4. `systemctl start borg-core`, then `curl -s http://127.0.0.1:8740/health`.
+5. Record the measured resource use and adjust the limits.
+
+## Uninstall / rollback
+1. `systemctl disable --now borg-core`. Nodes are not affected, because they never depend on the core for safety.
+2. Remove the unit file and run `systemctl daemon-reload`.
+3. Remove the checkout. Keep the data directory until a backup is confirmed.
+4. Rollback to a previous version: check out the previous tag and restart. The logbook refuses databases with a newer schema, so restore the backup made before the upgrade.
+
+## Acceptance (from #24, still open)
+- [x] Repo side: ADR, plan, preflight, unit template, budget, matrix (this document, ADR-0004)
+- [ ] Host side after GO: both lanes in parallel under separate identities; restarting or stopping one service does not affect the other; resource protection measured
+- [ ] USB exclusivity incl. competing-access test and STOP; autonomous ESP32 agents without USB: **awaiting bench evidence**
