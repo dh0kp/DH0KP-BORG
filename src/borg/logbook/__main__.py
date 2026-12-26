@@ -4,10 +4,12 @@
 
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx  --utc 2026-12-27T18:30:00Z --freq-mhz 438.95 --mode FM [--note ...]
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-swl --utc ... --freq-mhz ... --mode ... --call CALL [--note ...]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc ... [--freq-mhz ...] [--mode ...] (--text TEXT | --stdin) [--dry-run]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso]
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE]
 
-Only `rx_event` and `swl` can be added here. There is no command that creates
+Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
+callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. There is no command that creates
 or confirms a QSO. An `rx_event` has no callsign; a heard and identified
 station is an `swl`. Times must carry an explicit UTC offset.
 """
@@ -18,7 +20,9 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, stats
+from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, stats
+
+MAX_TRANSCRIPT = 10_000
 
 
 def _add(lb: Logbook, args, kind: Kind) -> int:
@@ -37,6 +41,27 @@ def _add(lb: Logbook, args, kind: Kind) -> int:
               f"--allow-duplicate to add anyway", file=sys.stderr)
         return 1
     print(lb.add(e, by=args.by, reason="manual entry (cli)"))
+    return 0
+
+
+def _heard(lb: Logbook, args) -> int:
+    """Callsign candidates of a transcript as SWL / RX event entries; never a QSO."""
+    text = sys.stdin.read(MAX_TRANSCRIPT + 1) if args.stdin else args.text
+    if not text or not text.strip():
+        print("error: empty transcript", file=sys.stderr)
+        return 1
+    if len(text) > MAX_TRANSCRIPT:
+        print(f"error: transcript longer than {MAX_TRANSCRIPT} characters", file=sys.stderr)
+        return 1
+    kw = dict(rx_mhz=args.freq_mhz, mode=args.mode.upper() if args.mode else None,
+              path=Path(args.path), owner_id=args.owner)
+    if args.dry_run:
+        for e in heard.entries_from_transcript(text, args.utc, **kw):
+            conf = "" if e.confidence is None else f"{e.confidence:.3f}"
+            print("\t".join((e.kind.value, e.call or "", conf, e.notes or "")))
+        return 0
+    for eid in heard.record(lb, text, args.utc, **kw):
+        print(eid)
     return 0
 
 
@@ -114,6 +139,17 @@ def main(argv=None) -> int:
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")
         p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
+    p = sub.add_parser("add-heard", help="SWL / RX event entries from the callsign candidates "
+                                         "of a transcript (never a QSO)")
+    p.add_argument("--utc", required=True, help="when it was heard, ISO 8601 with offset")
+    p.add_argument("--freq-mhz", type=float, help="receive frequency")
+    p.add_argument("--mode")
+    p.add_argument("--path", default=Path.UNKNOWN.value, choices=[x.value for x in Path])
+    p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text", help="the transcript")
+    src.add_argument("--stdin", action="store_true", help="read the transcript from stdin")
+    p.add_argument("--dry-run", action="store_true", help="show the entries, store nothing")
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
@@ -141,6 +177,8 @@ def main(argv=None) -> int:
             return _add(lb, args, Kind.RX_EVENT)
         if args.cmd == "add-swl":
             return _add(lb, args, Kind.SWL)
+        if args.cmd == "add-heard":
+            return _heard(lb, args)
         if args.cmd == "list":
             return _list(lb, args)
         if args.cmd == "aggregate":
