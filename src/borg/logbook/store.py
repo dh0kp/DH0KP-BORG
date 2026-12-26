@@ -52,6 +52,11 @@ def _core_part(extra) -> dict:
     return {str(k).upper(): v for k, v in extra.items() if str(k).upper() in ADIF_CORE_FIELDS}
 
 
+def dedup_key(e: Entry) -> tuple:
+    """Import dedup key of a validated entry: normalized call, band, mode, start minute."""
+    return (e.call, e.band, (e.mode or "").upper(), e.start_utc.isoformat()[:16])
+
+
 class LogbookError(Exception):
     pass
 
@@ -222,14 +227,13 @@ class Logbook:
         return [dict(zip(("rev", "at_utc", "by", "reason", "before", "after"), r)) for r in rows]
 
     def find_duplicate(self, e: Entry) -> str | None:
-        """Same normalized call, band, mode and start minute (import dedup key)."""
+        """Same normalized call, band, mode and start minute (`dedup_key`), of any kind."""
         e = e.validated()
-        minute = e.start_utc.isoformat()[:16]
+        key = dedup_key(e)
         for (eid, data) in self.db.execute(
                 "SELECT id, data FROM entries WHERE call IS ? AND substr(start_utc,1,16)=?",
-                (e.call, minute)):
-            other = _load(data)
-            if other.band == e.band and (other.mode or "").upper() == (e.mode or "").upper():
+                (e.call, key[3])):
+            if dedup_key(_load(data)) == key:
                 return eid
         return None
 

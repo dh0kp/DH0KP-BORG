@@ -118,7 +118,17 @@ class HeardTests(unittest.TestCase):
         self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=433.5)), 1)        # other band
         self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=145.5, mode="FM")), 1)  # other mode
         self.assertEqual(len(heard.record(lb, CLEAR, AT, rx_mhz=145.5, skip_duplicates=False)), 1)
+        self.assertEqual(heard.record(lb, CLEAR, AT, rx_mhz=145.5, mode="fm"), [])   # mode case
         self.assertEqual(len(lb.entries(Kind.SWL)), 5)
+
+    def test_existing_qso_counts_as_duplicate(self):
+        from borg.logbook import Entry
+        lb = Logbook(":memory:")
+        qid = lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=AT, call_raw="DL1ABC", rx_mhz=145.5,
+                           tx_mhz=145.5))
+        lb.confirm_qso(qid, "op", "DL0XX", at="2026-12-26T14:05:00Z")
+        self.assertEqual(heard.record(lb, CLEAR, AT, rx_mhz=145.5), [])
+        self.assertEqual([e.kind for e in lb.entries()], [Kind.QSO])
 
     def test_rx_events_without_call_are_never_merged(self):
         lb = Logbook(":memory:")
