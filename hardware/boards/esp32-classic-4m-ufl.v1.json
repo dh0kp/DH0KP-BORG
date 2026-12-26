@@ -1,0 +1,39 @@
+{
+  "schema": "borg.board-profile",
+  "version": 1,
+  "id": "ESP32-CLASSIC-4M-UFL",
+  "status": "read-only-evidence",
+  "chip": {"model": "ESP32-D0WD-V3", "revision": "v3.1", "cores": 2, "cpu_mhz": 240, "crystal_mhz": 40},
+  "flash": {"jedec_manufacturer": "0xC4", "jedec_device": "0x6016", "size_mib": 4},
+  "psram": "unknown",
+  "evidence": {
+    "kind": "read-only",
+    "board": "BORG-01",
+    "ref": "https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8091182771",
+    "tools": "esptool/espefuse 4.7.0: chip_id, flash_id, read_mac, summary; no write",
+    "not_proven": ["breakout pinout", "electrical levels", "PSRAM", "flash content", "other boards of this family"]
+  },
+  "gpios": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 37, 38, 39],
+  "pin_classes": {
+    "flash": {"rule": "forbidden", "pins": [6, 7, 8, 9, 10, 11],
+              "reason": "connected to the SPI flash"},
+    "vdd_sdio_strap": {"rule": "forbidden", "pins": [12],
+                       "reason": "MTDI strap: high at reset selects 1.8 V flash voltage (eFuse XPD_SDIO_FORCE=0); reserved by the operator (#23)"},
+    "psram_unknown": {"rule": "forbidden", "pins": [16, 17],
+                      "reason": "PSRAM is unknown on this board; do not use until checked"},
+    "uart0": {"rule": "forbidden", "pins": [1, 3],
+              "reason": "UART0 is kept for diagnostics and recovery (#23)"},
+    "strapping": {"rule": "needs_check", "pins": [0, 2, 5, 15],
+                  "reason": "strapping pin: its level at reset selects boot mode or timing; only after an explicit check"},
+    "boot_activity": {"rule": "no_safety_output", "pins": [1, 3, 5, 14, 15],
+                      "reason": "drives or toggles during boot (UART0 output, PWM on 5/14/15 per common reports); never PTT or actuator"},
+    "input_only": {"rule": "input_only", "pins": [34, 35, 36, 37, 38, 39],
+                   "reason": "input only, no internal pull-up or pull-down; 37/38 are rarely brought out"},
+    "adc1": {"rule": "adc1", "pins": [32, 33, 34, 35, 36, 37, 38, 39],
+             "reason": "ADC1: usable with Wi-Fi active"},
+    "adc2": {"rule": "adc2", "pins": [0, 2, 4, 12, 13, 14, 15, 25, 26, 27],
+             "reason": "ADC2: not usable while Wi-Fi is active"},
+    "dac": {"rule": "dac", "pins": [25, 26],
+            "reason": "DAC1/DAC2: 8-bit analogue output"}
+  }
+}

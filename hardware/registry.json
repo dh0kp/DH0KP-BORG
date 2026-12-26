@@ -15,7 +15,7 @@
     },
     {
       "id": "BORG-01",
-      "model": "ESP32U + breakout (radio interface, chip/flash unverified)",
+      "model": "ESP32U + breakout (radio interface); ESP32-D0WD-V3 v3.1, 4 MB flash read-only (#23), profile ESP32-CLASSIC-4M-UFL; pinout unverified",
       "status": "available-unverified",
       "role": "node"
     },

@@ -7,7 +7,7 @@ Maintainer decisions of 2026-12-26 (#3): software and hardware first, documentat
 | Software: source code, tests, tools, firmware, build scripts | GPL-3.0-or-later | [LICENSE](LICENSE), [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 | Own hardware design files (schematics, PCB, mechanical) | CERN-OHL-S-2.0 | [LICENSES/CERN-OHL-S-2.0.txt](LICENSES/CERN-OHL-S-2.0.txt) |
 | Documentation (`docs/`, `*.md` outside `LICENSES/`) | CC-BY-SA-4.0 | [LICENSES/CC-BY-SA-4.0.txt](LICENSES/CC-BY-SA-4.0.txt) |
-| Data (`hardware/registry.json`, `contracts/` incl. `contracts/examples/`) | GPL-3.0-or-later, like the software | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
+| Data (`hardware/registry.json`, `hardware/boards/`, `contracts/` incl. `contracts/examples/`) | GPL-3.0-or-later, like the software | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 Source files carry SPDX headers:
 
