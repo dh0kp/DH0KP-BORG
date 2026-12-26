@@ -101,3 +101,22 @@ Tests: `tests/test_rig_service.py`, against the fake rigctld only.
 - **Only op offered:** `get_position`, for a control lease on a `rotor:` resource.
 - **Motion is never offered:** `move`, `set_position`, `park`, `goto`, `rotate` and `set_azimuth` are refused and never reach rotctld. Motion ops are forbidden by ADR-0008 in any case.
 - **`stop`:** always accepted, even without a lease. It does nothing on the rotor, because this adapter never moves it.
+
+## PoC 3: AX.25 / AFSK1200 offline, Dire Wolf `atest` (`src/borg/packet/ax25.py`)
+
+`borg.packet.ax25` turns an AX.25 UI frame into Bell 202 AFSK1200 audio:
+
+1. **FCS:** CRC-16/X.25, sent low byte first.
+2. **HDLC:** bits LSB first, a zero inserted after five ones, `0x7E` flags.
+3. **NRZI:** a 0 changes the tone, a 1 keeps it.
+4. **AFSK:** phase-continuous, mark 1200 Hz and space 2200 Hz at 1200 baud.
+
+The output is **PCM16 samples or a WAV file only**. The module has no audio output and no PTT. Nothing is transmitted.
+
+Checks (`tests/test_ax25_afsk.py`):
+- **Self-check:** the CRC reference value, address encoding, bit stuffing and frame layout. A small demodulator in the test file decodes the audio back and confirms the FCS.
+- **Independent check:** `atest` from the distribution package `direwolf` decodes the WAV file into the expected TNC2 line, and a frame with a corrupted FCS is not accepted. This runs **on the hosted CI runner only** (ADR-0005). No Dire Wolf code is imported, and nothing is installed on the shared host. Locally the test is skipped.
+
+Limits:
+- This is a generator for test signals and has no receive path. Decoding of received audio, and APRS content, are not part of it.
+- Only files are produced. Playing them over a radio would be a transmission and needs the TX acceptance (#5/#17) and a separate GO for each transmission.

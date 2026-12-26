@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Install Hamlib utilities (rigctld/rotctld dummy models for adapter tests)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils
+      - name: Install PoC counterparts (Hamlib rigctld/rotctld dummies, Dire Wolf atest; ADR-0005)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils direwolf
       - name: Validate registry and required docs
         run: python3 -m unittest discover -s tests -v
       - name: Validate capability manifest examples

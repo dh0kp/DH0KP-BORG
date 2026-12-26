@@ -952,7 +952,8 @@
    "area": "packet-aprs",
    "issues": [
     9,
-    23
+    23,
+    46
    ],
    "status": "discovered",
    "canonical_url": "https://github.com/wb2osz/direwolf",
@@ -971,7 +972,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "PoC 3: its atest program, from the distribution package on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46)"
   },
   {
    "id": "wsjt-x",
