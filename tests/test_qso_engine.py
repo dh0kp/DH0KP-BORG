@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from borg import release_gates as rg  # noqa: E402
 from borg.guard import LOCAL, TxConfig, TxState  # noqa: E402
 from borg.logbook import Entry, Kind, Logbook  # noqa: E402
 from borg.qso import (ENGINE_VERSION, EngineConfig, HeardCall, HeardConfirm,  # noqa: E402
@@ -72,8 +73,13 @@ def sim_guard(clock):
     return g
 
 
+def OPEN_GATE(mode, purpose):  # test double: gate released (never the shipped register)
+    return rg.Decision(True, "test")
+
+
 def engine(mode=Mode.ASSISTED, guard=None, clock=None, **kw):
     clock = clock or Clock()
+    kw.setdefault("gate_check", OPEN_GATE)
     cfg = kw.pop("config", EngineConfig(response_timeout_s=30, approval_timeout_s=60,
                                         max_tx_s=30, max_repeats=2))
     return QsoEngine(OWN, mode, clock, clock.utc, guard=guard, config=cfg, **kw), clock
@@ -574,6 +580,26 @@ class RestartTests(unittest.TestCase):
         new.tick()
         new.handle(OperatorApprove(2))
         self.assertEqual(g2.count("request_ptt"), 0)
+
+    def test_assisted_never_keys_with_shipped_closed_gates(self):
+        g = MockGuard()
+        eng, clock = engine(guard=g, gate_check=None)   # default: contracts/release-gates.v1.json
+        eng.handle(OperatorStartCQ())
+        eng.handle(OperatorApprove(eng.pending.tx_id))
+        self.assertEqual(g.count("request_ptt"), 0)
+        self.assertEqual(eng.aborted[-1].reason, "release-gate-closed")
+
+    def test_broken_gate_check_fails_closed(self):
+        def boom(*a):
+            raise RuntimeError("register unreadable")
+        for check in (boom, lambda *a: None, lambda *a: rg.Decision("yes", "x"),
+                      lambda *a: rg.Decision(False, "closed")):
+            with self.subTest(check=check):
+                g = MockGuard()
+                eng, clock = engine(guard=g, gate_check=check)
+                eng.handle(OperatorStartCQ())
+                eng.handle(OperatorApprove(eng.pending.tx_id))
+                self.assertEqual(g.count("request_ptt"), 0)
 
     def test_restart_with_garbage_snapshot(self):
         c = Clock()

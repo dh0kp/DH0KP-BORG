@@ -32,6 +32,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Callable
 
+from .. import release_gates
 from ..guard import TxGuard
 from ..logbook import Entry, Kind, band_for_mhz, normalize_call
 
@@ -188,7 +189,7 @@ class QsoEngine:
     def __init__(self, own_call: str, mode: Mode, clock: Callable[[], float],
                  utc: Callable[[], datetime], guard=None, logbook=None,
                  config: EngineConfig | None = None, simulation: bool = False,
-                 worked: set | None = None):
+                 worked: set | None = None, gate_check: Callable | None = None):
         self.mode = Mode(mode)
         self.own_call = normalize_call(own_call)
         self.config = config or EngineConfig()
@@ -204,6 +205,9 @@ class QsoEngine:
                 self.simulation and getattr(guard, "simulated", False) is True):
             raise ValueError("AUTONOMOUS is only allowed against an explicitly simulated channel and guard")
         self._guard = guard
+        # Regulatory precondition (#17) for ASSISTED keying; default: the shipped
+        # register, in which every gate is closed.
+        self._gate_check = gate_check or release_gates.check
         self.worked = {normalize_call(c) for c in (worked or ())}
         self.events: list = []
         self.proposals: list[Transmission] = []
@@ -378,6 +382,10 @@ class QsoEngine:
 
     def _key(self, now) -> None:
         # Not reachable in SHADOW: _stage is ADVISORY there and _guard is None.
+        if self.mode is Mode.ASSISTED and not self._gate_open():
+            self._log(now, f"release-gate-closed:{self._tx.tx_id}")
+            self._abort(now, "release-gate-closed")
+            return
         granted = self._guard.request_ptt(TX_SOURCE, now)
         if not granted or not self._guard.ptt:
             self._log(now, f"ptt-denied:{self._tx.tx_id}")
@@ -385,6 +393,15 @@ class QsoEngine:
             return
         self._stage, self._since = TxStage.KEYED, now
         self._log(now, f"keyed:{self._tx.tx_id}")
+
+    def _gate_open(self) -> bool:
+        """Fail closed: any error or non-Decision answer counts as closed.
+        AUTONOMOUS needs no gate here: it only runs against a simulated guard."""
+        try:
+            d = self._gate_check("assisted-attended", "hf-tx")
+        except Exception:  # noqa: BLE001 - a broken gate check must never key
+            return False
+        return getattr(d, "open", False) is True
 
     def _after_tx(self, now) -> None:
         nxt = {State.SEND_CQ: State.WAIT_CALL, State.SEND_REPORT: State.WAIT_REPORT,
