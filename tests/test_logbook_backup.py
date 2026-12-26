@@ -160,6 +160,12 @@ class BackupRestoreTests(unittest.TestCase):
             "first with before": (variant("fb.sqlite", lambda c: c.execute(
                 "UPDATE revisions SET before=after WHERE rev=(SELECT min(rev) FROM revisions)")),
                 "is the first one"),
+            "orphan revision": (variant("or.sqlite", lambda c: c.executescript(
+                "PRAGMA foreign_keys=OFF; UPDATE revisions SET entry_id='gone' "
+                "WHERE rev=2")), "belongs to no entry"),
+            "no history": (variant("nh.sqlite", lambda c: c.execute(
+                "DELETE FROM revisions WHERE entry_id=(SELECT max(id) FROM entries)")),
+                "has no revision history"),
             "json": (variant("j.sqlite", lambda c: c.execute("UPDATE entries SET data='{'")),
                      "is invalid"),
             "rule": (variant("r.sqlite", lambda c: c.execute(

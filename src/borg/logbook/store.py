@@ -90,7 +90,8 @@ def verify(path: str) -> int:
     """Check a logbook file without changing it: SQLite integrity, exactly the
     current schema version, every entry loads and validates under its own id, and
     every revision holds readable JSON, and `before` is empty exactly on the first
-    revision of each entry. Returns the entry count; raises
+    revision of each entry; every revision belongs to an entry and every entry has
+    a history. Returns the entry count; raises
     `LogbookError` with the first problem, also for a missing table or column."""
     if not os.path.isfile(path):
         raise LogbookError(f"{path} is not a file")
@@ -118,7 +119,7 @@ def verify(path: str) -> int:
 
 
 def _verify_rows(con, path: str) -> int:
-    n = 0
+    n, ids = 0, set()
     for eid, data in con.execute("SELECT id, data FROM entries"):
         try:
             e = _load(data).validated()
@@ -126,6 +127,7 @@ def _verify_rows(con, path: str) -> int:
             raise LogbookError(f"{path}: entry {eid} is invalid: {exc}") from None
         if e.id != eid:
             raise LogbookError(f"{path}: entry {eid} stores id {e.id}")
+        ids.add(eid)
         n += 1
     seen = set()
     for rid, entry_id, before, after in con.execute(
@@ -143,6 +145,11 @@ def _verify_rows(con, path: str) -> int:
                 json.loads(text)
             except (TypeError, ValueError):
                 raise LogbookError(f"{path}: revision {rid} has no readable '{name}'") from None
+        if entry_id not in ids:
+            raise LogbookError(f"{path}: revision {rid} belongs to no entry ({entry_id})")
+    missing = ids - seen
+    if missing:
+        raise LogbookError(f"{path}: entry {min(missing)} has no revision history")
     return n
 
 
