@@ -76,7 +76,9 @@ Tests cover: audio alone never keys, even while armed with a live link. A contro
 ## RX monitor (receive only, #23)
 `tools/rx_monitor.py` plays the radio's receive audio in a browser. It reads the capture channel of a USB sound card through `borg.audio.alsa_capture` and needs no libasound. It uses the kernel's PCM ioctls, S16_LE, mono, 48 kHz.
 - **Receive only:** the capture module accepts only capture devices (`/dev/snd/pcmC*D*c`) and opens them read-only. It cannot play audio, so it cannot put a tone on the radio's mic input (VOX).
-- **Loopback only:** the server binds to `127.0.0.1`. Reach it from elsewhere with `ssh -L 8073:127.0.0.1:8073 USER@HOST`.
+- **Loopback only:** the server binds to `127.0.0.1` and answers only requests whose Host header is a loopback name (DNS rebinding). Other users logged in on the same host can still listen; for public radio reception that is accepted.
+- **Interference filter (browser):** notches on the 1 kHz raster up to 4 kHz and a 3.4 kHz low-pass, switchable on the page. The filter runs in WebAudio, so the host spends no CPU; the dBFS levels stay unfiltered. Observed 2026-12-26 (FFT of 4 s at rest, not a measurement): a comb at 1, 2, 3 … kHz, about 35 dB above the median noise. Assumed cause: the USB full-speed 1 ms frames picked up by the sound card; not confirmed, the check with the plug pulled is pending.
+- **Remote:** reach it from elsewhere with `ssh -L 8073:127.0.0.1:8073 USER@HOST`.
 - **Page:** live audio, peak and RMS in dBFS, clipping, overruns, and a waterfall up to 3 kHz. `--log FILE` appends one JSON line of levels per second, as evidence for setting the level. Target: peaks around −6 dBFS, no clipping.
 - **Test without a device:** `--test-tone`.
 - **First use (2026-12-26, operator):** with a C-Media USB sound card on the 2.5 mm SPK+ of a UV-5R, the CW identifier of a repeater and voice came through clearly. Peaks reached 0 dBFS, with clipping in 4 of 67 seconds with signal, so the radio volume has to come down a little. This is a functional check, not a measurement.

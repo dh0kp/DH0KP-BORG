@@ -132,6 +132,26 @@ class WebTests(unittest.TestCase):
                     self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
                 c.close()
 
+    def test_page_has_switchable_notch_filter(self):
+        page = M.PAGE
+        self.assertIn("NOTCH=1000", page)
+        self.assertIn("n.type='notch'", page)
+        self.assertIn('id="flt" type="checkbox" checked', page)
+        # The error text is set after the level fields, so it stays visible.
+        self.assertLess(page.index("p.textContent=f(s.peak_dbfs)"), page.index("'Aufnahme gestoppt: '"))
+
+    def test_log_failure_still_ends_streams(self):
+        class Broken:
+            overruns = 0
+
+            def read(self):
+                raise OSError(19, "No such device")
+        hub = M.Hub(Broken(), "/nonexistent-dir/levels.jsonl")
+        q = hub.subscribe()
+        with self.assertRaises(OSError):
+            hub.run()
+        self.assertIsNone(q.get(timeout=1))
+
     def test_binds_loopback_only(self):
         src = (ROOT / "tools/rx_monitor.py").read_text()
         self.assertIn('ThreadingHTTPServer(("127.0.0.1", a.port)', src)

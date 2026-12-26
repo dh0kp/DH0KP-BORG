@@ -71,7 +71,16 @@ class Capture:
             raise CaptureError(errno.EINVAL, f"{device}: only capture devices /dev/snd/pcmC*D*c")
         self.device, self.rate, self.channels, self.period = device, rate, channels, period
         self.overruns = 0
-        self._fd = os.open(device, os.O_RDONLY)
+        if struct.calcsize("P") != 8:
+            raise CaptureError(errno.ENOSYS, "capture needs a 64-bit (LP64) Linux: the ioctl structs differ")
+        # O_NONBLOCK only for the open: a busy device fails at once instead of hanging the start.
+        fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            os.set_blocking(fd, True)
+        except OSError:
+            os.close(fd)
+            raise
+        self._fd = fd
         try:
             fcntl.ioctl(self._fd, IOCTL_HW_PARAMS, hw_params(channels, rate, period, periods), True)
             fcntl.ioctl(self._fd, IOCTL_PREPARE)
