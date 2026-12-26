@@ -423,12 +423,21 @@ class ProgressPersistenceTests(unittest.TestCase):
             "detail named skill": lambda d: d["practice"][0]["details"].update(skill="x"),
             "detail named self": lambda d: d["practice"][0]["details"].update(self="x"),
             "detail named score": lambda d: d["practice"][0]["details"].update(score=1),
-                        "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
+            "huge score": lambda d: d["practice"][0].update(score=10 ** 400),
+            "huge wpm": lambda d: d["practice"][0]["details"].update(wpm=10 ** 400),
+            "too many": lambda d: d.update(simulation=[d["simulation"][0]] * (G.MAX_RECORDS + 1)),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
                 with self.assertRaises(G.ProgressError):
                     G.from_dict(bad(change), self.lb)
+
+    def test_unexpected_error_in_a_record_is_a_progress_error(self):
+        from unittest import mock
+        doc = G.to_dict(self.sample())
+        with mock.patch.object(G, "_activity", side_effect=OverflowError("x")):
+            with self.assertRaisesRegex(G.ProgressError, r"practice\[0\]: invalid record"):
+                G.from_dict(doc, self.lb)
 
     def test_bad_files(self):
         with tempfile.TemporaryDirectory() as d:

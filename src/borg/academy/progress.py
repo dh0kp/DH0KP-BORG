@@ -97,8 +97,10 @@ class RealRef:
 def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     if skill not in SKILLS[kind]:
         raise ProgressError(f"unknown {kind} skill {skill!r}")
-    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score) \
-            or not 0 <= score <= 1:
+    # The range first: it is safe for any int, while isfinite() raises
+    # OverflowError on an int beyond the float range (e.g. 10**400 from a file).
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1 \
+            or not math.isfinite(score):
         raise ProgressError("score must be within 0..1")
     if not isinstance(on, _dt.date) or isinstance(on, _dt.datetime):
         raise ProgressError("on must be a date")
@@ -111,7 +113,7 @@ def _activity(kind: str, skill: str, score, on, details: dict) -> Activity:
     for k in ("wpm", "effective_wpm"):
         v = details.get(k)
         if k in details and (isinstance(v, bool) or not isinstance(v, (int, float))
-                             or not math.isfinite(v) or not 0 < v <= 200):
+                             or not 0 < v <= 200 or not math.isfinite(v)):
             raise ProgressError(f"{k} must be in (0, 200]")
     if "category" in details and details["category"] not in CATEGORIES:
         raise ProgressError(f"category must be one of {CATEGORIES}")
@@ -256,6 +258,8 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
                 target.append(_activity(kind, r["skill"], r["score"], on, r["details"]))
             except ProgressError as e:
                 raise ProgressError(f"{kind}[{i}]: {e}") from None
+            except Exception as e:   # any other error in a stored record is a format error too
+                raise ProgressError(f"{kind}[{i}]: invalid record ({type(e).__name__})") from None
     refs = doc["real_confirmed"]
     if not (isinstance(refs, list) and len(refs) <= MAX_RECORDS
             and all(isinstance(x, str) and x for x in refs)):
@@ -274,7 +278,9 @@ def from_dict(doc, logbook=None) -> tuple[Progress, list]:
 
 def save(progress: Progress, path) -> None:
     """Write atomically with mode 0600: a temporary file in the same directory,
-    then a rename. An existing file is replaced only by a complete new one."""
+    then a rename. An existing file is replaced only by a complete new one.
+    If the final directory fsync fails, the new file is already in place and
+    the error is still raised: the save may not survive a power loss."""
     data = json.dumps(to_dict(progress), ensure_ascii=False, indent=1, sort_keys=True).encode()
     path = os.fspath(path)
     # A random suffix: a file left behind by a crash never blocks a later save.
