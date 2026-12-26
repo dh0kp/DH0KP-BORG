@@ -16,7 +16,8 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - All times are UTC. Naive timestamps are rejected.
 - Corrections (`Logbook.correct`) need `by` and `reason`. The previous state is kept in `revisions`.
 - Schema version in `PRAGMA user_version` with forward migrations, one transaction per step. A newer database is refused, never downgraded. `Logbook.backup()` uses the SQLite online backup.
-- `band` follows ADIF: the transmit band, else the receive band (SWL), else an imported `BAND` field.
+- `band` follows ADIF: the transmit band, else the receive band (SWL), else an imported `BAND` field. The band table is the complete ADIF 3.1.4 Band enumeration (2190m … submm).
+- Fields the exporter writes from the entry's attributes (`CALL`, times, `FREQ`, `BAND`, `MODE`, `SWL`, `PROP_MODE`, `QSL_RCVD`, …) are never exported from `extra`. `SUBMODE`, `OPERATOR` and `BAND_RX` have no attribute and are exported from `extra`. On a confirmed QSO all of these, including `SUBMODE`, `OPERATOR` and `BAND_RX`, are locked against `correct()`. Unknown correction fields raise `LogbookError`.
 - The worked station's callsign is stored as typed (`call_raw`) and normalized (`call`); the own callsign only normalized. The shape check says nothing about licence, country or location.
 - Core fields of a confirmed QSO (call, times, frequencies, mode, path, repeater, reports) cannot be corrected directly: `retract_qso()` returns it to a candidate, then correct and `confirm_qso()` again. Frequencies must be positive and finite; SWL/RX events have no TX frequency; a confirmation cannot precede the contact.
 

@@ -169,6 +169,14 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.lb.confirm_qso(a, operator="op", own_call=OWN, at=T0 - timedelta(minutes=1))
 
+    def test_correct_unknown_field_and_bad_confidence(self):
+        a = self.lb.add(candidate())
+        with self.assertRaises(LogbookError):
+            self.lb.correct(a, by="op", reason="x", colour="red")
+        for bad in ("high", True, [0.5]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                candidate(confidence=bad).validated()
+
     def test_corrections_keep_history(self):
         a = self.lb.add(candidate())
         self.lb.correct(a, by="op", reason="misheard", call_raw="Q0TEXT")
@@ -372,6 +380,51 @@ class AdifTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 adif.export(lb.entries())
             lb.close()
+
+    def test_hf_bands_not_deduplicated_across_bands(self):
+        self.assertEqual((band_for_mhz(14.2), band_for_mhz(7.1), band_for_mhz(1296.0)),
+                         ("20m", "40m", "23cm"))
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <FREQ:4>14.2 <MODE:3>SSB <EOR>"
+                "<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <FREQ:3>7.1 <MODE:3>SSB <EOR>")
+        lb = Logbook()
+        self.assertEqual(adif.import_into(lb, text), {"added": 2, "duplicates": 0})
+        lb.close()
+
+    def test_extra_cannot_override_core_fields_on_export(self):
+        """Review #34: `extra` must not bypass the core-field lock of a confirmed QSO."""
+        lb = Logbook()
+        a = lb.add(candidate(tx_mhz=None, rx_mhz=None, extra={"BAND": "70cm"}))
+        lb.confirm_qso(a, operator="op", own_call=OWN, at=T0)
+        for bad in ({"BAND": "20m"}, {"BAND": "70cm", "FREQ": "14.2"}, {"BAND": "70cm", "SWL": "Y"},
+                    {"BAND": "70cm", "band_rx": "2m"}, {}):
+            with self.subTest(extra=bad), self.assertRaises(LogbookError):
+                lb.correct(a, by="op", reason="x", extra=bad)
+        lb.correct(a, by="op", reason="x", extra={"BAND": "70cm", "COMMENT": "ok"})  # non-core ok
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual((r["BAND"], r["COMMENT"]), ("70cm", "ok"))
+        # export side: even if core fields sit in extra (e.g. legacy data), they are not written
+        b = lb.add(candidate(call_raw="Q4TEST", extra={"FREQ": "14.2", "SWL": "Y", "CALL": "Q9TEST"}))
+        lb.confirm_qso(b, operator="op", own_call=OWN, at=T0)
+        r = next(x for x in adif.parse(adif.export(lb.entries())) if x["CALL"] == "Q4TEST")
+        self.assertEqual(r["FREQ"], "431.350000")
+        self.assertNotIn("SWL", r)
+        lb.close()
+
+    def test_submode_operator_band_rx_roundtrip_and_locked(self):
+        """Review #36: fields without an attribute are exported from extra, and locked on a QSO."""
+        text = ("<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 <FREQ:5>14.08 <FREQ_RX:5>14.08 "
+                "<BAND_RX:3>20m <MODE:4>MFSK <SUBMODE:3>FT4 <OPERATOR:6>Q1TEST <EOR>")
+        lb = Logbook()
+        adif.import_into(lb, text)
+        e = lb.entries()[0]
+        lb.confirm_qso(e.id, operator="op", own_call=OWN, at=T0 + timedelta(hours=1))
+        r = adif.parse(adif.export(lb.entries()))[0]
+        self.assertEqual((r["SUBMODE"], r["OPERATOR"], r["BAND_RX"], r["MODE"]),
+                         ("FT4", "Q1TEST", "20m", "MFSK"))
+        for change in ({"SUBMODE": "FT8"}, {"OPERATOR": "Q2TEST"}, {"BAND_RX": "40m"}):
+            with self.subTest(change=change), self.assertRaises(LogbookError):
+                lb.correct(e.id, by="op", reason="x", extra=dict(e.extra, **change))
+        lb.close()
 
     def test_parse_errors(self):
         for bad in ("<CALL:6>Q0TEST", "<CALL>Q0TEST <EOR>", "<CALL:10>Q0TEST<EOR>", "no header"):

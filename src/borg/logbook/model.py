@@ -18,6 +18,19 @@ from datetime import datetime, timezone
 from enum import Enum
 
 
+# ADIF fields the exporter writes from Entry attributes. Copies of them in
+# `extra` are never exported, so `extra` cannot override what the entry says.
+ADIF_ATTRIBUTE_FIELDS = frozenset({
+    "CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
+    "FREQ", "FREQ_RX", "BAND", "MODE", "RST_SENT", "RST_RCVD", "SWL", "PROP_MODE", "QSL_RCVD",
+    "APP_BORG_PATH", "APP_BORG_REPEATER_ID"})
+# Fields that describe what the operator confirmed. On a confirmed QSO they
+# cannot be changed, neither as attributes nor inside `extra`. SUBMODE,
+# OPERATOR and BAND_RX have no attribute; they live in `extra` and are exported
+# from there, but are locked like the others.
+ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
+
+
 class Kind(str, Enum):
     RX_EVENT = "rx_event"
     SWL = "swl"
@@ -47,13 +60,41 @@ def normalize_call(raw) -> str:
     return call
 
 
-# ADIF band table (subset: bands relevant to the current BORG hardware), MHz.
+# ADIF 3.1.4 Band enumeration (adif.org/314, "Band"), lower/upper edge in MHz.
 _BANDS = (
+    ("2190m", 0.1357, 0.1378),
+    ("630m", 0.472, 0.479),
+    ("560m", 0.501, 0.504),
+    ("160m", 1.8, 2.0),
+    ("80m", 3.5, 4.0),
+    ("60m", 5.06, 5.45),
+    ("40m", 7.0, 7.3),
+    ("30m", 10.1, 10.15),
+    ("20m", 14.0, 14.35),
+    ("17m", 18.068, 18.168),
+    ("15m", 21.0, 21.45),
+    ("12m", 24.89, 24.99),
     ("10m", 28.0, 29.7),
-    ("6m", 50.0, 54.0),
-    ("2m", 144.0, 148.0),
-    ("1.25m", 222.0, 225.0),
-    ("70cm", 420.0, 450.0),
+    ("8m", 40, 45),
+    ("6m", 50, 54),
+    ("5m", 54.000001, 69.9),
+    ("4m", 70, 71),
+    ("2m", 144, 148),
+    ("1.25m", 222, 225),
+    ("70cm", 420, 450),
+    ("33cm", 902, 928),
+    ("23cm", 1240, 1300),
+    ("13cm", 2300, 2450),
+    ("9cm", 3300, 3500),
+    ("6cm", 5650, 5925),
+    ("3cm", 10000, 10500),
+    ("1.25cm", 24000, 24250),
+    ("6mm", 47000, 47200),
+    ("4mm", 75500, 81000),
+    ("2.5mm", 119980, 123000),
+    ("2mm", 134000, 149000),
+    ("1mm", 241000, 250000),
+    ("submm", 300000, 7500000),
 )
 
 
@@ -105,10 +146,11 @@ class Entry:
     @property
     def band(self) -> str | None:
         """ADIF semantics: BAND is the transmit band. Falls back to the RX
-        frequency (SWL), then to an imported BAND field without frequency."""
+        frequency (SWL), then to an imported BAND field if no frequency maps to a band."""
         mhz = self.tx_mhz if self.tx_mhz is not None else self.rx_mhz
-        if mhz is not None:
-            return band_for_mhz(mhz)
+        band = band_for_mhz(mhz)
+        if band is not None:
+            return band
         b = self.extra.get("BAND") if isinstance(self.extra, dict) else None
         return b.lower() if isinstance(b, str) and b else None
 
@@ -136,7 +178,9 @@ class Entry:
             raise ValueError(f"{kind.value} has no transmit frequency")
         if e.operator_confirmed_at is not None and e.operator_confirmed_at < e.start_utc:
             raise ValueError("confirmation cannot precede the contact")
-        if e.confidence is not None and not 0.0 <= e.confidence <= 1.0:
+        if e.confidence is not None and (not isinstance(e.confidence, (int, float))
+                                         or isinstance(e.confidence, bool)
+                                         or not 0.0 <= e.confidence <= 1.0):
             raise ValueError("confidence must be within 0..1")
         confirmed = bool(e.operator_confirmed_by) and e.operator_confirmed_at is not None
         if kind is Kind.QSO and not confirmed:
