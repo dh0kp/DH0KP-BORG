@@ -9,7 +9,7 @@ import uuid
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 
-from .model import Entry, Kind, Path, parse_utc
+from .model import ADIF_CORE_FIELDS, Entry, Kind, Path, parse_utc
 
 SCHEMA_VERSION = 1
 _MIGRATIONS = {
@@ -45,6 +45,13 @@ CORE_FIELDS = {"call_raw", "own_call", "start_utc", "end_utc", "rx_mhz", "tx_mhz
                "path", "repeater_id", "rst_sent", "rst_rcvd"}
 
 
+def _core_part(extra) -> dict:
+    """Core ADIF fields inside `extra`, keys upper-cased (ADIF names are case-insensitive)."""
+    if not isinstance(extra, dict):
+        return {"<invalid>": repr(extra)}
+    return {str(k).upper(): v for k, v in extra.items() if str(k).upper() in ADIF_CORE_FIELDS}
+
+
 class LogbookError(Exception):
     pass
 
@@ -75,8 +82,12 @@ def _load(s: str) -> Entry:
 class Logbook:
     def __init__(self, path: str = ":memory:"):
         self.db = sqlite3.connect(path)
-        self.db.execute("PRAGMA foreign_keys = ON")
-        self._migrate()
+        try:
+            self.db.execute("PRAGMA foreign_keys = ON")
+            self._migrate()
+        except BaseException:
+            self.db.close()
+            raise
 
     def close(self) -> None:
         self.db.close()
@@ -145,12 +156,19 @@ class Logbook:
         old_row = self.db.execute("SELECT data FROM entries WHERE id=?", (entry_id,)).fetchone()
         if not old_row:
             raise LogbookError(f"no entry {entry_id}")
+        unknown = set(changes) - set(Entry.__dataclass_fields__)
+        if unknown:
+            raise LogbookError(f"unknown field(s): {', '.join(sorted(unknown))}")
         for k in ("id", "kind", "operator_confirmed_by", "operator_confirmed_at"):
             if k in changes:
                 raise LogbookError(f"{k} cannot be changed by a correction; use confirm_qso()")
-        if _load(old_row[0]).kind is Kind.QSO and CORE_FIELDS & set(changes):
-            raise LogbookError("core fields of a confirmed QSO cannot be corrected; "
-                               "retract_qso(), correct, then confirm_qso() again")
+        old = _load(old_row[0])
+        if old.kind is Kind.QSO:
+            core_extra_changed = ("extra" in changes
+                                  and _core_part(old.extra) != _core_part(changes["extra"]))
+            if CORE_FIELDS & set(changes) or core_extra_changed:
+                raise LogbookError("core fields of a confirmed QSO cannot be corrected; "
+                                   "retract_qso(), correct, then confirm_qso() again")
         return self._apply(entry_id, old_row[0], by, reason, changes)
 
     def retract_qso(self, entry_id: str, operator: str, reason: str) -> Entry:
