@@ -202,6 +202,8 @@ class HttpTests(unittest.TestCase):
             self.assertIn(ev, page)
         self.assertIn("'X-BORG-TX':'1'", page)
         self.assertIn("1750 Hz (5 s)", page)
+        self.assertIn('id="txf" type="checkbox" checked', page)   # TX filter on by default
+        self.assertIn("if(!mute.checked)", page)
 
 
 class FirmwareTests(unittest.TestCase):

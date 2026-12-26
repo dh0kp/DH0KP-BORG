@@ -151,6 +151,8 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
 <label>TX-Pegel <input id="lvl" type="range" min="-40" max="-6" step="1" value="-20"> <span id="lv">−20</span> dBFS</label><br>
+<label><input id="txf" type="checkbox" checked> TX-Filter (300 Hz–3 kHz, Kerben 1–4 kHz)</label>
+<label><input id="mute" type="checkbox"> Mikro stumm (Prüfung: nur Träger, kein Ton)</label><br>
 <button id="t1750" style="margin-top:.5em">1750 Hz (5 s)</button>
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
 <span id="txs">–</span></div>
@@ -188,9 +190,14 @@ lvl.oninput=()=>{lv.textContent=lvl.value.replace('-','−');if(mic)mic.g.gain.v
 document.getElementById('mic').onclick=async e=>{const ac=ctx||new AudioContext({sampleRate:RATE});ctx=ctx||ac;
 const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
 const s=ac.createMediaStreamSource(st),g=ac.createGain(),sp=ac.createScriptProcessor(2048,1,1);g.gain.value=Math.pow(10,lvl.value/20);
-s.connect(g);g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.disabled=false;
+// TX chain: mic -> (filter) -> level -> sender. The filter keeps rumble, hiss and the 1 kHz comb off the air.
+const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=300;let fp=hp;
+for(let f=1000;f<=4000;f+=1000){const n=ac.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;fp.connect(n);fp=n;}
+const lp2=ac.createBiquadFilter();lp2.type='lowpass';lp2.frequency.value=3000;fp.connect(lp2);
+const txroute=()=>{s.disconnect();lp2.disconnect();if(txf.checked){s.connect(hp);lp2.connect(g);}else s.connect(g);};txf.onchange=txroute;txroute();
+g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.disabled=false;
 sp.onaudioprocess=ev=>{ev.outputBuffer.getChannelData(0).fill(0);if(!held)return;const x=ev.inputBuffer.getChannelData(0);
-const a=new Int16Array(x.length);for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
+const a=new Int16Array(x.length);if(!mute.checked)for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
 post('/tx/voice?press='+press,a.buffer);};};
 const down=e=>{e.preventDefault();if(held||ptt.disabled)return;held=true;press=Date.now();if(gain)gain.gain.value=0;ptt.style.background='#c33';};
 const up=()=>{if(!held)return;held=false;ptt.style.background='';post('/tx/stop?press='+press);if(gain)gain.gain.value=vol.value;};
