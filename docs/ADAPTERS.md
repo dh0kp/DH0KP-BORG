@@ -88,6 +88,7 @@ Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
 - **Never PTT:** PTT, CW/Morse, tune and transmit ops never reach the rig, whatever the receiver configuration.
 - **Lease:** The principal must hold the current control lease on exactly this `radio:` resource, with the current fencing token. `seq` must strictly increase.
 - **`stop`:** always accepted, even without a lease. It does nothing on the rig, because this adapter never keys.
-- **Journal:** Each command leaves an entry (time, principal, op, outcome) with no arguments.
+- **Journal:** Each command leaves an entry (time, principal, op, outcome) with no arguments. The journal is bounded (`journal_max`, default 1000).
+- **Foreign resource:** An envelope for another resource is refused before the replay check, so it does not use up a `seq`.
 
 Tests: `tests/test_rig_service.py`, against the fake rigctld only.

@@ -84,12 +84,14 @@ class EnvelopeTests(unittest.TestCase):
                 self.assertFalse(v)
 
     def test_read_ops_may_name_what_they_read(self):
-        for op in ("get_ptt", "get_tx_power", "read_position", "get_azimuth"):
+        for op in sorted(ev.READ_EXEMPT_OPS):
             with self.subTest(op=op):
                 self.assertFalse(ev.forbidden(op))
                 self.assertTrue(self.check(self.env(op=op), allowed_ops=frozenset({op})))
         for op in ("set_ptt", "ptt_get", "getptt", "tx_get", "setptt", "sendmorse", "dorotate",
-                   "flashfw", "setcarrier"):
+                   "flashfw", "setcarrier", "get_set_ptt", "read_then_transmit",
+                   "get_and_key_tx", "read_flash_firmware", "get_ptt_and_key", "dotune",
+                   "get_tx_power_set"):
             with self.subTest(op=op):
                 self.assertTrue(ev.forbidden(op))
 

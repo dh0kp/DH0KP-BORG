@@ -96,6 +96,16 @@ class ServiceTests(unittest.TestCase):
         r = s.handle(self.env("get_freq", token=other.token, resource="radio:r2"))
         self.assertFalse(r["ok"])
         self.assertIn("another resource", r["reason"])
+        # the refused foreign envelope did not use up a seq on this service
+        self.assertEqual(s.replay._last, {})
+
+    def test_journal_is_bounded(self):
+        c = RigctldClient("127.0.0.1", self.fake.port)
+        self.addCleanup(c.close)
+        s = RigCommandService(c, self.lm, RES, clock=self.clock, journal_max=3)
+        for _ in range(5):
+            s.handle(None)
+        self.assertEqual(len(s.journal), 3)
 
     def test_stop_always_accepted_without_lease(self):
         s = self.svc()
@@ -110,6 +120,7 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(s.handle(None)["ok"])
         s.handle(self.env("get_freq"))
         self.assertEqual([j[3] for j in s.journal], ["refused", "refused", "ok"])
+        self.assertEqual(s.journal.maxlen, 1000)
 
     def test_constructor_checks(self):
         c = RigctldClient("127.0.0.1", self.fake.port)

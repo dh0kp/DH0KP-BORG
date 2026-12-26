@@ -77,7 +77,7 @@ before it acts. The check fails closed:
   - any op containing an unambiguous forbidden substring (`ptt`, `transmit`, `morse`, `rotat`, `flash` …);
   - any op with a forbidden name part (`ptt`, `tx`, `cw`, `morse`, `tune`, `rotate`, `pos`, `goto`, `ota`, `flash` …).
 
-  Read-only ops starting with `get_` or `read_` (such as `get_ptt`) are exempt from the name-part rule, but not from the exact names.
+  Only the exact read-only ops in `READ_EXEMPT_OPS` (`get_ptt`, `get_tx_power`, `get_azimuth`, `get_elevation`, `get_position`, `read_position`) are exempt from the heuristics. There is no prefix rule: `get_set_ptt` stays forbidden.
 
   If the receiver lists one of them, that is a configuration error and every op is refused. **An envelope is never a TX or motion permission.**
 - **E4:** The safe direction (`stop`, `release_ptt`, `disable`, `safe_state`) is never blocked by lease state.

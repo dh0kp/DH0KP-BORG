@@ -17,7 +17,7 @@ Leases and fencing tokens (ADR-0007) only work if every control command carries 
    - any op containing an unambiguous substring (`ptt`, `transmit`, `morse`, `carrier`, `rotat`, `flash`, `firmware` …), so that run-together names are caught;
    - any op with a name part such as `ptt`, `tx`, `cw`, `morse`, `tune`, `rotate`, `pos`, `goto`, `ota` or `flash`.
 
-   Read-only ops whose name starts with `get_` or `read_` (for example `get_ptt`) are exempt from the name-part rule only. The exact forbidden names still apply to them, and the receiver must implement them without side effects.
+   A short, exact list of read-only ops that name what they read (`READ_EXEMPT_OPS`: `get_ptt`, `get_tx_power`, `get_azimuth`, `get_elevation`, `get_position`, `read_position`) is exempt from the heuristics. This is not a prefix rule: `get_set_ptt` or `read_then_transmit` stay forbidden. The receiver must implement the exempt ops without side effects. The substring list is a deliberate selection of unambiguous terms and is not complete; the mandatory allowlist remains the main protection.
 
    A receiver whose allowlist contains such an op has a configuration error, and everything is refused. TX and motion stay with the local guard (#5) and the release gates (#17).
 4. **The safe direction is never blocked:** `stop`, `release_ptt`, `disable` and `safe_state` are accepted from any well-formed envelope, without lease, age or replay checks. Making things safe must work even after a takeover, an expired lease or a clock reset. Nodes also keep their local STOP, which needs no envelope.
