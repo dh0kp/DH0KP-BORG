@@ -31,7 +31,7 @@ validator wins and the disagreement is a bug.
 |------|-------------|
 | S1 | Fail-safe default per `safety_class`: `none` → `idle`, `tx` → `rx-inhibited`, `actuator` → `stopped`. |
 | S2 | Every `tx` or `actuator` capability names the local guard module (`guard_ref`) that can inhibit it independently of the network. |
-| S3 | Interfaces that can key a transmitter or move hardware have a fixed safety class, so a module cannot declare itself out of S1/S2: `borg.radio.ptt`, `borg.radio.tx`, `borg.guard.tx` → `tx`; `borg.rotor.*`, `borg.actuator.*`, `borg.relay.*` → `actuator`. A new interface of this kind must be added to `INTERFACE_SAFETY_CLASS` in the same PR. |
+| S3 | Interfaces that can key a transmitter or move hardware have a fixed safety class (deny by default). The whole namespaces `borg.radio.*` and `borg.amp.*` plus `borg.guard.tx.*` are `tx`; `borg.rotor.*`, `borg.actuator.*` and `borg.relay.*` are `actuator`. Each key covers the name itself and all sub-names, and the longest matching key wins. Only read-only interfaces on the exempt list are free: `borg.radio.status`, `borg.radio.rx`, `borg.rotor.position`, `borg.rotor.status` (each with sub-names). Adding an exemption needs a justification in the PR that the interface cannot key or move anything. |
 
 S2 checks only the reference format inside one manifest. That `guard_ref` resolves to a registered module
 with role `guard` is a duty of the core registry (#2).

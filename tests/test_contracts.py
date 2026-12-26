@@ -90,6 +90,22 @@ class SafetyRuleTests(unittest.TestCase):
         self.assertEqual(vm.validate(manifest(interface="borg.audio.stream", safety_class="none",
                                               default_state="idle")), [])
 
+    def test_s3_deny_by_default(self):
+        f = vm.required_safety_class
+        for name in ("borg.radio.ptt", "borg.radio.ptt.v2", "borg.radio.ptt2", "borg.radio.cat",
+                     "borg.radio.key", "borg.radio", "borg.amp.bias", "borg.guard.tx"):
+            with self.subTest(name=name):
+                self.assertEqual(f(name), "tx")
+        for name in ("borg.rotor.drive", "borg.rotor.brake", "borg.relay.k1", "borg.actuator"):
+            with self.subTest(name=name):
+                self.assertEqual(f(name), "actuator")
+        for name in ("borg.radio.status", "borg.radio.rx.audio", "borg.rotor.position",
+                     "borg.rotor.status", "borg.audio.stream", "borg.radiox", "borg.core.registry"):
+            with self.subTest(name=name):
+                self.assertIsNone(f(name))
+        self.assertIn("(S3)", codes(manifest(interface="borg.radio.cat", safety_class="none",
+                                             default_state="idle")))
+
     def test_tx_requires_guard_ref(self):
         doc = manifest()
         del doc["capabilities"][0]["guard_ref"]

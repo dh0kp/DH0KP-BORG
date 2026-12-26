@@ -24,21 +24,44 @@ EVIDENCE_KINDS = {"simulation", "ci", "bench"}
 REQUIRED_DEFAULT = {"none": "idle", "tx": "rx-inhibited", "actuator": "stopped"}
 # Safety rule S3: interfaces that can key a transmitter or move hardware have a
 # fixed safety class, so a module cannot declare itself out of S1/S2.
-# Key: interface name or namespace prefix (matches itself and "<key>.*").
+# Deny by default: a whole namespace is bound to a class, and only interfaces
+# listed in INTERFACE_SAFETY_EXEMPT are free. A forgotten name is therefore
+# protected, not unprotected. Keys match the name itself and "<key>.*";
+# the longest matching key wins.
 INTERFACE_SAFETY_CLASS = {
-    "borg.radio.ptt": "tx",
-    "borg.radio.tx": "tx",
+    "borg.radio": "tx",       # includes ptt, tx, cat, key, ... and unknown names
+    "borg.amp": "tx",
     "borg.guard.tx": "tx",
     "borg.rotor": "actuator",
     "borg.actuator": "actuator",
     "borg.relay": "actuator",
 }
+# Read-only interfaces inside bound namespaces. Adding one here needs a
+# justification in the PR: it must be impossible to key or move through it.
+INTERFACE_SAFETY_EXEMPT = (
+    "borg.radio.status",
+    "borg.radio.rx",
+    "borg.rotor.position",
+    "borg.rotor.status",
+)
+
+
+def _matches(interface: str, key: str) -> bool:
+    return interface == key or interface.startswith(key + ".")
 
 
 def required_safety_class(interface):
     """Return the fixed safety class for an interface, or None if unconstrained."""
     if not isinstance(interface, str):
         return None
+    best_len, best = -1, None
+    for key, cls in INTERFACE_SAFETY_CLASS.items():
+        if _matches(interface, key) and len(key) > best_len:
+            best_len, best = len(key), cls
+    for key in INTERFACE_SAFETY_EXEMPT:
+        if _matches(interface, key) and len(key) > best_len:
+            best_len, best = len(key), None
+    return best
     for key, cls in INTERFACE_SAFETY_CLASS.items():
         if interface == key or interface.startswith(key + "."):
             return cls
