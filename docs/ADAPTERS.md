@@ -92,3 +92,12 @@ Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
 - **Foreign resource:** An envelope for another resource is refused before the replay check, so it does not use up a `seq`.
 
 Tests: `tests/test_rig_service.py`, against the fake rigctld only.
+
+## Command front: `RotCommandService` (#46)
+
+`borg.adapters.rig_service.RotCommandService(client, leases, resource)` is the rotor counterpart of
+`RigCommandService`. Both share the same envelope logic (base class `_EnvelopeService`):
+
+- **Only op offered:** `get_position`, for a control lease on a `rotor:` resource.
+- **Motion is never offered:** `move`, `set_position`, `park`, `goto`, `rotate` and `set_azimuth` are refused and never reach rotctld. Motion ops are forbidden by ADR-0008 in any case.
+- **`stop`:** always accepted, even without a lease. It does nothing on the rotor, because this adapter never moves it.
