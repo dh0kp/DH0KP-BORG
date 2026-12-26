@@ -89,7 +89,8 @@ def _load(s: str) -> Entry:
 def verify(path: str) -> int:
     """Check a logbook file without changing it: SQLite integrity, exactly the
     current schema version, every entry loads and validates under its own id, and
-    every revision holds readable JSON. Returns the entry count; raises
+    every revision holds readable JSON, and `before` is empty exactly on the first
+    revision of each entry. Returns the entry count; raises
     `LogbookError` with the first problem, also for a missing table or column."""
     if not os.path.isfile(path):
         raise LogbookError(f"{path} is not a file")
@@ -110,8 +111,8 @@ def verify(path: str) -> int:
             raise LogbookError(f"{path} has schema {version}, expected {SCHEMA_VERSION}")
         try:
             return _verify_rows(con, path)
-        except sqlite3.Error as exc:     # a table or column is missing or different
-            raise LogbookError(f"{path} does not have the logbook tables: {exc}") from None
+        except sqlite3.Error as exc:     # e.g. a missing table or column, a locked file
+            raise LogbookError(f"{path}: cannot read the logbook tables: {exc}") from None
     finally:
         con.close()
 
@@ -126,10 +127,18 @@ def _verify_rows(con, path: str) -> int:
         if e.id != eid:
             raise LogbookError(f"{path}: entry {eid} stores id {e.id}")
         n += 1
-    for rid, before, after in con.execute("SELECT rev, before, after FROM revisions"):
+    seen = set()
+    for rid, entry_id, before, after in con.execute(
+            "SELECT rev, entry_id, before, after FROM revisions ORDER BY rev"):
+        first = entry_id not in seen
+        seen.add(entry_id)
+        if (before is None) != first:
+            raise LogbookError(f"{path}: revision {rid} of entry {entry_id} "
+                               + ("has no previous state" if before is None
+                                  else "is the first one but has a previous state"))
         for name, text in (("before", before), ("after", after)):
-            if text is None and name == "before":
-                continue                 # the first revision has no previous state
+            if name == "before" and text is None:
+                continue                 # the first revision of an entry, checked above
             try:
                 json.loads(text)
             except (TypeError, ValueError):
