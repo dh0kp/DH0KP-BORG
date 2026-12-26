@@ -55,9 +55,11 @@ def validate_profile(p) -> list[str]:
         if not isinstance(p.get(key), dict) or not p[key]:
             out.append(f"{key} missing")
     ev = p.get("evidence")
-    if isinstance(ev, dict) and (not isinstance(ev.get("not_proven"), list)
-                                 or not ev.get("kind")):
-        out.append("evidence needs kind and not_proven")
+    if isinstance(ev, dict) and (
+            not isinstance(ev.get("kind"), str) or not ev["kind"]
+            or not isinstance(ev.get("not_proven"), list) or not ev["not_proven"]
+            or not all(isinstance(x, str) and x for x in ev["not_proven"])):
+        out.append("evidence needs kind and a non-empty not_proven list")
     gpios = p.get("gpios")
     if not isinstance(gpios, list) or not gpios or not all(_int(g) for g in gpios) \
             or len(set(gpios)) != len(gpios):
@@ -92,7 +94,13 @@ def _pins(profile, rule) -> dict[int, list[str]]:
 
 
 def check(profile: dict, assignment: dict) -> list[Finding]:
-    """Check a pin assignment {"profile", "wifi", "signals": [...]} against a profile."""
+    """Check a pin assignment {"profile", "wifi", "signals": [...]} against a profile.
+    The direction of each signal is taken as declared: a PTT line declared as an
+    input is not recognised as one; that is for the review of the assignment."""
+    problems = validate_profile(profile)
+    if problems:
+        return [Finding("error", "profile", None, None, "invalid board profile: " + p)
+                for p in problems]
     f: list[Finding] = []
 
     def err(code, msg, sig=None, gpio=None):
