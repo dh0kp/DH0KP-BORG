@@ -4,12 +4,12 @@ Status: **plan only**. Nothing in this repository installs, enables or starts a 
 
 ## Principles
 - **Separation:** own repository checkout, own unprivileged runtime account, own data, log and backup paths, own port. No shared credentials, no sudo, no access to the Docker socket.
-- **Exposure:** loopback only. The core API is read-only and refuses non-loopback binds until authenticated access exists (docs/CORE.md).
+- **Exposure:** loopback only. The core API (`python3 -m borg.core`, docs/CORE.md) is read-only, refuses non-loopback binds and rejects non-loopback `Host` headers until authenticated access exists.
 - **Fail-safe:** if the core stops or fails, nothing is transmitted and nothing moves. Nodes keep their local guard (#5), and the registry never commands anything.
 - **Coexistence:** the service must not affect existing services. Resource limits are enforced by systemd/cgroups, and heavy builds run through the host's single build slot.
 
 ## Resource budget (starting values, to be confirmed by measurement)
-The operator stated in #24 that the host has 2 CPU cores and 3.8 GB RAM. The values below are conservative starting points for a pure-Python, read-only registry. They are not measured results.
+The shared host is small (a few CPU cores, a few GB RAM; actual values recorded in #24). The values below are conservative starting points for a pure-Python, read-only registry. They are not measured results.
 
 | Resource | Limit | Rationale |
 |----------|-------|-----------|
@@ -19,7 +19,7 @@ The operator stated in #24 that the host has 2 CPU cores and 3.8 GB RAM. The val
 | IO | `IOSchedulingClass=idle` | No IO-heavy work |
 | Disk | at least 200 MiB free in the data path (preflight) | Logbook database and backups later |
 
-Measure before enabling: RSS and CPU of `python3 -m borg.core` under a typical poll rate. Record the results in #24 and adjust the unit.
+Measure before enabling (a foreground run needs no installation): RSS and CPU of `python3 -m borg.core` under a typical poll rate. Record the results in #24 and adjust the unit.
 
 ## Port / USB conflict matrix
 | Resource | BORG use | Conflict rule |
@@ -31,7 +31,7 @@ Measure before enabling: RSS and CPU of `python3 -m borg.core` under a typical p
 
 ## Install plan (after operator GO)
 1. Run the preflight as the runtime account and paste the JSON into #24. It contains no host details: `python3 tools/preflight.py --json`.
-2. Check out a reviewed release tag into the runtime account's home.
+2. Check out a reviewed release tag into the runtime account's home and create the data directory (`mkdir -p` as the runtime account); `ReadWritePaths=` needs it to exist. Rerun the preflight with `--data` pointing at it.
 3. Fill in the placeholders in `deploy/systemd/borg-core.service` and install the unit. This step needs the operator, because installing a system unit requires privileges the lane does not have.
 4. `systemctl start borg-core`, then `curl -s http://127.0.0.1:8740/health`.
 5. Record the measured resource use and adjust the limits.
@@ -43,6 +43,6 @@ Measure before enabling: RSS and CPU of `python3 -m borg.core` under a typical p
 4. Rollback to a previous version: check out the previous tag and restart. The logbook refuses databases with a newer schema, so restore the backup made before the upgrade.
 
 ## Acceptance (from #24, still open)
-- [x] Repo side: ADR, plan, preflight, unit template, budget, matrix (this document, ADR-0004)
+- [ ] Repo side: ADR, plan, preflight, unit template, budget, matrix (this document, ADR-0004), done once reviewed and merged
 - [ ] Host side after GO: both lanes in parallel under separate identities; restarting or stopping one service does not affect the other; resource protection measured
 - [ ] USB exclusivity incl. competing-access test and STOP; autonomous ESP32 agents without USB: **awaiting bench evidence**

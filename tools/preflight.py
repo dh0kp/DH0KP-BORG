@@ -39,6 +39,9 @@ def check_not_root(euid=None) -> dict:
 
 def check_port_free(port: int, host: str = "127.0.0.1") -> dict:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # Same option the HTTP server uses, so TIME_WAIT sockets of a previous
+    # run do not make a restart fail; a listening socket still blocks.
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         s.bind((host, port))
         ok, detail = True, f"loopback port {port} is free"
@@ -61,13 +64,19 @@ def _existing_parent(path: str) -> str:
 
 def check_data_dir(path: str, min_free_mb: int) -> list[dict]:
     base = _existing_parent(path)
-    exists = os.path.isdir(path)
-    writable = os.access(path if exists else base, os.W_OK)
     free_mb = shutil.disk_usage(base).free // (1024 * 1024)
+    if os.path.exists(path) and not os.path.isdir(path):
+        dir_check = {"check": "data-dir", "ok": False, "detail": "exists but is not a directory"}
+    elif os.path.isdir(path):
+        ok = os.access(path, os.W_OK)
+        dir_check = {"check": "data-dir", "ok": ok,
+                     "detail": "exists and is writable" if ok else "not writable for this account"}
+    else:
+        # The unit's ReadWritePaths= needs the directory before start.
+        dir_check = {"check": "data-dir", "ok": False,
+                     "detail": "does not exist; create it before installing (docs/DEPLOY.md)"}
     return [
-        {"check": "data-dir", "ok": writable,
-         "detail": ("exists and is writable" if exists else "does not exist yet; parent writable")
-         if writable else "not writable for this account"},
+        dir_check,
         {"check": "disk-free", "ok": free_mb >= min_free_mb,
          "detail": f"{free_mb} MiB free (need >= {min_free_mb})"},
     ]

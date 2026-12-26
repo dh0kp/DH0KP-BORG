@@ -36,13 +36,31 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(pf.check_port_free(port)["ok"])
         self.assertTrue(pf.check_port_free(port)["ok"])  # first check did not keep it
 
-    def test_data_dir_not_created(self):
+    def test_data_dir_checks_and_nothing_created(self):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "a", "b")
             res = pf.check_data_dir(target, 1)
-            self.assertTrue(all(r["ok"] for r in res))
+            self.assertFalse(res[0]["ok"])  # missing dir would break ReadWritePaths=
+            self.assertTrue(res[1]["ok"])
             self.assertFalse(os.path.exists(os.path.join(d, "a")))  # read-only: nothing created
-            self.assertFalse(pf.check_data_dir(target, 10 ** 12)[1]["ok"])
+            self.assertTrue(pf.check_data_dir(d, 1)[0]["ok"])
+            self.assertFalse(pf.check_data_dir(d, 10 ** 12)[1]["ok"])
+            f = os.path.join(d, "file")
+            open(f, "w").close()
+            self.assertEqual(pf.check_data_dir(f, 1)[0]["detail"], "exists but is not a directory")
+
+    def test_port_check_tolerates_time_wait(self):
+        srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
+        port = srv.getsockname()[1]
+        c = socket.create_connection(("127.0.0.1", port))
+        conn, _ = srv.accept()
+        conn.close()  # server side closes first -> TIME_WAIT on the server port
+        c.close()
+        srv.close()
+        self.assertTrue(pf.check_port_free(port)["ok"])
 
     def test_memory_parsing(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as f:
@@ -58,7 +76,7 @@ class PreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             buf = io.StringIO()
             with redirect_stdout(buf):
-                pf.main(["--json", "--port", "0", "--data", os.path.join(d, "x"), "--min-mem-mb", "1"])
+                pf.main(["--json", "--port", "0", "--data", d, "--min-mem-mb", "1"])
             out = buf.getvalue()
         doc = json.loads(out)
         self.assertEqual(doc["preflight"], "borg-core")
