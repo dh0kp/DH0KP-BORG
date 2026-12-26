@@ -11,16 +11,24 @@ GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
 
+Only when the server is started with a NodeKeyring (borg.core.auth):
+POST /v0/nodes/register   -> signed envelope, body {"type": "register", "manifest": {...}}
+POST /v0/nodes/heartbeat  -> signed envelope, body {"type": "heartbeat", "module_ids": [...]}
+A node may register and heartbeat only the module ids assigned to it in the
+keyring. Without a keyring every POST stays 405.
+
 Safety and exposure:
-  * Read-only. There are no endpoints that register, change or command
-    anything; every other method or path is answered 405/404.
-  * Binds to loopback only. A non-loopback address is refused, because the
-    API has no authentication yet (docs/CORE.md, open points).
+  * No endpoint commands anything: no PTT, no motion, no configuration.
+    Every other method or path is answered 405/404.
+  * Binds to loopback only. A non-loopback address is refused: there is no
+    TLS and the read-only endpoints have no authentication (docs/CORE.md).
 """
 from __future__ import annotations
 
+import collections
 import ipaddress
 import json
+import logging
 import pathlib
 import socket
 import threading
@@ -29,8 +37,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from borg import release_gates, upstream
+from borg.manifest import validate
 
-from .registry import Registry
+from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
+from .registry import Health, Registry, RegistryError
 
 API_VERSION = "0"
 UI_DIR = pathlib.Path(__file__).resolve().parent / "ui"
@@ -44,6 +54,9 @@ _UI_FILES = {
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+_NODE_PATHS = {"/v0/nodes/register": "register", "/v0/nodes/heartbeat": "heartbeat"}
+_log = logging.getLogger("borg.core.auth")
+_log.addHandler(logging.NullHandler())  # the operator configures handlers
 _SECURITY_HEADERS = (("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
                      ("Referrer-Policy", "no-referrer"), ("Cache-Control", "no-store"))
 
@@ -75,6 +88,7 @@ def _host_header_ok(value: str | None, port: int) -> bool:
 class _Handler(BaseHTTPRequestHandler):
     server_version = "borg-core"
     sys_version = ""
+    timeout = 10  # socket timeout: a stalled client cannot hold a handler thread forever
 
     def log_message(self, fmt, *args):  # no request logging to stderr by default
         pass
@@ -146,8 +160,102 @@ class _Handler(BaseHTTPRequestHandler):
     def _method_not_allowed(self):
         self._send(405, {"error": "read-only API"})
 
-    # Every method except GET is refused with 405, including HEAD and OPTIONS.
-    do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = do_TRACE = \
+    # -- authenticated node messages (only with a keyring) -----------------
+    def do_POST(self):  # noqa: N802
+        auth: Authenticator | None = self.server.auth
+        kind = _NODE_PATHS.get(urlsplit(self.path).path)
+        if auth is None or kind is None:
+            return self._method_not_allowed()  # unchanged behaviour
+        if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
+            return self._send(421, {"error": "Host header must be a loopback name"})
+        try:
+            raw = self._read_body(auth.max_body)
+            v = auth.verify(raw)
+        except AuthError as e:
+            return self._reject(e)
+        code, body = self._node_message(kind, v)
+        self._send(code, body)
+
+    def _reject(self, e: AuthError):
+        # Internal reason only: no node id, key, MAC or other client data.
+        self.server.auth_rejections.append(e.reason)
+        _log.warning("node message rejected: %s", e.reason)
+        self._send(e.status, {"error": str(e)})
+
+    def _read_body(self, limit: int) -> bytes:
+        """Content-Length is mandatory and bounded; an oversized or chunked body is
+        never read. A bounded body is read before the Content-Type is judged, so
+        the client always gets the answer (no reset on unread data)."""
+        if self.headers.get("Transfer-Encoding") is not None:
+            self.close_connection = True
+            raise AuthError("transfer-encoding", 400)
+        cl = self.headers.get_all("Content-Length") or []
+        if len(cl) != 1 or not (cl[0].isascii() and cl[0].isdigit()):
+            self.close_connection = True
+            raise AuthError("content-length", 400)
+        n = int(cl[0])
+        if n > limit:
+            self.close_connection = True
+            raise AuthError("size", 400)
+        try:
+            raw = self.rfile.read(n)
+        except OSError:
+            raw = b""
+        if len(raw) != n:
+            self.close_connection = True
+            raise AuthError("short-body", 400)
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise AuthError("content-type", 400)
+        return raw
+
+    def _node_message(self, kind: str, v) -> tuple[int, dict]:
+        """Checks that need no registry state run before the lock; only the
+        registry write happens under it."""
+        body = v.body
+        owned = self.server.auth.keyring.modules_of(v.node_id)
+        if body.get("type") != kind:
+            return self._post_auth_reject(400, "type-mismatch", "bad request")
+        if kind == "register":
+            m = body.get("manifest")
+            if set(body) != {"type", "manifest"} or not isinstance(m, dict):
+                return self._post_auth_reject(400, "format", "bad request")
+            module = m.get("module")
+            mid = module.get("id") if isinstance(module, dict) else None
+            if not isinstance(mid, str) or mid not in owned:
+                return self._post_auth_reject(403, "foreign-module", "forbidden")
+            errors = validate(m)
+            if errors:
+                return 400, {"error": "invalid manifest", "errors": errors}
+            with self.server.lock:
+                try:
+                    self.server.registry.register(m, self.server.clock())
+                except RegistryError as e:
+                    return 409, {"error": str(e)}
+            return 200, {"ok": True, "module": mid}
+        ids = body.get("module_ids")
+        if (not set(body) <= {"type", "module_ids", "health"} or not isinstance(ids, list) or not ids
+                or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids)
+                or not isinstance(body.get("health", {}), dict)):
+            return self._post_auth_reject(400, "format", "bad request")
+        if not set(ids) <= owned:
+            return self._post_auth_reject(403, "foreign-module", "forbidden")
+        reg: Registry = self.server.registry
+        with self.server.lock:
+            now = self.server.clock()
+            if any(reg.health(i, now) is Health.UNKNOWN for i in ids):
+                return 409, {"error": "module not registered"}
+            for i in ids:  # all-or-nothing: every id was checked above
+                reg.heartbeat(i, now)
+        return 200, {"ok": True, "modules": ids}
+
+    def _post_auth_reject(self, code: int, reason: str, msg: str) -> tuple[int, dict]:
+        self.server.auth_rejections.append(reason)
+        _log.warning("node message rejected: %s", reason)
+        return code, {"error": msg}
+
+    # Every other method is refused with 405, including HEAD and OPTIONS.
+    do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = do_TRACE = \
         do_CONNECT = _method_not_allowed  # noqa: N815
 
 
@@ -201,12 +309,18 @@ def _upstream_view(path) -> tuple[int, dict]:
 
 
 class CoreServer:
-    """Serve a registry read-only on loopback. `lock` must guard registry writes too."""
+    """Serve a registry on loopback. `lock` must guard registry writes too.
+
+    With `keyring` (borg.core.auth.NodeKeyring) the two authenticated node
+    endpoints are enabled; `counters` (CounterStore) persists replay counters
+    across restarts, `wall_clock` and `max_skew_s` bound the timestamp."""
 
     def __init__(self, registry: Registry, host: str = "127.0.0.1", port: int = 0,
                  clock=time.monotonic, lock: threading.Lock | None = None,
                  gates_path=release_gates.DEFAULT_REGISTER,
-                 upstream_path=upstream.DEFAULT_REGISTRY):
+                 upstream_path=upstream.DEFAULT_REGISTRY, *,
+                 keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
+                 wall_clock=time.time, max_skew_s: float = 30.0):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -217,6 +331,11 @@ class CoreServer:
         self.httpd.lock = lock or threading.Lock()
         self.httpd.gates_path = gates_path
         self.httpd.upstream_path = upstream_path
+        self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
+                                         wall_clock=wall_clock) if keyring is not None else None)
+        self.httpd.auth_rejections = collections.deque(maxlen=256)  # internal reasons only
+        self.auth = self.httpd.auth
+        self.auth_rejections = self.httpd.auth_rejections
         self.lock = self.httpd.lock
         self._thread: threading.Thread | None = None
 

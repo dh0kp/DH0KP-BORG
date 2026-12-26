@@ -3,15 +3,20 @@
 """Run the read-only core API with simulated nodes, in the foreground:
 
     PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--port 8740]
+    [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
 
+--node-keys enables authenticated POST /v0/nodes/register and /heartbeat
+(file format in borg.core.auth, mode 0600). Without it nothing changes.
 Loopback only. Stops with Ctrl-C. Not a system service (see #24).
 """
 from __future__ import annotations
 
 import argparse
+import sys
 import threading
 import time
 
+from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
 from .registry import Registry
 from .sim import SimulatedNodes, load_manifests
@@ -19,19 +24,44 @@ from .sim import SimulatedNodes, load_manifests
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="borg.core", description=__doc__.splitlines()[0])
-    ap.add_argument("--manifests", required=True, help="directory with *.json manifests (simulated)")
+    ap.add_argument("--manifests", help="directory with *.json manifests (simulated); "
+                    "required unless --node-keys is given")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=0, help="0 = pick a free port")
     ap.add_argument("--ttl", type=float, default=10.0)
     ap.add_argument("--beat", type=float, default=2.0, help="simulated heartbeat period (s)")
+    ap.add_argument("--node-keys", metavar="PATH",
+                    help="node keyring (borg.core.node-keys, mode 0600, outside the repository)")
+    ap.add_argument("--node-counters", metavar="PATH",
+                    help="persistent replay-counter store (mode 0600); requires --node-keys")
+    ap.add_argument("--max-skew", type=float, default=30.0,
+                    help="allowed node timestamp deviation in seconds")
     args = ap.parse_args(argv)
+    if args.manifests is None and args.node_keys is None:
+        ap.error("--manifests is required unless --node-keys is given")
+    if args.node_counters is not None and args.node_keys is None:
+        ap.error("--node-counters requires --node-keys")
+    keyring = counters = None
+    if args.node_keys is not None:
+        try:
+            keyring = NodeKeyring.load(args.node_keys)
+            counters = CounterStore(args.node_counters)
+        except KeyringError as e:
+            print(f"borg.core: {e}", file=sys.stderr)
+            return 2
+        if not counters.persistent:
+            print("borg.core: warning: no --node-counters, replay counters reset on restart "
+                  "(replay then bounded only by --max-skew)", file=sys.stderr, flush=True)
     lock = threading.Lock()
     reg = Registry(heartbeat_ttl_s=args.ttl)
-    sim = SimulatedNodes(reg, load_manifests(args.manifests), time.monotonic, lock).run(args.beat)
-    srv = CoreServer(reg, args.host, args.port, lock=lock).start()
+    manifests = load_manifests(args.manifests) if args.manifests is not None else []
+    sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
+    srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
+                     max_skew_s=args.max_skew).start()
     host, port = srv.address
-    print(f"borg.core read-only API on http://{host}:{port}/health (simulated nodes: {len(sim.ids)})",
-          flush=True)
+    auth = f", authenticated nodes: {len(keyring)}" if keyring is not None else ""
+    print(f"borg.core read-only API on http://{host}:{port}/health (simulated nodes: {len(sim.ids)}"
+          f"{auth})", flush=True)
     try:
         while True:
             time.sleep(3600)

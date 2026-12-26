@@ -11,7 +11,7 @@
 **Safety boundary.** The registry is an inventory. It never sends commands, and `available` is information for planning and UIs, never an authorization to key or move. A stale module or missing guard changes only what is reported. TX inhibit and motor stop are enforced locally by the guard (#5) and the hardware interlocks.
 
 Open points:
-- **No authentication:** any caller can register or heartbeat any module ID, including `BORG-GUARD-*` with role `guard`. That is acceptable for an in-process library. The network API must authenticate registration (per-node identity, #24 credential isolation) before it is reachable beyond loopback.
+- **Authentication:** the `Registry` library itself stays unauthenticated (in-process callers are trusted). The HTTP API now authenticates node registration and heartbeats with HMAC-SHA256 per node (see "Authenticated node registration" below). The read-only GET endpoints remain unauthenticated and loopback-only.
 - **Self-guarding:** a guard module may name itself as `guard_ref` (example `borg-guard-sim.json`), and the registry accepts that as `ok`. Independence from the network comes from the guard's local logic and hardware (H1–H4 in docs/GUARD.md), not from this reference.
 
 ## Read-only HTTP API and simulated nodes
@@ -26,15 +26,51 @@ Open points:
 | `GET /v0/gates` | Release gates with `check()` per gate (#17), see docs/COMMAND_DECK.md |
 | `GET /v0/upstream` | Upstream registry, compact (#46), see docs/COMMAND_DECK.md |
 | `GET /ui/` | Read-only COMMAND DECK prototype (#49): only `index.html`, `deck.css` and `deck.js` |
-| Anything else | 404, or 405 for any non-GET method (incl. HEAD/OPTIONS) |
+| `POST /v0/nodes/register` | Only with `--node-keys`: signed envelope, see below |
+| `POST /v0/nodes/heartbeat` | Only with `--node-keys`: signed envelope, see below |
+| Anything else | 404, or 405 for any other non-GET method/path (incl. HEAD/OPTIONS). Without a keyring every POST is 405 as before. |
 
 - **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421.
 - **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream and UI files do not touch the registry and are built without the lock.
 - **Headers:** every response carries a strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
-- **Read-only:** no endpoint registers, changes or commands anything.
-- **Loopback only:** `CoreServer` refuses every non-loopback address. `localhost` is accepted only if all of its resolved addresses are loopback. The API has no authentication yet, see the open points above.
+- **No commands:** no endpoint keys, moves, configures or commands anything. The only writes are the two authenticated node endpoints, and they change only the inventory.
+- **Loopback only:** `CoreServer` refuses every non-loopback address. `localhost` is accepted only if all of its resolved addresses are loopback. There is no TLS and the GET endpoints have no authentication.
 - `src/borg/core/sim.py`: `SimulatedNodes` registers manifests and heartbeats them. Single modules can be silenced to simulate a dead node or guard.
 - **Foreground run for development:** `PYTHONPATH=src python3 -m borg.core --manifests contracts/examples`. This is not a system service. Installing and starting it on a host belongs to #24 and needs a separate operator GO.
 
-Next increments: authenticated registration and heartbeats from real nodes (#22), and the service/bootstrap plan per #24, without host changes.
+## Authenticated node registration
+
+`src/borg/core/auth.py` (standard library only), enabled with `python3 -m borg.core --node-keys PATH [--node-counters PATH] [--max-skew 30]`. `--manifests` becomes optional when `--node-keys` is given. Without `--node-keys` nothing changes.
+
+**Keyring** (`borg.core.node-keys` 0.1, JSON). The file must be a regular file (no symlink), owned by the current user, with no group/other permission bits (0600), and outside the repository. Otherwise it is refused at start-up.
+```json
+{"format": "borg.core.node-keys", "version": "0.1",
+ "nodes": {"BORG-NODE-01": {"key_hex": "<at least 16 bytes, 32 recommended>",
+                            "modules": ["BORG-GUARD-NODE-01"]}}}
+```
+The node ID is always one of its own modules. `modules` lists further module IDs that the node may register and heartbeat (for example its local guard). A module ID may belong to one node only. Keys are never logged, never returned and never shown by `repr()`.
+
+**Envelope** (request body, `Content-Type: application/json`, `Content-Length` mandatory, at most 64 KiB, no chunked transfer):
+```json
+{"node_id": "BORG-NODE-01", "counter": 17, "timestamp": 1767225600, "body": {...}, "mac": "<64 hex>"}
+```
+`mac = HMAC-SHA256(key, "borg.core.node-envelope/0\n" + canonical({node_id, counter, timestamp, body}))`, where canonical is `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True)`. The prefix separates these MACs from other MACs, such as the N15 configuration MAC. The core compares with `hmac.compare_digest`. `body` is the `Node.outbox` message unchanged: `{"type": "register", "manifest": ...}` or `{"type": "heartbeat", "module_ids": [...], "health": ...}`. The type must match the endpoint.
+
+**Checks, in order:** strict JSON (no duplicate keys, no NaN), exact envelope fields, known node (an unknown node costs the same HMAC computation), MAC, timestamp within ±`max_skew_s` (default 30 s) of the core's wall clock, and a counter strictly greater than the last accepted counter of that node. Once a message is authenticated its counter is consumed, even if the body is then rejected (same rule as N15). After that come the ownership check (manifest `module.id` or every heartbeat ID must be in the node's modules), `borg.manifest.validate`, and the registry write under the lock. The body is read and verified before the lock is taken.
+
+**Answers:** transport or format errors → 400 `{"error": "bad request"}`. Unknown node, wrong MAC, replay and timestamp → 401 `{"error": "unauthorized"}`. Foreign module → 403. Invalid manifest → 400 with the validation errors, because the caller is authenticated. Module not registered or role change → 409. The internal reason (`mac`, `replay`, `timestamp`, `unknown-node`, `foreign-module`, `size`, `content-type`, …) is kept in `CoreServer.auth_rejections` and logged at WARNING level on the `borg.core.auth` logger. The log carries only the reason, never client data. Host-header check (421), CSP and nosniff apply to the POST answers too.
+
+**Replay counters.** With `--node-counters PATH` every accepted counter is written atomically (mode 0600) before the message takes effect, so a core restart does not reopen the window. If the store cannot be written, the message is refused (fail closed). Without it the counters are in memory only: after a core restart any counter > 0 is accepted again, and replay is then bounded only by the timestamp window. The CLI warns about this. Deleting the counter file has the same effect.
+
+**Client helper:** `borg.core.auth.sign(node_id, key, counter, body, now)` builds an envelope. `NodeClient(node_id, key, "http://127.0.0.1:PORT")` signs `register`/`heartbeat` messages from `Node.outbox` and POSTs them to a loopback core, with no proxy. Other messages (telemetry) stay in the outbox, and so do unsent ones if the core is unreachable. Its counter starts at the wall clock in milliseconds, so a restarted client stays above the persisted counter.
+
+**Limits:**
+- No TLS, loopback only. The HMAC protects integrity and authenticity, not confidentiality. Remote nodes need a separate transport decision (ADR) before the bind restriction is lifted.
+- Key distribution is local provisioning over USB (N6, #22). There is no key exchange over the network. Key rotation and revocation are open: today they mean editing the keyring and restarting the core.
+- The canonical form is Python's JSON serialization. Firmware must produce byte-identical JSON for the MAC input. Floats in `body` (for example `uptime_s`) are the main risk, and an integer-only body or a MAC over raw bytes may be preferable for the ESP32 (open, see #22).
+- Timestamps need a roughly synchronized wall clock on node and core.
+- The authentication says nothing about TX or motion. `available` stays information only. TX inhibit and motor stop are enforced locally (#5).
+- Simulation and loopback tests only. No real node, no real key, no bench evidence.
+
+Next increments: the transport and firmware side of authenticated registration for real nodes (#22), key rotation, and the service/bootstrap plan per #24, without host changes.
