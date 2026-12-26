@@ -83,7 +83,8 @@ class HqfTests(unittest.TestCase):
                            # review of #93
                            ("usb-Silicon_Labs_CP2102_0001", "USB serial"),
                            ("48 af f3 00 11 22", "MAC address"),
-                           ("de ad be ef 00 11 22 33", "raw dump")):
+                           ("de ad be ef 00 11 22 33", "raw dump"),
+                           ("de-ad-be-ef-00-11-22-33", "raw dump")):
             d = sim()
             d["tests"][0]["detail"] = text[:200]
             with self.subTest(text=text[:30]):
