@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 import pathlib
 import random
 import sys
