@@ -20,7 +20,7 @@ EXAMPLE = ROOT / "hardware" / "builds" / "borg-node-esp32-classic-ota.json"
 
 
 def build(**changes):
-    d = json.loads(EXAMPLE.read_text())
+    d = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     d.update(changes)
     return d
 
@@ -34,7 +34,7 @@ class BuildProfileTests(unittest.TestCase):
         self.assertTrue(BUILDS)
         for f in BUILDS:
             with self.subTest(build=f.name):
-                self.assertEqual(bp.check(json.loads(f.read_text())), [])
+                self.assertEqual(bp.check(json.loads(f.read_text(encoding="utf-8"))), [])
 
     def test_summary_budget_unknown_until_built(self):
         s = bp.summary(build())
@@ -49,12 +49,12 @@ class BuildProfileTests(unittest.TestCase):
             root = pathlib.Path(d)
             shutil.copytree(ROOT / "hardware", root / "hardware")
             f = root / "hardware" / "boards" / "esp32-classic-4m-ufl.v1.json"
-            doc = json.loads(f.read_text())
+            doc = json.loads(f.read_text(encoding="utf-8"))
             doc["psram"] = "present"
-            f.write_text(json.dumps(doc))
+            f.write_text(json.dumps(doc), encoding="utf-8")
             self.assertEqual(bp.check(build(psram="required"), root), [])
             doc["psram"] = "Present"
-            f.write_text(json.dumps(doc))
+            f.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIn("only 'present' counts", problems(build(psram="required"), root))
 
     def test_wrong_board_or_target(self):
@@ -63,9 +63,9 @@ class BuildProfileTests(unittest.TestCase):
             root = pathlib.Path(d)
             shutil.copytree(ROOT / "hardware", root / "hardware")
             f = root / "hardware" / "boards" / "esp32-classic-4m-ufl.v1.json"
-            doc = json.loads(f.read_text())
+            doc = json.loads(f.read_text(encoding="utf-8"))
             doc["chip"]["model"] = "ESP32-H2"
-            f.write_text(json.dumps(doc))
+            f.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIn("does not match the board chip", problems(build(), root))
         self.assertIn("must name a profile", problems(build(board_profile="HELTEC-V3")))
         self.assertIn("must name a profile", problems(build(board_profile=["x"])))
@@ -100,7 +100,7 @@ class BuildProfileTests(unittest.TestCase):
             root = pathlib.Path(d)
             shutil.copytree(ROOT / "hardware", root / "hardware")
             t = root / "hardware" / "boards" / "examples" / "esp32-classic-4m-ota.partitions.csv"
-            t.write_text(t.read_text().replace("0x3D0000, 0x10000", "0x3F0000, 0x20000"))
+            t.write_text(t.read_text(encoding="utf-8").replace("0x3D0000, 0x10000", "0x3F0000, 0x20000"))
             self.assertIn("partition_table: coredump: ends at", problems(build(), root))
 
     def test_structure(self):
@@ -132,7 +132,8 @@ class BuildProfileTests(unittest.TestCase):
             shutil.copytree(ROOT / "hardware", root / "hardware")
             target = pathlib.Path(outside) / "t.csv"
             target.write_text((ROOT / "hardware" / "boards" / "examples" /
-                               "esp32-classic-4m-ota.partitions.csv").read_text())
+                               "esp32-classic-4m-ota.partitions.csv").read_text(encoding="utf-8"),
+                              encoding="utf-8")
             (root / "hardware" / "link.csv").symlink_to(target)
             self.assertIn("relative .csv path", problems(build(partition_table="hardware/link.csv"), root))
             self.assertEqual(bp.check(build(), root), [])
@@ -143,13 +144,18 @@ class BuildProfileTests(unittest.TestCase):
             shutil.copytree(ROOT / "hardware", root / "hardware")
             boards = root / "hardware" / "boards"
             f = boards / "esp32-classic-4m-ufl.v1.json"
-            good = f.read_text()
-            (boards / "copy.v1.json").write_text(good)
-            self.assertIn("defined in 2 files", problems(build(), root))
+            good = f.read_text(encoding="utf-8")
+            (boards / "copy.v1.json").write_text(good, encoding="utf-8")
+            self.assertEqual(bp.check(build(), root),
+                             ["board_profile ESP32-CLASSIC-4M-UFL is defined in 2 files: "
+                              "copy.v1.json, esp32-classic-4m-ufl.v1.json"])
+            (boards / "copy.v1.json").write_text("{ broken", encoding="utf-8")
+            self.assertEqual(bp.check(build(), root),
+                             ["board profile file copy.v1.json cannot be read"])
             (boards / "copy.v1.json").unlink()
             doc = json.loads(good)
             del doc["evidence"]
-            f.write_text(json.dumps(doc))
+            f.write_text(json.dumps(doc), encoding="utf-8")
             self.assertIn("board profile esp32-classic-4m-ufl.v1.json is invalid", problems(build(), root))
 
     def test_summary_refuses_unchecked_input(self):
@@ -173,7 +179,7 @@ class BuildProfileTests(unittest.TestCase):
         self.assertIn("verified on hardware: no", r.stdout)
         with tempfile.TemporaryDirectory() as d:
             f = pathlib.Path(d) / "b.json"
-            f.write_text(json.dumps(build(psram="required")))
+            f.write_text(json.dumps(build(psram="required")), encoding="utf-8")
             self.assertEqual(run(f).returncode, 1)
             self.assertEqual(run(pathlib.Path(d) / "missing.json").returncode, 2)
         self.assertEqual(run().returncode, 2)

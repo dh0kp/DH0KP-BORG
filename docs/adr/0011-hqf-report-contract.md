@@ -20,7 +20,7 @@ The operator's HQF plan (#22) asks for a versioned, structured PASS/FAIL/SKIP re
 - **The scan is a heuristic.** It reduces accidents; it does not prove that a report holds no identifying data. Review stays the gate.
   - A dump split into pieces of 32 hex digits still passes; the limits only make that harder.
   - In the other direction, the scan refuses some harmless texts. A report has to write them differently. Examples, not a complete list:
-    - 12 hex digits in a row (`123456789012`, `deadbeefcafe`), three groups of 4 hex digits with dots (`1234.5678.9abc`) and six hex pairs separated by spaces (`10 20 30 40 50 60`) count as a MAC address;
+    - a standalone run of exactly 12 hex digits (`123456789012`, `deadbeefcafe`), three groups of 4 hex digits with dots (`1234.5678.9abc`) and six hex pairs separated by spaces (`10 20 30 40 50 60`) count as a MAC address;
     - 8 or more hex bytes separated by spaces, colons or hyphens count as a dump;
     - `usb-…_` followed by four or more lowercase letters or digits (`usb-hub_port`) counts as a USB serial number;
     - `serial:` or `serial number =` anywhere, and `COM` followed by digits (`COM3`), count as a serial number or a device path.
