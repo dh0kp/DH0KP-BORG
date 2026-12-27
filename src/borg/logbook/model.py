@@ -135,6 +135,8 @@ class Entry:
     rst_rcvd: str | None = None
     path: Path = Path.UNKNOWN
     repeater_id: str | None = None
+    locator: str | None = None           # other station, Maidenhead 4/6 (ADIF GRIDSQUARE)
+    own_locator: str | None = None       # own station, Maidenhead 4/6 (ADIF MY_GRIDSQUARE)
     source: str = "manual"               # manual | adif-import | asr (#20) | ...
     confidence: float | None = None      # 0..1 for machine-derived fields
     operator_confirmed_by: str | None = None
@@ -186,6 +188,17 @@ class Entry:
             e.call  # raises if malformed
         if e.own_call:
             e = replace(e, own_call=normalize_call(e.own_call))
+        # Imported here: borg.contest imports borg.logbook (circular at module level).
+        from borg.contest.locator import LocatorError, validate_locator
+        for name in ("locator", "own_locator"):
+            v = getattr(e, name)
+            if v is not None:
+                try:
+                    e = replace(e, **{name: validate_locator(v)})
+                except LocatorError as err:
+                    raise ValueError(f"{name}: {err}") from None
+        if kind is Kind.RX_EVENT and e.locator is not None:
+            raise ValueError("an rx_event has no identified station, so no station locator")
         for name in ("rx_mhz", "tx_mhz"):
             v = getattr(e, name)
             if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool)
