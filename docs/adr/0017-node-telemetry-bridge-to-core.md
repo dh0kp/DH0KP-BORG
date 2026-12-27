@@ -1,5 +1,5 @@
 # ADR-0017: Telemetry bridge from the Wi-Fi node to the core (stage 2a)
-Status: proposed (#22). Stage A (ADR-0016): host software only, no node or RF change. ADR-0015 asks for the operator's decision on registration with a core (N16); that decision is still open, and this ADR fulfils N16 only in part (no guard manifest, `health` is not `borg.node.health` 0.1).
+Status: accepted (#22). Operator decision of 2026-12-27 (dh0kp, recorded in #22): BORG-01 may register through this bridge as the telemetry-only module `BORG-01-WIFI`, without guard, PTT or control, as described here. Stage A software; the live run with BORG-01 is stage B (receive only). The decision releases no transmission and opens no gate. This ADR fulfils N16 only in part (no guard manifest, `health` is not `borg.node.health` 0.1).
 
 ## Context
 - **What exists:** since firmware 0.4.4 BORG-01 runs without USB and sends signed `BORG/1` telemetry over Wi-Fi (ADR-0015, bench reports in #22). The core registry (`borg.core`) knows modules only through signed `register`/`heartbeat` messages from `NodeClient`, and only on loopback (#2, #60).
@@ -16,7 +16,7 @@ Status: proposed (#22). Stage A (ADR-0016): host software only, no node or RF ch
 - **Telemetry now acts on the core.** ADR-0015 accepted replays after a receiver restart because telemetry was display only. Through the bridge, someone who recorded datagrams can make a dead `BORG-01-WIFI` look OK once after a bridge restart. That is tolerable only because the module is telemetry-only (safety class `none`, never a guard); it is the reason for decision 3.
 - The heartbeat proves that signed telemetry reached the host, not that any function of the node works.
 - The `health` body carries source, boot id and seq only; the core does not evaluate it yet.
-- Not tested with the real core service on the host: the core is not installed as a service (host GO missing, #24). Tests run the core in-process.
+- Live run with BORG-01 on 2026-12-27 (#22): core as a foreground process on loopback, bridge 60 s, 16 heartbeats, module `ok`, then `stale` after the bridge stopped. Not tested: core restart during a run, continuous operation, the core as a service (host GO missing, #24).
 
 ## Not in this ADR
 Commands or PTT over the network (needs #5 and the operator decision in #30), OTA over Wi-Fi (N10–N14), audio over Wi-Fi.
