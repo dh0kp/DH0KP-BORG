@@ -17,6 +17,7 @@
 - **Telemetry only:** station mode with reconnect backoff 1 to 32 s. Every BORG line (HB, PTT, RXD) also goes out as a UDP broadcast on port 47801, signed with HMAC-SHA256: `BORG/1 node=… boot=… seq=… <line> mac=…`. Receive it with `python3 tools/node_listen.py`. The receiver checks the signature and drops replays (`borg.node.telemetry`).
 - **Nothing is controlled over Wi-Fi:** no socket is read. PTT stays on the USB console path with its 1 s watchdog. Without USB, no `PTT K` comes, so the firmware does not key. **A power bank does not remove the risk of ADR-0013:** if the ESP32 loses power (empty bank, pulled cable, a bank that switches off at low current), BLAU keys the radio up to its TOT, as with a host failure (ADR-0015).
 - **Rules:** wire format, provisioning (re-provisioning only after `PROV CLEAR`, WPA2 or an explicitly open network) and limits (replays after a receiver restart, no encryption of the datagrams, NVS in clear text, timing with Wi-Fi not measured) are in ADR-0015.
+- **Core registry:** on the host, `tools/node_bridge.py` turns the accepted telemetry into register and heartbeat for a telemetry-only module in the core (ADR-0017); the node itself is unchanged.
 - **Not yet:** commands and PTT over Wi-Fi (that needs an ADR, the guard #5 and the operator's decision #30), and audio over Wi-Fi (I2S/ADC/DAC, which needs new wiring).
 
 ## What it never does
