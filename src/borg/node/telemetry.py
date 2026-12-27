@@ -77,6 +77,29 @@ def passphrase_problem(psk: str):
     return None
 
 
+class LinkStats:
+    """Delivery per node and boot from accepted messages: received, lost (gaps in seq), boots.
+
+    Display only, for bench reports (#22): a gap is a datagram the receiver never saw;
+    the reason (radio, AP, host) is not known from here."""
+
+    def __init__(self):
+        self.boots = {}                      # (node, boot) -> [first, last, received]
+
+    def add(self, msg: dict):
+        k = (msg["node"], msg["boot"])
+        e = self.boots.setdefault(k, [msg["seq"], msg["seq"], 0])
+        e[1] = max(e[1], msg["seq"])
+        e[2] += 1
+
+    def summary(self):
+        out = []
+        for (node, boot), (first, last, got) in self.boots.items():
+            out.append({"node": node, "boot": boot, "first_seq": first, "last_seq": last,
+                        "received": got, "lost": last - first + 1 - got})
+        return out
+
+
 def prov_line(ssid: str, psk: str, key: bytes, open_net: bool = False) -> str:
     """The console line the firmware expects; checks the limits the firmware checks.
 

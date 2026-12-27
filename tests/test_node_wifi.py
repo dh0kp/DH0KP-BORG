@@ -56,6 +56,23 @@ class TelemetryTests(unittest.TestCase):
                 T.prov_line(ssid, psk, key)
 
 
+class LinkStatsTests(unittest.TestCase):
+    def test_gaps_and_boots(self):
+        st = T.LinkStats()
+        for seq in (1, 2, 4, 5, 9):
+            st.add({"node": "borg-a1b2c3", "boot": "0a", "seq": seq})
+        for seq in (1, 2):
+            st.add({"node": "borg-a1b2c3", "boot": "0b", "seq": seq})
+        a, b = st.summary()
+        self.assertEqual((a["received"], a["lost"], a["first_seq"], a["last_seq"]), (5, 4, 1, 9))
+        self.assertEqual((b["received"], b["lost"]), (2, 0))
+
+    def test_listener_prints_the_summary(self):
+        src = (ROOT / "tools/node_listen.py").read_text()
+        self.assertIn("stats.add(msg)", src)
+        self.assertIn("stats.summary()", src)
+
+
 class FirmwareWifiRules(unittest.TestCase):
     def test_nothing_is_read_from_the_network(self):
         for word in ("recv(", "recvfrom(", "read(s_sock", "bind(", "listen(", "accept("):
