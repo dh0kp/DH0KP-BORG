@@ -87,6 +87,14 @@ class RuleTests(unittest.TestCase):
             x["claims"] = [{"by": "dh0kp/churchedge#13", "quantity": 1, "provisional": True}]
         self.assertEqual(self.broken(partly_arrived), [])
 
+        def arrived_keeps_provisional(d):                # delivery before QA (#146)
+            lot(d, "ADC-AD7606")["states"] = {"arrived-unverified": 2}
+        self.assertEqual(self.broken(arrived_keeps_provisional), [])
+
+        def qualified_but_provisional(d):                # after QA the claim must become firm
+            lot(d, "ADC-AD7606")["states"] = {"qualified": 2}
+        self.assertTrue(self.broken(qualified_but_provisional))
+
         def held_without_holder(d):
             lot(d, "LAB-SCOPE-CO601")["states"] = {"in-use": 1}
         self.assertTrue(self.broken(held_without_holder))

@@ -30,9 +30,9 @@ A request is not a reservation.
   - A conflict is more wanted units than the quantity, or competing priorities. Example: two ESP32-S3 boards for three candidates.
   - Nothing is allocated. The lane writes the competing requests side by side in #144 and asks the operator one question. Only the operator decides priority.
 - **Rules the check enforces:**
-  - All claims together never exceed the quantity.
+  - With a known quantity, all claims together never exceed it. With `quantity: "unknown"` this sum cannot be checked, so no claim on such a lot is made without counting the stock first.
   - Firm claims hold exactly the units that are reserved or in use.
-  - Provisional claims only use units that are still ordered.
+  - Provisional claims only use units that are `ordered` or `arrived-unverified`, so they survive the arrival and must become firm after QA.
 
 ## 3. Arrival
 When a delivery is confirmed by the operator or with a receiving note:
@@ -42,7 +42,7 @@ When a delivery is confirmed by the operator or with a receiving note:
 A partial delivery splits the counts. Example: 1 `arrived-unverified`, 1 `ordered`.
 
 ## 4. Return, consumption, defect
-- **Return:** the holder reports in #144. The units move to `returned`, or back to `qualified` after a check, and the claim is removed.
+- **Return:** the holder reports in #144 and the claim is removed. The units move to `returned` (free again) only if they come back as they went out. Boards that were flashed, used in a hardware-in-the-loop setup or wired differently go to `arrived-unverified` and need QA again before they count as free.
 - **Consumption or defect:** the units move to `consumed` or `defective`, with a short reason in `notes`.
 
 An expired `until` is not removed silently: the lane asks the holder.
