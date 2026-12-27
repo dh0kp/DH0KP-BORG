@@ -20,11 +20,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import math
 import pathlib
 import re
 
-from .guard import MotorConfig, TxConfig, timeout_findings
+from .guard import MotorConfig, TxConfig, finite_number, timeout_findings
 
 FORMAT, VERSION = "borg.guard-profile", "0.1"
 TOP = {"format", "version", "station", "tick_s", "tx", "motor", "radio_tot_s",
@@ -33,14 +32,7 @@ STATION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NEEDS_SOURCE = ("radio_tot_s", "motor_full_turn_s")
 
 
-def _num(v):
-    """A finite number; bool, NaN and +-Infinity are not."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return False
-    try:
-        return math.isfinite(v)          # a huge int raises OverflowError: not usable
-    except OverflowError:
-        return False
+_num = finite_number
 
 
 def _name(k) -> str:
