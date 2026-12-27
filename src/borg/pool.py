@@ -18,6 +18,7 @@ state. `validate(doc)` returns a list of problems (empty = valid):
 from __future__ import annotations
 
 import re
+from datetime import date
 
 FORMAT, VERSION = "borg.hardware-pool", "0.1"
 STATES = ("ordered", "arrived-unverified", "qualified", "reserved", "in-use",
@@ -29,7 +30,7 @@ _PRIVATE = [
     (re.compile(r"\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}\b"), "MAC address"),
     (re.compile(r"(?<![\w.])(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\w.])"),
      "IPv4 address"),
-    (re.compile(r"/dev/|COM\d+\b", re.I), "device path"),
+    (re.compile(r"/dev/|\bCOM\d+\b", re.I), "device path"),
     (re.compile(r"\b(serial(\s*(no|number))?|s/n|sn)\s*[:=#]", re.I), "serial number"),
 ]
 
@@ -46,6 +47,14 @@ def _strings(obj):
             yield from _strings(v)
 
 
+def _date(v: str) -> bool:
+    try:
+        date.fromisoformat(v)
+        return len(v) == 10
+    except ValueError:
+        return False
+
+
 def _count(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 
@@ -56,6 +65,11 @@ def validate(doc) -> list[str]:
     p = []
     if doc.get("format") != FORMAT or doc.get("version") != VERSION:
         p.append(f"expected {FORMAT} {VERSION}")
+    extra = set(doc) - {"format", "version", "updated", "entry_point", "note", "lots"}
+    if extra:
+        p.append(f"unknown top-level keys {sorted(extra)}")
+    if not (isinstance(doc.get("updated"), str) and _date(doc["updated"])):
+        p.append("updated must be a date YYYY-MM-DD")
     lots = doc.get("lots")
     if not isinstance(lots, list) or not lots:
         return p + ["lots must be a non-empty list"]
@@ -95,6 +109,9 @@ def validate(doc) -> list[str]:
                 p.append(f"{w}: quantity must be a non-negative integer or 'unknown'")
             elif sum(counts.values()) != q:
                 p.append(f"{w}: states add up to {sum(counts.values())}, quantity is {q}")
+        assets = lot.get("assets", [])
+        if not (isinstance(assets, list) and all(isinstance(a, str) and _ID.fullmatch(a) for a in assets)):
+            p.append(f"{w}: assets must be a list of asset ids (upper case, digits, '-')")
         claims = lot.get("claims", [])
         if not isinstance(claims, list):
             p.append(f"{w}: claims must be a list")
@@ -109,6 +126,8 @@ def validate(doc) -> list[str]:
                 continue
             if not isinstance(c.get("by"), str) or not _ISSUE.fullmatch(c["by"]):
                 p.append(f"{cw}: by must name an issue as owner/repo#n")
+            if "until" in c and not (isinstance(c["until"], str) and _date(c["until"])):
+                p.append(f"{cw}: until must be a date YYYY-MM-DD")
             n = c.get("quantity")
             if not _count(n) or n == 0:
                 p.append(f"{cw}: quantity must be a positive integer")

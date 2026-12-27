@@ -99,6 +99,16 @@ class RuleTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertTrue(self.broken(lambda d: lot(d, "LAB-GRAB").update(notes=text)))
         self.assertEqual(self.broken(lambda d: lot(d, "LAB-GRAB").update(notes="firmware v1.2.3.4")), [])
+        self.assertEqual(self.broken(lambda d: lot(d, "LAB-GRAB").update(notes="TELECOM2 cable")), [])
+
+    def test_shape(self):
+        self.assertTrue(self.broken(lambda d: d.update(owner="x")))
+        self.assertTrue(self.broken(lambda d: d.update(updated="27.12.2026")))
+        self.assertTrue(self.broken(lambda d: lot(d, "LAB-SCOPE-CO601").update(assets=["lab scope"])))
+        self.assertTrue(self.broken(lambda d: lot(d, "ADC-AD7606")["claims"][0].update(until="soon")))
+
+    def test_register_has_a_data_licence(self):
+        self.assertIn("`hardware/pool.json`", (ROOT / "LICENSING.md").read_text())
 
 
 if __name__ == "__main__":

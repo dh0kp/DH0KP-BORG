@@ -35,7 +35,7 @@
       "name": "Classic ESP32 breakout boards",
       "quantity": "unknown",
       "states": {
-        "in-use": 1
+        "reserved": 1
       },
       "source": "#144 A (operator statement 2026-12-27)",
       "notes": "Stock exists, quantity to be checked; one reserved with BORG-01.",
