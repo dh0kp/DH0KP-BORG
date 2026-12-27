@@ -11,3 +11,11 @@
 - Never confuse simulation/build success with physical validation. Provide exact hardware revision, test setup, measurements and logs before declaring physical acceptance. Mark awaiting bench evidence explicitly in issues. No fabricated results.
 - Run automated tests and check CI; never execute untrusted public PR code on networked or hardware-attached runners. Do not expose credentials, station locations, private network details or third-party personal data.
 - Prefer minimal implementation and verified interfaces over broad claims. Stop and flag assumptions that could damage hardware or create RF/mains risks.
+
+## Issue status (operator order 2026-12-27, #1)
+- Every work package carries exactly one status label: `status:ready` (doable now), `status:in-progress` (claimed, no PR yet), `status:in-review` (open PR), `status:blocked` (concrete missing input), `status:merged-awaiting-evidence` (software merged, only bench or measurement evidence open), `status:accepted` (every criterion evidenced). Priority stays in the title (P0–P3). Collection and protocol issues carry `kind:tracking` and no status; they are never shown as done.
+- `needs:operator-decision` only when a real operator decision is missing; decisions and measurements already recorded are not asked again.
+- `blocked`, `merged-awaiting-evidence`, `accepted` and `needs:operator-decision` need a status block in the issue: a comment by the repository owner account that starts with `<!-- borg-status -->` and has the lines `Status:`, `Missing:`, `Evidence:` (issue, PR, comment or link), `Owner:` (lane, operator, lab or upstream), `Next:` (one checkable step) and, with a decision, `Question:`. The latest block counts; comments by others never do.
+- The lane changes the label itself at claim, PR, review, merge, test and close. If evidence is missing, it gets it within its mandate or asks one minimal question, and goes on with other ready work.
+- `python3 tools/issue_status.py` checks this (read only). Run it at lane start, at lane end and after each merge; fix every error it reports.
+
