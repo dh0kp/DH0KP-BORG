@@ -56,8 +56,12 @@ class GeometryTests(unittest.TestCase):
         fine = entry_geometry(swl(own_locator="JJ00AA", locator="JJ01AA").validated())
         self.assertLess(fine["uncertainty_km"], 15)                    # 6 characters: about 5 km per square
         self.assertAlmostEqual(azimuth_deg("JJ00", "KJ00"), 90.0, delta=0.5)
-        self.assertGreater(g["azimuth_uncertainty_deg"], 45)            # neighbours: rough only
+        self.assertEqual(g["azimuth_uncertainty_deg"], 180.0)           # neighbours: direction undetermined
         self.assertLess(fine["azimuth_uncertainty_deg"], 6)
+        far = entry_geometry(swl(own_locator="JJ00", locator="JJ05").validated())   # d > u
+        import math
+        self.assertAlmostEqual(far["azimuth_uncertainty_deg"],
+                               math.degrees(math.asin(far["uncertainty_km"] / far["distance_km"])), delta=0.2)
 
     def test_same_square_has_no_azimuth(self):
         g = entry_geometry(swl(own_locator="JJ00", locator="JJ00").validated())

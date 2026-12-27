@@ -37,6 +37,8 @@ def _valid_locator(v: str) -> bool:
         return True
     except LocatorError:
         return False
+
+
 _FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # Path -> ADIF PROP_MODE. DIRECT/UNKNOWN set none: no propagation is claimed.
 _PROP_MODE = {Path.REPEATER: "RPT", Path.NETWORK_LINKED: "INTERNET"}
