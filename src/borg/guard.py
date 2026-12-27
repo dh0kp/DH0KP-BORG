@@ -374,6 +374,17 @@ def couple(tx: TxGuard, motor: MotorGuard) -> None:
 
 
 # -- station timeout check (#5) ----------------------------------------------
+def finite_number(v) -> bool:
+    """True for a finite int/float. bool, NaN, +-Infinity and ints too large
+    for a float are not usable as timeouts."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = None, *,
                      tick_s: float, radio_tot_s: float | None = None,
                      motor_full_turn_s: float | None = None) -> list[str]:
@@ -395,17 +406,11 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
     for cfg in (tx, motor):
         if cfg is not None:
             bad = [f.name for f in dataclasses.fields(cfg)
-                   if isinstance(getattr(cfg, f.name), float) and not math.isfinite(getattr(cfg, f.name))]
+                   if not isinstance(getattr(cfg, f.name), bool)
+                   and not finite_number(getattr(cfg, f.name))]
             if bad:
                 return [f"{', '.join(bad)} must be finite"]
-
-    def num(v):
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
-            return False
-        try:
-            return math.isfinite(v)
-        except OverflowError:
-            return False
+    num = finite_number
     if not (num(tick_s) and tick_s > 0):
         return ["tick_s must be a number > 0"]
     for name, v in (("radio_tot_s", radio_tot_s), ("motor_full_turn_s", motor_full_turn_s)):

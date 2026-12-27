@@ -46,6 +46,9 @@ class TimeoutFindingsTests(unittest.TestCase):
                          ["radio_tot_s must be a number > 0"])
         self.assertEqual(timeout_findings(TxConfig(arm_timeout_s=float("inf")), tick_s=0.5),
                          ["arm_timeout_s must be finite"])
+        huge = TxConfig(tx_timeout_s=10 ** 400, arm_timeout_s=10 ** 401)   # direct call, no profile
+        self.assertEqual(timeout_findings(huge, tick_s=0.05, radio_tot_s=15),
+                         ["arm_timeout_s, tx_timeout_s must be finite"])
         self.assertEqual(timeout_findings(TxConfig(), tick_s=0.5, radio_tot_s="15"),
                          ["radio_tot_s must be a number > 0"])
         self.assertEqual(timeout_findings(motor=MotorConfig(), tick_s=0.5, motor_full_turn_s=0),
