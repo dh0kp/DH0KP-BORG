@@ -24,9 +24,21 @@ PROGRAM_ID = "BORG"
 _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
              "MODE", "RST_SENT", "RST_RCVD", "SWL", "APP_BORG_PATH",
              "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX per record kind; PROP_MODE kept in extra
-# GRIDSQUARE / MY_GRIDSQUARE become locator / own_locator only as 4 or 6 characters;
-# other lengths (ADIF allows 2 and 8) stay verbatim in extra.
+# GRIDSQUARE / MY_GRIDSQUARE become locator / own_locator only as a valid 4- or
+# 6-character locator; anything else (ADIF also allows 2 and 8, or a malformed
+# value) stays verbatim in extra and does not reject the record.
 _GRID = {"GRIDSQUARE": "locator", "MY_GRIDSQUARE": "own_locator"}
+
+
+def _valid_locator(v: str) -> bool:
+    from borg.contest.locator import LocatorError, validate_locator  # borg.contest imports borg.logbook
+    try:
+        validate_locator(v)
+        return True
+    except LocatorError:
+        return False
+
+
 _FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # Path -> ADIF PROP_MODE. DIRECT/UNKNOWN set none: no propagation is claimed.
 _PROP_MODE = {Path.REPEATER: "RPT", Path.NETWORK_LINKED: "INTERNET"}
@@ -218,8 +230,8 @@ def record_to_entry(r: dict) -> Entry:
     path = _path_from_record(r)
     grids = {}
     for name, attr in _GRID.items():
-        v = (r.get(name) or "").strip()
-        if len(v) in (4, 6):
+        v = r.get(name) or ""
+        if len(v) in (4, 6) and _valid_locator(v):
             grids[attr] = v
             used.add(name)
     return Entry(
