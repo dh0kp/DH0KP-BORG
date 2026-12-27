@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from borg.audio import sim  # noqa: E402
 from borg.audio.segment import FLOOR_DBFS, Segmenter, SquelchConfig, rms_dbfs  # noqa: E402
 
 RATE, FRAME = 8000, 160          # 20 ms frames
@@ -15,10 +16,10 @@ DT = FRAME / RATE
 
 def tone(dbfs):
     a = 32768 * 10 ** (dbfs / 20) * math.sqrt(2)
-    return [int(a * math.sin(2 * math.pi * 1000 * i / RATE)) for i in range(FRAME)]
+    return sim.pcm16(int(a * math.sin(2 * math.pi * 1000 * i / RATE)) for i in range(FRAME))
 
 
-SILENCE = [0] * FRAME
+SILENCE = sim.pcm16([0] * FRAME)
 LOUD = tone(-20)
 QUIET = tone(-43)                # between close (-46) and open (-40)
 
@@ -37,6 +38,23 @@ class SegmentTests(unittest.TestCase):
     def test_rms(self):
         self.assertEqual(rms_dbfs(SILENCE), FLOOR_DBFS)
         self.assertAlmostEqual(rms_dbfs(LOUD), -20, delta=0.3)
+        self.assertLess(rms_dbfs(sim.pcm16([-1] * FRAME)), -85)            # near silence stays low
+        self.assertAlmostEqual(rms_dbfs(bytearray(LOUD)), rms_dbfs(memoryview(LOUD)))
+
+    def test_frame_format_is_checked(self):
+        for bad in ([0] * FRAME, "x" * 10, LOUD[:-1]):
+            with self.subTest(type(bad)), self.assertRaises(ValueError):
+                rms_dbfs(bad)
+
+    def test_works_with_the_engine_tone_source(self):
+        src = sim.ToneSource(sim.Codec.PCM16_8K, FRAME, amplitude=3277)   # about -23 dBFS RMS
+        seg = Segmenter()
+        out = []
+        for i in range(50):
+            out += seg.feed(i * DT, src(), DT)
+        for i in range(50, 90):
+            out += seg.feed(i * DT, SILENCE, DT)
+        self.assertEqual([s.reason for s in out], ["squelch"])
 
     def test_one_transmission_with_hang_time(self):
         segs = run(Segmenter(), [(SILENCE, 10), (LOUD, 50), (SILENCE, 40)])
@@ -109,6 +127,14 @@ class SegmentTests(unittest.TestCase):
         self.assertEqual([s.reason for s in segs], ["max", "squelch"])
         self.assertAlmostEqual(segs[1].peak_dbfs, rms_dbfs(QUIET), delta=0.1)
 
+    def test_short_continuation_after_cut_is_kept(self):
+        cfg = SquelchConfig(max_s=1.0, min_s=0.2)
+        dropped = []
+        segs = run(Segmenter(cfg, on_drop=dropped.append), [(LOUD, 55), (SILENCE, 30)])
+        self.assertEqual([s.reason for s in segs], ["max", "squelch"])
+        self.assertAlmostEqual(segs[1].duration, 0.1, places=6)
+        self.assertEqual(dropped, [])
+
     def test_clock_backwards_closes(self):
         seg = Segmenter()
         for i in range(20):
@@ -132,7 +158,7 @@ class SegmentTests(unittest.TestCase):
         src = (pathlib.Path(__file__).resolve().parents[1] / "src/borg/audio/segment.py").read_text()
         mods = {n.module or "" for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual(mods, {"__future__", "math", "dataclasses", "typing"})   # no guard, control, playback
+        self.assertEqual(mods, {"__future__", "array", "math", "sys", "dataclasses", "typing"})   # no guard, control, playback
 
 if __name__ == "__main__":
     unittest.main()
