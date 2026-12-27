@@ -31,9 +31,11 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(sorted(c["by"] for c in esp["claims"]),
                          ["dh0kp/DH0KP-BORG#23", "dh0kp/JAR-JAR#15"])
         for x in POOL["lots"]:
-            if x["source"].startswith("#144 B"):       # ordered only: nothing usable, nothing allocated
+            if x["source"].startswith("#144 B"):       # ordered only: nothing usable, no firm claim
                 self.assertEqual(set(x["states"]), {"ordered"}, x["id"])
-                self.assertNotIn("claims", x, x["id"])
+                self.assertTrue(all(c["provisional"] for c in x.get("claims", [])), x["id"])
+        self.assertEqual([c["by"] for c in lot(POOL, "ADC-AD7606")["claims"]], ["dh0kp/churchedge#13"])
+        self.assertNotIn("claims", lot(POOL, "MCU-S3-N16R8"))   # conflict open, not allocated
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()
@@ -41,6 +43,9 @@ class RegisterTests(unittest.TestCase):
             self.assertEqual(check_pool.main([str(ROOT / "hardware/pool.json")]), 0)
         line = next(x for x in out.getvalue().splitlines() if x.startswith("HELTEC-S3-V3V4"))
         self.assertIn("free=?", line)
+        scope = next(x for x in out.getvalue().splitlines() if x.startswith("LAB-SCOPE-CO601"))
+        self.assertIn("free=0", scope)                 # arrived but not qualified (#127)
+        self.assertIn("arrived-unverified=1", scope)
 
 
 class RuleTests(unittest.TestCase):
@@ -69,14 +74,31 @@ class RuleTests(unittest.TestCase):
             lot(d, "MCU-S3-N16R8")["claims"] = [{"by": "dh0kp/ChurchEdge#13", "quantity": 1,
                                                  "provisional": True}]
         self.assertEqual(self.broken(provisional_on_ordered), [])
+
+        def overbook_ordered(d):                         # two S3, three candidates (#144 D)
+            lot(d, "MCU-S3-N16R8")["claims"] = [
+                {"by": f"dh0kp/{r}", "quantity": 1, "provisional": True}
+                for r in ("churchedge#13", "DH0KP-BORG#22", "JAR-JAR#2")]
+        self.assertTrue(self.broken(overbook_ordered))
+
+        def partly_arrived(d):                           # 1 arrived, 1 still ordered
+            x = lot(d, "MCU-S3-N16R8")
+            x["states"] = {"arrived-unverified": 1, "ordered": 1}
+            x["claims"] = [{"by": "dh0kp/churchedge#13", "quantity": 1, "provisional": True}]
+        self.assertEqual(self.broken(partly_arrived), [])
+
+        def held_without_holder(d):
+            lot(d, "LAB-SCOPE-CO601")["states"] = {"in-use": 1}
+        self.assertTrue(self.broken(held_without_holder))
         self.assertTrue(self.broken(lambda d: lot(d, "ESP32-CLASSIC-4M-UFL")["claims"][0]
                                     .update(by="BORG 23")))
 
     def test_no_private_identifiers(self):
         for text in ("MAC 24:6f:28:aa:bb:cc", "at 192.168.1.20", "on /dev/ttyUSB0",
-                     "Serial number: 12345", "S/N: X1"):
+                     "Serial number: 12345", "S/N: X1", "10.0.0.1"):
             with self.subTest(text):
                 self.assertTrue(self.broken(lambda d: lot(d, "LAB-GRAB").update(notes=text)))
+        self.assertEqual(self.broken(lambda d: lot(d, "LAB-GRAB").update(notes="firmware v1.2.3.4")), [])
 
 
 if __name__ == "__main__":

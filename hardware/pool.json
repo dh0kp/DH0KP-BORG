@@ -92,7 +92,16 @@
         "ordered": 2
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked."
+      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#13",
+          "quantity": 1,
+          "provisional": true,
+          "until": "2027-01-22",
+          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release."
+        }
+      ]
     },
     {
       "id": "MCU-S3-N16R8",
@@ -102,7 +111,7 @@
         "ordered": 2
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Candidates in #144 D, no allocation."
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Candidates in #144 D, no allocation. ChurchEdge #13 asked for 1 unit as secondary (2026-12-27); not allocated while BORG and JAR-JAR candidates are open: conflict goes to the operator."
     },
     {
       "id": "DAC-PCM5102",

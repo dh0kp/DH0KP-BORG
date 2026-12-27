@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check the hardware pool register (#144): python3 tools/check_pool.py [hardware/pool.json]
 
-Read only. Prints one line per lot (free = arrived units not reserved, in use,
-consumed or defective) and every problem; exit 0 valid, 1 problems, 2 unreadable.
+Read only. Prints one line per lot and every problem; exit 0 valid, 1 problems,
+2 unreadable. free = qualified or returned units without a holder; arrived but
+not yet qualified units are shown as unverified, never as free.
 """
 import json
 import pathlib
@@ -27,7 +28,7 @@ def main(argv=None) -> int:
     if not problems:
         for lot in doc["lots"]:
             st = lot["states"]
-            free = st.get("arrived-unverified", 0) + st.get("qualified", 0) + st.get("returned", 0)
+            free = st.get("qualified", 0) + st.get("returned", 0)
             parts = " ".join(f"{s}={st[s]}" for s in STATES if st.get(s))
             free = "?" if lot["quantity"] == "unknown" else free   # unknown stock: never claim free units
             print(f"{lot['id']:<22} qty={lot['quantity']!s:<8} free={free!s:<4} {parts}")

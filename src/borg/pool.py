@@ -7,8 +7,11 @@ state. `validate(doc)` returns a list of problems (empty = valid):
 
 - every state is one of STATES; counts are non-negative integers;
 - with a known quantity the state counts add up to it; "unknown" skips that sum;
-- claims name a repo issue (owner/repo#n) and need units that are reserved or in
-  use; a claim on a lot with nothing arrived yet must be marked provisional;
+- claims name a repo issue (owner/repo#n). Firm claims (provisional false) hold
+  exactly the units that are reserved or in use, so every held unit has a holder
+  and nothing else is held firmly. Provisional claims (reservation on future
+  arrival, #144 C) may only use units still ordered. With a known quantity all
+  claims together never exceed it, so ordered material cannot be overbooked;
 - no MAC address, IPv4 address, device path or serial number anywhere, because
   the register is public.
 """
@@ -19,13 +22,13 @@ import re
 FORMAT, VERSION = "borg.hardware-pool", "0.1"
 STATES = ("ordered", "arrived-unverified", "qualified", "reserved", "in-use",
           "consumed", "defective", "returned")
-ARRIVED = frozenset(STATES) - {"ordered"}
 HELD = ("reserved", "in-use")
 _ID = re.compile(r"[A-Z0-9][A-Z0-9-]{1,40}")
 _ISSUE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+")
 _PRIVATE = [
     (re.compile(r"\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}\b"), "MAC address"),
-    (re.compile(r"\b\d{1,3}(\.\d{1,3}){3}\b"), "IPv4 address"),
+    (re.compile(r"(?<![\w.])(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\w.])"),
+     "IPv4 address"),
     (re.compile(r"/dev/|COM\d+\b", re.I), "device path"),
     (re.compile(r"\b(serial(\s*(no|number))?|s/n|sn)\s*[:=#]", re.I), "serial number"),
 ]
@@ -97,8 +100,8 @@ def validate(doc) -> list[str]:
             p.append(f"{w}: claims must be a list")
             continue
         held = sum(counts.get(s, 0) for s in HELD)
-        arrived = sum(n for s, n in counts.items() if s in ARRIVED)
-        total = 0
+        ordered = counts.get("ordered", 0)
+        firm = provisional = 0
         for j, c in enumerate(claims):
             cw = f"{w}: claims[{j}]"
             if not (isinstance(c, dict) and set(c) <= {"by", "quantity", "provisional", "until", "notes"}):
@@ -106,16 +109,22 @@ def validate(doc) -> list[str]:
                 continue
             if not isinstance(c.get("by"), str) or not _ISSUE.fullmatch(c["by"]):
                 p.append(f"{cw}: by must name an issue as owner/repo#n")
-            if not _count(c.get("quantity")) or c.get("quantity") == 0:
+            n = c.get("quantity")
+            if not _count(n) or n == 0:
                 p.append(f"{cw}: quantity must be a positive integer")
-            else:
-                total += c["quantity"]
+                n = 0
             if not isinstance(c.get("provisional"), bool):
                 p.append(f"{cw}: provisional must be true or false")
-            elif arrived == 0 and not c["provisional"]:
-                p.append(f"{cw}: nothing has arrived, so the claim must be provisional")
-        if arrived and total > held:
-            p.append(f"{w}: claims hold {total} units, only {held} reserved or in use")
+            elif c["provisional"]:
+                provisional += n
+            else:
+                firm += n
+        if firm != held:
+            p.append(f"{w}: firm claims hold {firm} units, but {held} are reserved or in use")
+        if provisional > ordered:
+            p.append(f"{w}: provisional claims want {provisional} units, only {ordered} still ordered")
+        if q != "unknown" and _count(q) and firm + provisional > q:
+            p.append(f"{w}: claims want {firm + provisional} units, quantity is {q}")
     for s in _strings(doc):
         for rx, what in _PRIVATE:
             if rx.search(s):
