@@ -41,7 +41,7 @@ VAGUE = ("", "?", "tbd", "todo", "unklar", "unknown", "n/a", "offen")
 NEEDS = {
     "status:blocked": ("missing", "owner", "next"),
     "status:merged-awaiting-evidence": ("missing", "evidence", "owner", "next"),
-    "status:accepted": ("evidence",),
+    "status:accepted": ("evidence", "missing"),
 }
 REF = re.compile(r"#\d+|https://github\.com/\S+|comment \d+")
 
@@ -56,10 +56,11 @@ class Finding:
 
 def parse_block(body: str):
     """The fields of a status block, or None if the body is not one."""
-    if not body.lstrip().startswith(MARKER):
+    body = body.lstrip()
+    if not body.startswith(MARKER):
         return None
     out = {}
-    for line in body.splitlines()[1:]:
+    for line in body[len(MARKER):].splitlines():
         m = re.match(r"\s*([A-Za-z]+)\s*:\s*(.*)$", line)
         if m and m.group(1).lower() in FIELDS:
             out[m.group(1).lower()] = m.group(2).strip()
@@ -116,26 +117,30 @@ def check_issue(issue: dict, trusted: str, open_pr_refs=frozenset()):
         for k in need:
             if _vague(block.get(k)):
                 err(f"vague-{k}", f"{s}: field {k.capitalize()} missing or vague")
+            elif k == "missing" and s != "status:accepted" and block[k].strip().lower() in NOTHING:
+                err("nothing-missing", f"{s} but Missing says nothing is missing")
         if "owner" in need and not _vague(block.get("owner")) and block["owner"].split()[0].lower().strip(",;") not in OWNERS:
             err("unknown-owner", f"Owner must start with one of {', '.join(OWNERS)}")
         if "evidence" in need and not _vague(block.get("evidence")) and not REF.search(block["evidence"]):
             err("evidence-without-link", "Evidence names no issue, PR, comment or link")
-        if s == "status:accepted" and (block.get("missing") or "none").strip().lower() not in NOTHING:
+        if s == "status:accepted" and not _vague(block.get("missing")) and block["missing"].strip().lower() not in NOTHING:
             err("accepted-with-gaps", "accepted, but Missing is not empty")
     if s == "status:in-review" and n not in open_pr_refs:
         err("review-without-pr", "status:in-review but no open PR names this issue")
-    if s in ("status:ready", "status:in-progress", "status:blocked") and n in open_pr_refs:
+    if s in ("status:ready", "status:in-progress") and n in open_pr_refs:
         f.append(Finding(n, "warning", "pr-open", f"an open PR names this issue, status is {s}"))
     return f
 
 
 def pr_refs(prs) -> frozenset:
-    """Issue numbers an open PR names: #N in its title, or "closes/fixes/part of/Teil von #N" in its body."""
+    """Issue numbers an open PR names: #N in its title, or a list "#N, #M" after
+    closes/fixes/resolves/refs/part of/Teil von in its body."""
     refs = set()
     for p in prs:
         refs.update(int(x) for x in re.findall(r"#(\d+)", p.get("title") or ""))
-        refs.update(int(x) for x in re.findall(r"(?i)(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|part of|teil von)\s+#(\d+)",
-                                                  p.get("body") or ""))
+        for m in re.finditer(r"(?i)(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs?|part of|teil von)\s+"
+                             r"(#\d+(?:\s*(?:,|and|und)\s*#\d+)*)", p.get("body") or ""):
+            refs.update(int(x) for x in re.findall(r"#(\d+)", m.group(1)))
     return frozenset(refs)
 
 
