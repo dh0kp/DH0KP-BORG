@@ -7,7 +7,7 @@
         --manifest contracts/nodes/borg-01-wifi-telemetry.json \\
         --telemetry-key-file ~/.config/borg/node.key \\
         --core-node-id BORG-01 --core-key-file ~/.config/borg/core-node.key \\
-        [--core-url http://127.0.0.1:8740] [--min-interval 10] [--seconds 0]
+        [--core-url http://127.0.0.1:8740] [--min-interval 3] [--seconds 0]
 
 Receives only; sends nothing to the node. Talks to a core on loopback only.
 Registers telemetry-only manifests (no guard, no tx or actuator capability).
@@ -41,13 +41,17 @@ def main(argv=None) -> int:
     ap.add_argument("--core-key-file", required=True)
     ap.add_argument("--core-url", default="http://127.0.0.1:8740")
     ap.add_argument("--port", type=int, default=PORT)
-    ap.add_argument("--min-interval", type=float, default=10.0)
+    ap.add_argument("--min-interval", type=float, default=3.0,
+                    help="seconds between heartbeats; keep min-interval + 4 below the core TTL (default 10)")
     ap.add_argument("--seconds", type=float, default=0, help="stop after this time (0: run)")
     a = ap.parse_args(argv)
     try:
         manifest = json.loads(pathlib.Path(a.manifest).read_text(encoding="utf-8"))
-        rx = Receiver(hex_key(a.telemetry_key_file, "telemetry key"))
-        client = NodeClient(a.core_node_id, hex_key(a.core_key_file, "core node key"), a.core_url)
+        tkey, ckey = hex_key(a.telemetry_key_file, "telemetry key"), hex_key(a.core_key_file, "core node key")
+        if tkey == ckey:
+            raise ValueError("telemetry key and core node key must differ")
+        rx = Receiver(tkey)
+        client = NodeClient(a.core_node_id, ckey, a.core_url)
         bridge = Bridge(client, a.node, manifest, time.monotonic, a.min_interval)
     except (OSError, ValueError, KeyringError, BridgeError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -68,8 +72,8 @@ def main(argv=None) -> int:
         try:
             if bridge.handle(msg):
                 sent += 1
-        except OSError as e:                 # core down: keep receiving, try again later
-            print(f"{time.strftime('%H:%M:%S')} core unreachable: {e}", flush=True)
+        except (OSError, ValueError) as e:   # core down or no JSON answer: keep receiving, try later
+            print(f"{time.strftime('%H:%M:%S')} core unreachable or bad answer: {e}", flush=True)
             continue
         if bridge.log:
             kind, status = bridge.log[-1]

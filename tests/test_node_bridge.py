@@ -116,6 +116,27 @@ class BridgeAgainstCore(unittest.TestCase):
         self.assertIs(self.reg.health("BORG-01-WIFI", 100.0), Health.OK)
         self.assertIs(self.reg.health("BORG-01-WIFI", 200.0), Health.STALE)   # no telemetry, goes stale
 
+    def test_defaults_keep_the_module_ok_with_the_default_ttl(self):
+        reg = Registry()                                    # default TTL of the core
+        clk = Clock(0.0)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = pathlib.Path(d.name) / "k.json"
+        p.write_text(json.dumps({"format": "borg.core.node-keys", "version": "0.1",
+                                 "nodes": {"BORG-01": {"key_hex": KEY.hex(), "modules": ["BORG-01-WIFI"]}}}))
+        os.chmod(p, 0o600)
+        srv = CoreServer(reg, clock=clk, lock=threading.Lock(), keyring=NodeKeyring.load(p)).start()
+        self.addCleanup(srv.stop)
+        host, port = srv.address
+        b = Bridge(NodeClient("BORG-01", KEY, f"http://{host}:{port}"), NODE, WIFI, clk)   # default interval
+        lost = {7, 19, 20}                                  # also two datagrams in a row
+        for seq in range(1, 40):
+            clk.t = seq * 2.0
+            if seq not in lost:
+                b.handle(hb(seq))
+            if seq > 1:
+                self.assertIs(reg.health("BORG-01-WIFI", clk.t), Health.OK, seq)
+
     def test_foreign_module_is_refused_by_the_core(self):
         other = copy.deepcopy(WIFI)
         other["module"]["id"] = "BORG-99"
@@ -130,6 +151,7 @@ class ToolRules(unittest.TestCase):
         self.assertNotIn("sendto", src)
         self.assertIn("NodeClient(", src)            # NodeClient refuses non-loopback URLs
         self.assertIn("_read_private(", src)         # key files: mode 600, outside the repo
+        self.assertIn("must differ", src)
 
 
 if __name__ == "__main__":

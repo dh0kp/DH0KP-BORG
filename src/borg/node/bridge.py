@@ -43,7 +43,7 @@ class Bridge:
     node: str                         # node id in the telemetry, e.g. borg-4f7e04
     manifest: dict
     clock: object                     # monotonic seconds
-    min_interval_s: float = 10.0
+    min_interval_s: float = 3.0       # + 2 s HB period + one lost datagram < core TTL (10 s)
     module_id: str = field(init=False)
     registered: bool = field(default=False, init=False)
     last_sent: float = field(default=None, init=False)
