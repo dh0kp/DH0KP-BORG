@@ -5,7 +5,8 @@
 
     python3 tools/node_listen.py --key-file ~/.config/borg/node.key [--seconds 30]
 
-Prints every correctly signed, non-replayed line; counts the rest.
+Prints every correctly signed, non-replayed line; counts the rest. At the end one
+line per node and boot: received, lost (gaps in seq) and the seq range.
 """
 import argparse
 import pathlib
@@ -15,7 +16,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from borg.node.telemetry import MAX_DATAGRAM, PORT, Receiver  # noqa: E402
+from borg.node.telemetry import MAX_DATAGRAM, PORT, LinkStats, Receiver  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -30,6 +31,7 @@ def main(argv=None) -> int:
     s.settimeout(1.0)
     end = time.monotonic() + a.seconds if a.seconds else None
     ok = 0
+    stats = LinkStats()
     while end is None or time.monotonic() < end:
         try:
             data, _ = s.recvfrom(MAX_DATAGRAM + 1)
@@ -38,8 +40,12 @@ def main(argv=None) -> int:
         msg = rx.accept(data)
         if msg:
             ok += 1
+            stats.add(msg)
             print(f"{time.strftime('%H:%M:%S')} {msg['node']} seq={msg['seq']} {msg['payload']}", flush=True)
     print(f"accepted {ok}, rejected {rx.rejected}")
+    for b in stats.summary():
+        print(f"boot {b['node']} {b['boot']}: received {b['received']}, lost {b['lost']}, "
+              f"seq {b['first_seq']}..{b['last_seq']}")
     return 0 if ok else 1
 
 
