@@ -12,13 +12,14 @@ Status: proposed (#22, #130). The operator asked for Wi-Fi on 2026-12-26 so that
    `BORG/1 node=<borg-xxxxxx> boot=<8 hex, random per boot> seq=<n, from 1 per boot> <line> mac=<64 hex>`.
    `mac` is HMAC-SHA256 with a 32-byte key over everything before ` mac=`. A later incompatible format gets a new first word.
 3. **Why not `NodeClient` and N16 now:** that needs a core endpoint reachable from the LAN, with authentication and replay rules for that path. That belongs to #1/#2 and gets its own ADR. `BORG/1` carries the existing console lines unchanged, so `borg.fwlog` and later an adapter to `Registry.heartbeat` can use them. This ADR does not satisfy N16.
-4. **Provisioning (N6):** only on the USB console, only in UNPROVISIONED. `PROV CLEAR` on the USB console is the local factory reset; a second `PROV` without it is refused (`need=clear`). WPA2 with an 8 to 63 byte passphrase only; open networks are refused.
+4. **Provisioning (N6):** only on the USB console, only in UNPROVISIONED. `PROV CLEAR` on the USB console is the local factory reset (whole NVS partition, see Limits); a second `PROV` without it is refused (`need=clear`). WPA2 with an 8 to 63 byte passphrase only; open networks are refused.
 5. **Sending never blocks the keying task:** console lines are copied into a queue; a separate low-priority task signs and sends. A full queue drops the telemetry line, never the console line.
 
 ## Limits (accepted for stage 1)
 - **Replays:** the receiver (`borg.node.telemetry.Receiver`) keeps the last `seq` per node and boot id in memory only. After a restart of the receiver, old datagrams of a still-running boot are accepted once each. Telemetry is display only, nothing acts on it.
 - **Confidentiality:** the datagrams are signed, not encrypted. Anyone on the LAN can read HB, PTT and RXD lines (the radio's TXD bytes).
-- **Storage:** NVS is not encrypted (no flash encryption, the eFuses stay untouched). SSID, passphrase and key lie in clear text in the node's flash; whoever has the board can read them.
+- **Storage:** NVS is not encrypted (no flash encryption, the eFuses stay untouched). SSID, passphrase and key lie in clear text in the node's flash, in namespace `borg`; whoever has the board can read them. The Wi-Fi driver keeps its own copy in RAM only (`esp_wifi_set_storage(WIFI_STORAGE_RAM)`, `CONFIG_ESP_WIFI_NVS_ENABLED=n`), and the PHY calibration is not stored (`CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`).
+- **Factory reset:** `PROV CLEAR` erases the whole NVS partition, also remains in `nvs.net80211` or `phy` from earlier images (0.4.0 and 0.4.1 let the driver store its copy). The firmware also erases the partition at boot when `nvs_flash_init` reports it full or in a newer format. Erasing marks flash pages as erased; whether every copy is gone on BORG-01 is not checked on the bench yet.
 - **Not measured:** the stack use of the tasks and the PTT timing with Wi-Fi active. Until a bench run with Wi-Fi shows them, they are unproven.
 
 ## Consequences

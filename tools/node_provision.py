@@ -26,7 +26,12 @@ from borg.radio_tx import SerialLink  # noqa: E402
 
 def load_or_create_key(path: pathlib.Path) -> bytes:
     if path.exists():
-        return bytes.fromhex(path.read_text().strip())
+        if path.stat().st_mode & 0o077:
+            raise SystemExit(f"{path}: readable by others, expected mode 600")
+        key = bytes.fromhex(path.read_text().strip())
+        if len(key) != 32:
+            raise SystemExit(f"{path}: expected a 32-byte key")
+        return key
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = secrets.token_bytes(32)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -39,7 +44,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", required=True)
     ap.add_argument("--key-file", default=str(pathlib.Path.home() / ".config/borg/node.key"))
-    ap.add_argument("--clear", action="store_true", help="erase Wi-Fi settings and key on the node")
+    ap.add_argument("--clear", action="store_true", help="factory reset: erase the whole NVS partition of the node (Wi-Fi settings and key)")
     a = ap.parse_args(argv)
     if a.clear:
         line = "PROV CLEAR"

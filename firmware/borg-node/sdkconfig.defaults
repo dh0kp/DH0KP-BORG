@@ -7,6 +7,10 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../hardware/boards/examples/esp32-classic-4m-ota.partitions.csv"
 # Bluetooth off. Wi-Fi only after USB provisioning (#22, wifi.c).
 CONFIG_BT_ENABLED=n
+# Wi-Fi credentials only in NVS namespace "borg" (ADR-0015): the driver keeps its copy
+# in RAM, and the PHY calibration is done at every boot instead of being stored.
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
 # No PSRAM on this board profile.
 CONFIG_SPIRAM=n
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y

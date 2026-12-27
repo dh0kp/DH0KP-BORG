@@ -73,6 +73,13 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertIn("need=clear", WIFI_C)
         self.assertIn("if (opened) {", WIFI_C)
         self.assertIn("xQueueSend(s_q, item, 0)", WIFI_C)
+        # second review: the driver keeps SSID/PSK in RAM, CLEAR erases the whole partition
+        self.assertIn("esp_wifi_set_storage(WIFI_STORAGE_RAM)", WIFI_C)
+        clear = WIFI_C[WIFI_C.index('if (strcmp(line + 5, "CLEAR") == 0)'):]
+        self.assertIn("nvs_flash_erase()", clear[:400])
+        cfg = (ROOT / "firmware/borg-node/sdkconfig.defaults").read_text()
+        self.assertIn("CONFIG_ESP_WIFI_NVS_ENABLED=n", cfg)
+        self.assertIn("CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n", cfg)
         send = WIFI_C[WIFI_C.index("void wifi_send("):WIFI_C.index("uint32_t wifi_dropped")]
         self.assertNotIn("sendto", send)
         self.assertNotIn("hmac", send.lower())
@@ -95,7 +102,7 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertNotIn("PTT", WIFI_C)
 
     def test_log_check_accepts_wifi_not_bluetooth(self):
-        good = ("BORG BOOT fw=0.4.1 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
+        good = ("BORG BOOT fw=0.4.2 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "
                 "flash=4194304 reset=1 radio=wifi gpio_out=ptt_od:27 rxd=35@9600")
         bt = good.replace("radio=wifi", "radio=bt")
         problems = lambda boot: [p for p in fwlog._check(boot + "\n", {}, "") if "radio" in p]  # noqa: E731

@@ -19,6 +19,10 @@
 //   UNPROVISIONED; PROV CLEAR on the USB console is the local factory reset).
 // - WPA2 only: an open network is refused. NVS is not encrypted, so SSID, PSK
 //   and key lie in clear text in the flash of the node (ADR-0015).
+// - Only namespace "borg" holds them: the Wi-Fi driver keeps its copy in RAM
+//   (esp_wifi_set_storage(WIFI_STORAGE_RAM), CONFIG_ESP_WIFI_NVS_ENABLED=n) and
+//   the PHY calibration is not stored. "PROV CLEAR" erases the whole NVS
+//   partition, so remains of older images (nvs.net80211, phy) go too.
 // - Broadcast to UDP port BORG_UDP_PORT, so no host address is configured.
 // - Nothing received from the network is acted on: no socket is read.
 #include "wifi.h"
@@ -46,7 +50,7 @@
 #define TLM_LINE_MAX 260
 #define QUEUE_LEN 8
 
-static bool s_up, s_prov;
+static volatile bool s_up, s_prov;     /* set by callbacks, read by other tasks */
 static int s_sock = -1;
 static uint8_t s_key[KEY_LEN];
 static size_t s_key_len;
@@ -140,6 +144,7 @@ void wifi_start(void)
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&cfg);
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);       /* the driver never writes SSID/PSK to NVS */
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
     wifi_config_t wc = {0};
@@ -176,10 +181,12 @@ bool wifi_console_line(const char *line)
         return true;
     }
     if (strcmp(line + 5, "CLEAR") == 0) {
-        nvs_erase_all(h);
-        nvs_commit(h);
         nvs_close(h);
-        printf("BORG PROV result=cleared restart=yes\n");
+        if (s_prov) {
+            esp_wifi_stop();
+        }
+        bool ok = nvs_flash_erase() == ESP_OK;       /* whole NVS partition: the factory reset of N6 */
+        printf("BORG PROV result=%s restart=yes\n", ok ? "cleared" : "failed reason=erase");
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
     }

@@ -4,7 +4,7 @@
 
 The firmware (firmware/borg-node) prints, after each boot:
 
-  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off gpio_out=none|ptt_od:27
+  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off|wifi gpio_out=none|ptt_od:27
   BORG PART name=.. type=N subtype=N offset=0x.. size=0x..     (one per partition)
   BORG HB n=N up_ms=N heap=N [rxd_bytes=N]                    (every 2 s)
   BORG PTT ... / BORG RXD ...                                  (0.3.x: PTT state, radio TXD bytes; not checked)

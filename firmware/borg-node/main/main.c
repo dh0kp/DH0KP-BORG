@@ -22,8 +22,9 @@
 // What it never does: it initialises no Bluetooth, no Wi-Fi unless
 // provisioned, reads no network socket, configures no GPIO as a push-pull
 // output (GPIO27 open-drain only, for PTT as above; UART1 gets no TX pin,
-// GPIO35 is input-only), writes no flash or eFuse. NVS is written only by a
-// PROV line on the USB console. Integers only in the output, so a host-side
+// GPIO35 is input-only), writes no flash or eFuse. NVS is written by a PROV
+// line on the USB console, and erased (whole partition) by PROV CLEAR or at
+// boot when nvs_flash_init reports a full or newer-format partition. Integers only in the output, so a host-side
 // parser needs no float handling.
 #include <inttypes.h>
 #include <stdio.h>
