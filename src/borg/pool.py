@@ -10,7 +10,9 @@ state. `validate(doc)` returns a list of problems (empty = valid):
 - claims name a repo issue (owner/repo#n). Firm claims (provisional false) hold
   exactly the units that are reserved or in use, so every held unit has a holder
   and nothing else is held firmly. Provisional claims (reservation on future
-  arrival, #144 C) may only use units still ordered. With a known quantity all
+  arrival, #144 C) may only use units that are ordered or arrived but not yet
+  qualified, so a claim stays provisional through arrival until QA
+  (docs/HARDWARE_POOL.md). With a known quantity all
   claims together never exceed it, so ordered material cannot be overbooked;
 - no MAC address, IPv4 address, device path or serial number anywhere, because
   the register is public.
@@ -117,7 +119,7 @@ def validate(doc) -> list[str]:
             p.append(f"{w}: claims must be a list")
             continue
         held = sum(counts.get(s, 0) for s in HELD)
-        ordered = counts.get("ordered", 0)
+        pending = counts.get("ordered", 0) + counts.get("arrived-unverified", 0)
         firm = provisional = 0
         for j, c in enumerate(claims):
             cw = f"{w}: claims[{j}]"
@@ -140,8 +142,9 @@ def validate(doc) -> list[str]:
                 firm += n
         if firm != held:
             p.append(f"{w}: firm claims hold {firm} units, but {held} are reserved or in use")
-        if provisional > ordered:
-            p.append(f"{w}: provisional claims want {provisional} units, only {ordered} still ordered")
+        if provisional > pending:
+            p.append(f"{w}: provisional claims want {provisional} units, only {pending} "
+                     "ordered or arrived-unverified")
         if q != "unknown" and _count(q) and firm + provisional > q:
             p.append(f"{w}: claims want {firm + provisional} units, quantity is {q}")
     for s in _strings(doc):
