@@ -1,0 +1,18 @@
+{
+  "format": "borg.guard-profile",
+  "version": "0.1",
+  "station": "k1-adapter-example",
+  "tick_s": 0.5,
+  "tx": {
+    "arm_timeout_s": 300,
+    "tx_timeout_s": 14,
+    "link_timeout_s": 2,
+    "lockout_on_tx_timeout": true
+  },
+  "radio_tot_s": 15,
+  "sources": {
+    "radio_tot_s": "assumed: upper bound from ADR-0013 (operator contract); the TOT actually set on the radio is not verified by the lane. A station with a shorter TOT must lower tx_timeout_s.",
+    "tx_timeout_s": "derived: tx_timeout_s + tick_s < radio_tot_s (docs/GUARD.md)"
+  },
+  "notes": "Example profile for the K1 adapter of ADR-0013. Consistent configuration only: not a TX release and not a measurement."
+}
