@@ -47,8 +47,17 @@ Short identifier fields (`mode`, `repeater_id`, `source`, `rst_sent`, `rst_rcvd`
 
 The CLI is a **local tool for the station operator**. Access is limited by the database file permissions, not by RBAC. Checks per user exist only through `borg.identity.authz` (`readable_entries`, `export_log`).
 
+## DXCC hint from CTY.DAT (#31)
+`borg.logbook.cty` and `tools/dxcc_hint.py --cty FILE CALL …` give a DXCC entity **hint** for a callsign. The source is the AD1C Country Files (https://www.country-files.com/, CTY.DAT format), as decided by the operator in #31. The file is **not** in this repository: the operator or host keeps a current copy locally and passes its path. Tests use an invented table only.
+
+- Exact entries (`=CALL`) win, then the longest prefix; CQ/ITU zone overrides are used.
+- Portable forms: `/P`, `/M`, `/QRP` and similar are ignored; with `DL/G4ABC` or `G4ABC/DL` the shorter part decides. Two parts of equal length are ambiguous and give no hint.
+- `/MM` and `/AM` (maritime and aeronautical mobile) belong to no DXCC entity and give no hint. Records with `*` (e.g. WAE-only) are marked as not a DXCC entity.
+- Each hint names its source: the file's version (`=VERyyyymmdd`) and sha256.
+- A prefix says which administration issued the callsign, not where the station is. Without a file or a match the entity stays unknown.
+
 ## Not yet included
-DXCC, prefix and country catalogue with sources and licences, and statistics by country/DXCC; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+Storing the DXCC hint in the logbook, and statistics by country/DXCC; comparing it with ADIF `DXCC`/`COUNTRY`; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 

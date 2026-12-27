@@ -12,7 +12,7 @@ from borg.logbook.cty import CtyError, CtyTable  # noqa: E402
 
 SAMPLE = """\
 Testland:                 14:  28:  EU:   50.00:    -8.00:    -1.0:  QA:
-    QA,QB,QC(15)[29],=QZ9SPECIAL;
+    QA,QB,QC(15)[29],=QZ9SPECIAL,=VER20261224;
 Testland Island:          14:  27:  EU:   51.00:    -9.00:    -1.0:  QA0I:
     QA0I,=QA0XYZ;
 Not An Entity:            15:  28:  EU:   45.00:    -7.00:    -1.0:  *QX:
@@ -42,7 +42,10 @@ class CtyTests(unittest.TestCase):
         self.assertEqual(self.t.lookup("QX1AB/P").entity.name, "Not An Entity")
         self.assertEqual(self.t.lookup("QA0I/QX1AB").entity.name, "Testland Island")  # prefix part decides
         self.assertEqual(self.t.lookup("QX1AB/QA").entity.name, "Testland")
-        self.assertEqual(self.t.lookup("QA1AB/MM").entity.name, "Testland")
+        self.assertIsNone(self.t.lookup("QA1AB/MM"))                  # maritime mobile: no entity
+        self.assertIsNone(self.t.lookup("QA1AB/AM"))                  # aeronautical mobile
+        self.assertIsNone(self.t.lookup("QA1AB/QX2CD"))               # equal length: ambiguous
+        self.assertEqual(self.t.lookup("QA1AB/M").entity.name, "Testland")
 
     def test_non_dxcc_and_unknown(self):
         self.assertFalse(self.t.lookup("QX1AB").entity.dxcc)
@@ -57,14 +60,22 @@ class CtyTests(unittest.TestCase):
         self.addCleanup(d.cleanup)
         p = pathlib.Path(d.name) / "cty.dat"
         p.write_text(SAMPLE)
-        self.assertEqual(CtyTable.load(p).lookup("QA1A").entity.prefix, "QA")
+        t = CtyTable.load(p)
+        h = t.lookup("QA1A")
+        self.assertEqual(h.entity.prefix, "QA")
+        self.assertEqual(t.version, "20261224")
+        self.assertIn("version 20261224, sha256 ", h.source)
+        with self.assertRaises(CtyError):
+            CtyTable.load(d.name)                                     # not a regular file
 
 
 class ToolTests(unittest.TestCase):
     def test_tool(self):
         import contextlib
         import io
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+        tools = str(pathlib.Path(__file__).resolve().parents[1] / "tools")
+        sys.path.insert(0, tools)
+        self.addCleanup(sys.path.remove, tools)
         import dxcc_hint
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -73,7 +84,11 @@ class ToolTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(dxcc_hint.main(["--cty", str(p), "QA1AB", "ZZ1ZZ"]), 1)
+        self.assertIn("version 20261224", err.getvalue())
+        err2 = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err2):
             self.assertEqual(dxcc_hint.main(["--cty", str(p) + ".missing", "QA1AB"]), 2)
+        self.assertIn("not proof", err2.getvalue())
         self.assertIn("QA1AB\tTestland", out.getvalue())
         self.assertIn("ZZ1ZZ\tunknown", out.getvalue())
         self.assertIn("not proof", err.getvalue())
