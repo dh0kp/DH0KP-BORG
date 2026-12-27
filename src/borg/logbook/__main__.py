@@ -38,7 +38,7 @@ def _add(lb: Logbook, args, kind: Kind) -> int:
     e = Entry(kind=kind, start_utc=args.utc, end_utc=args.end_utc, rx_mhz=args.freq_mhz,
               mode=args.mode.upper(), call_raw=args.call or None, path=Path(args.path),
               repeater_id=args.repeater_id, notes=args.note, source="manual",
-              owner_id=args.owner)
+              owner_id=args.owner, locator=args.locator, own_locator=args.own_locator)
     e = e.validated()
     dup = lb.find_duplicate(e)
     if dup and not args.allow_duplicate:
@@ -152,6 +152,8 @@ def main(argv=None) -> int:
         p.add_argument("--call", required=(name == "add-swl"), help="heard callsign (swl only)")
         p.add_argument("--path", default=Path.UNKNOWN.value, choices=[x.value for x in Path])
         p.add_argument("--repeater-id")
+        p.add_argument("--locator", help="locator of the heard station, 4/6 characters, only if known")
+        p.add_argument("--own-locator", help="own locator, 4/6 characters")
         p.add_argument("--note")
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")

@@ -24,6 +24,9 @@ PROGRAM_ID = "BORG"
 _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF",
              "MODE", "RST_SENT", "RST_RCVD", "SWL", "APP_BORG_PATH",
              "APP_BORG_REPEATER_ID"}  # FREQ/FREQ_RX per record kind; PROP_MODE kept in extra
+# GRIDSQUARE / MY_GRIDSQUARE become locator / own_locator only as 4 or 6 characters;
+# other lengths (ADIF allows 2 and 8) stay verbatim in extra.
+_GRID = {"GRIDSQUARE": "locator", "MY_GRIDSQUARE": "own_locator"}
 _FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # Path -> ADIF PROP_MODE. DIRECT/UNKNOWN set none: no propagation is claimed.
 _PROP_MODE = {Path.REPEATER: "RPT", Path.NETWORK_LINKED: "INTERNET"}
@@ -129,6 +132,9 @@ def export(entries, include_unconfirmed_machine: bool = False) -> str:
         f.append(_field("APP_BORG_PATH", e.path.value))  # never pass network-linked off as RF
         if e.repeater_id:
             f.append(_field("APP_BORG_REPEATER_ID", e.repeater_id))
+        for name, attr in _GRID.items():
+            if getattr(e, attr):
+                f.append(_field(name, getattr(e, attr)))
         if e.kind is Kind.SWL:
             f.append(_field("SWL", "Y"))
         else:
@@ -210,7 +216,14 @@ def record_to_entry(r: dict) -> Entry:
                              f"({derived})")
         used.add("BAND")
     path = _path_from_record(r)
+    grids = {}
+    for name, attr in _GRID.items():
+        v = (r.get(name) or "").strip()
+        if len(v) in (4, 6):
+            grids[attr] = v
+            used.add(name)
     return Entry(
+        **grids,
         kind=Kind.SWL if swl else Kind.QSO_CANDIDATE,
         call_raw=r.get("CALL"),
         own_call=r.get("STATION_CALLSIGN") or None,

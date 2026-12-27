@@ -255,12 +255,13 @@ class AdifTests(unittest.TestCase):
 
     def test_unknown_fields_preserved(self):
         text = ("hdr <ADIF_VER:5>3.1.4 <EOH>\n<CALL:6>Q3TEST <QSO_DATE:8>20261227 <TIME_ON:4>1900 "
-                "<BAND:4>70cm <MODE:2>FM <MY_GRIDSQUARE:4>AA00 <QSL_RCVD:1>Y <EOR>\n")
+                "<BAND:4>70cm <MODE:2>FM <MY_RIG:4>TEST <MY_GRIDSQUARE:4>AA00 <QSL_RCVD:1>Y <EOR>\n")
         lb = Logbook()
         adif.import_into(lb, text)
         e = lb.entries()[0]
         self.assertIs(e.kind, Kind.QSO_CANDIDATE)
-        self.assertEqual(e.extra, {"BAND": "70cm", "MY_GRIDSQUARE": "AA00", "QSL_RCVD": "Y"})
+        self.assertEqual(e.extra, {"BAND": "70cm", "MY_RIG": "TEST", "QSL_RCVD": "Y"})
+        self.assertEqual(e.own_locator, "AA00")  # MY_GRIDSQUARE is mapped (#31)
         self.assertFalse(e.qsl_rcvd)  # a foreign QSL flag does not confirm anything here
         lb.close()
 
