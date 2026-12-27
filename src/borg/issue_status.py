@@ -15,7 +15,9 @@ owner; the lane posts as that account) that starts with ``<!-- borg-status -->``
     Next: receive one signed datagram with tools/node_listen.py
     Question: (only with needs:operator-decision)
 
-The latest status block of an issue counts. Comments by anyone else are data
+Every block needs ``Missing:``: ``none`` only for accepted, a real gap for
+blocked and merged-awaiting-evidence (``nothing-missing`` otherwise). The
+latest status block of an issue counts. Comments by anyone else are data
 and never satisfy the check. Pure functions over plain dicts, so the check runs
 offline on a JSON export; ``tools/issue_status.py`` fetches the live state.
 """
@@ -76,8 +78,12 @@ def latest_block(issue: dict, trusted: str):
     return None
 
 
+def _norm(text) -> str:
+    return (text or "").strip().lower().rstrip(".")
+
+
 def _vague(text) -> bool:
-    return (text or "").strip().lower().rstrip(".") in VAGUE
+    return _norm(text) in VAGUE
 
 
 def check_issue(issue: dict, trusted: str, open_pr_refs=frozenset()):
@@ -117,13 +123,13 @@ def check_issue(issue: dict, trusted: str, open_pr_refs=frozenset()):
         for k in need:
             if _vague(block.get(k)):
                 err(f"vague-{k}", f"{s}: field {k.capitalize()} missing or vague")
-            elif k == "missing" and s != "status:accepted" and block[k].strip().lower() in NOTHING:
+            elif k == "missing" and s != "status:accepted" and _norm(block[k]) in NOTHING:
                 err("nothing-missing", f"{s} but Missing says nothing is missing")
         if "owner" in need and not _vague(block.get("owner")) and block["owner"].split()[0].lower().strip(",;") not in OWNERS:
             err("unknown-owner", f"Owner must start with one of {', '.join(OWNERS)}")
         if "evidence" in need and not _vague(block.get("evidence")) and not REF.search(block["evidence"]):
             err("evidence-without-link", "Evidence names no issue, PR, comment or link")
-        if s == "status:accepted" and not _vague(block.get("missing")) and block["missing"].strip().lower() not in NOTHING:
+        if s == "status:accepted" and not _vague(block.get("missing")) and _norm(block["missing"]) not in NOTHING:
             err("accepted-with-gaps", "accepted, but Missing is not empty")
     if s == "status:in-review" and n not in open_pr_refs:
         err("review-without-pr", "status:in-review but no open PR names this issue")
@@ -138,7 +144,7 @@ def pr_refs(prs) -> frozenset:
     refs = set()
     for p in prs:
         refs.update(int(x) for x in re.findall(r"#(\d+)", p.get("title") or ""))
-        for m in re.finditer(r"(?i)(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs?|part of|teil von)\s+"
+        for m in re.finditer(r"(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs?|part of|teil von)\s+"
                              r"(#\d+(?:\s*(?:,|and|und)\s*#\d+)*)", p.get("body") or ""):
             refs.update(int(x) for x in re.findall(r"#(\d+)", m.group(1)))
     return frozenset(refs)
