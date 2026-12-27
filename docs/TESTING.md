@@ -25,5 +25,5 @@ python3 tools/validate_manifest.py contracts/examples/*.json
 2. Claim an issue in a comment before starting. Then work in one small branch `<type>/<issue>-<slug>` per coherent change.
 3. Each PR links its issue, lists test commands and results, separates simulation from bench evidence and states safety impact, documentation/website impact (#25) and remaining gaps.
 4. Blocked work records the missing input, the owner and the next step (same fields as the manifest `blocker`), then moves on to another ready issue.
-5. Physical acceptance is declared only with bench evidence. Otherwise the issue stays marked *awaiting bench evidence*.
+5. Physical acceptance is declared only with bench evidence. Otherwise the issue stays `status:merged-awaiting-evidence` (the status model and the status block are in AGENTS.md; `tools/issue_status.py` checks them).
 6. Cross-module decisions go into an ADR under `docs/adr/`.
