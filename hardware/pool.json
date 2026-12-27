@@ -1,0 +1,218 @@
+{
+  "format": "borg.hardware-pool",
+  "version": "0.1",
+  "updated": "2026-12-27",
+  "entry_point": "dh0kp/DH0KP-BORG#144",
+  "note": "Public register: no MAC, serial numbers, device paths, private locations or keys. Ordered material is plannable, not usable. A request is not a reservation.",
+  "lots": [
+    {
+      "id": "ESP32-CLASSIC-4M-UFL",
+      "name": "ESP32-D0WD-V3 v3.1, 40 MHz, 4 MB flash",
+      "quantity": 2,
+      "states": {
+        "in-use": 2
+      },
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "Both boards claimed. Second board: same chip/flash profile per operator, own board QA required.",
+      "claims": [
+        {
+          "by": "dh0kp/DH0KP-BORG#23",
+          "quantity": 1,
+          "provisional": false
+        },
+        {
+          "by": "dh0kp/JAR-JAR#15",
+          "quantity": 1,
+          "provisional": false
+        }
+      ],
+      "assets": [
+        "BORG-01"
+      ]
+    },
+    {
+      "id": "BREAKOUT-CLASSIC",
+      "name": "Classic ESP32 breakout boards",
+      "quantity": "unknown",
+      "states": {
+        "in-use": 1
+      },
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "Stock exists, quantity to be checked; one reserved with BORG-01.",
+      "claims": [
+        {
+          "by": "dh0kp/DH0KP-BORG#23",
+          "quantity": 1,
+          "provisional": false
+        }
+      ]
+    },
+    {
+      "id": "HELTEC-S3-V3V4",
+      "name": "Heltec ESP32-S3 V3/V4",
+      "quantity": "unknown",
+      "states": {},
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "Count and revision per device to be reconciled; existing church and other roles are not reassigned."
+    },
+    {
+      "id": "RPI-MIX",
+      "name": "Raspberry Pi (incl. Pi 1)",
+      "quantity": "unknown",
+      "states": {},
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "Exact types and counts to be checked."
+    },
+    {
+      "id": "USB-AUDIO",
+      "name": "USB sound card(s)",
+      "quantity": "unknown",
+      "states": {},
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "USB AF receive path reported in BORG #23; free quantity unknown."
+    },
+    {
+      "id": "LAB-SCOPE-CO601",
+      "name": "HANMATEK CO601",
+      "quantity": 1,
+      "states": {
+        "arrived-unverified": 1
+      },
+      "source": "#144 A (operator statement 2026-12-27)",
+      "notes": "Available per operator; qualification in #127. No RF or safety acceptance follows from it.",
+      "assets": [
+        "BORG-LAB-01"
+      ]
+    },
+    {
+      "id": "ADC-AD7606",
+      "name": "Lobamop AD7606, 8 simultaneous inputs, 16 bit",
+      "quantity": 2,
+      "states": {
+        "ordered": 2
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked."
+    },
+    {
+      "id": "MCU-S3-N16R8",
+      "name": "ESP32-S3 DevKitC-1 N16R8 with 44-pin screw-terminal breakout",
+      "quantity": 2,
+      "states": {
+        "ordered": 2
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Candidates in #144 D, no allocation."
+    },
+    {
+      "id": "DAC-PCM5102",
+      "name": "PCM5102(A) I2S stereo DAC with 3.5 mm line out",
+      "quantity": 3,
+      "states": {
+        "ordered": 3
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Exact variant, straps and supply to be checked. Not an ADC."
+    },
+    {
+      "id": "ISO-PC817-MOD",
+      "name": "PC817 1-channel isolation/driver board",
+      "quantity": 4,
+      "states": {
+        "ordered": 4
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Schematic, 3.3 V drive, actual isolation and output logic to be checked."
+    },
+    {
+      "id": "ISO-PC817C",
+      "name": "PC817C DIP-4 optocoupler, loose",
+      "quantity": 100,
+      "states": {
+        "ordered": 100
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Arrival and identification pending."
+    },
+    {
+      "id": "XFMR-EI14",
+      "name": "600:600 ohm 1:1 audio coupling transformer",
+      "quantity": 5,
+      "states": {
+        "ordered": 5
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Frequency response, distortion and isolation to be checked; not for mains voltage."
+    },
+    {
+      "id": "PASS-TRIM3296",
+      "name": "3296W trimmer assortment, 12 values",
+      "quantity": 60,
+      "states": {
+        "ordered": 60
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Arrival and identification pending."
+    },
+    {
+      "id": "PASS-IND",
+      "name": "Colour-band inductor assortment, 20 values 10 uH-10 mH",
+      "quantity": 200,
+      "states": {
+        "ordered": 200
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Current and RF properties to be checked."
+    },
+    {
+      "id": "IC-MIX",
+      "name": "DIP IC assortment",
+      "quantity": 63,
+      "states": {
+        "ordered": 63
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Exact types and counts on arrival."
+    },
+    {
+      "id": "PASS-MIX",
+      "name": "Passive/semiconductor assortment",
+      "quantity": 1530,
+      "states": {
+        "ordered": 1530
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Values and counts to be inventoried."
+    },
+    {
+      "id": "LAB-BB",
+      "name": "Breadboard set (3 x 830 points, 185 jumpers)",
+      "quantity": 1,
+      "states": {
+        "ordered": 1
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Arrival and identification pending."
+    },
+    {
+      "id": "LAB-GRAB",
+      "name": "Hook/grabber clips with Dupont connection",
+      "quantity": 10,
+      "states": {
+        "ordered": 10
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Arrival and identification pending."
+    },
+    {
+      "id": "USB-OTG",
+      "name": "USB-C plug to USB-A socket OTG, 30 cm",
+      "quantity": 2,
+      "states": {
+        "ordered": 2
+      },
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "notes": "Data/host/VBUS compatibility to be checked."
+    }
+  ]
+}

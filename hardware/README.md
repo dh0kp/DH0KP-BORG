@@ -2,7 +2,9 @@
 
 The following generic equipment inventory is planned or available; electrical details and exact revisions require confirmation. Do not infer tested support.
 
-See [registry.json](registry.json). Add device dossiers below this directory with: model/revision, block diagram, documented interfaces, signal levels, protection, reversible connection approach, test procedure, measurements, risks, source URLs and provenance. Never include private endpoints or serial numbers.
+See [registry.json](registry.json).
+
+**Hardware pool (#144):** [pool.json](pool.json) is the versioned material register (`borg.hardware-pool` 0.1): every lot with its count per state (ordered, arrived-unverified, qualified, reserved, in-use, consumed, defective, returned) and the claims on it. `python3 tools/check_pool.py` checks it (read only): state counts add up, claims name an issue and are provisional while nothing has arrived, and no MAC, IP, device path or serial number is in the file. Requests go to #144; an entry here is not a reservation, and ordered material is not usable. Add device dossiers below this directory with: model/revision, block diagram, documented interfaces, signal levels, protection, reversible connection approach, test procedure, measurements, risks, source URLs and provenance. Never include private endpoints or serial numbers.
 
 Sources for investigation:
 - [TS-700A/G service manual](https://www.k9rod.net/TS-700A_G%20Service%20Manual.pdf)

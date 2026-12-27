@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Hardware pool register `borg.hardware-pool` 0.1 (#144).
+
+One public, versioned file (hardware/pool.json) holds every lot with its count per
+state. `validate(doc)` returns a list of problems (empty = valid):
+
+- every state is one of STATES; counts are non-negative integers;
+- with a known quantity the state counts add up to it; "unknown" skips that sum;
+- claims name a repo issue (owner/repo#n) and need units that are reserved or in
+  use; a claim on a lot with nothing arrived yet must be marked provisional;
+- no MAC address, IPv4 address, device path or serial number anywhere, because
+  the register is public.
+"""
+from __future__ import annotations
+
+import re
+
+FORMAT, VERSION = "borg.hardware-pool", "0.1"
+STATES = ("ordered", "arrived-unverified", "qualified", "reserved", "in-use",
+          "consumed", "defective", "returned")
+ARRIVED = frozenset(STATES) - {"ordered"}
+HELD = ("reserved", "in-use")
+_ID = re.compile(r"[A-Z0-9][A-Z0-9-]{1,40}")
+_ISSUE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+")
+_PRIVATE = [
+    (re.compile(r"\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}\b"), "MAC address"),
+    (re.compile(r"\b\d{1,3}(\.\d{1,3}){3}\b"), "IPv4 address"),
+    (re.compile(r"/dev/|COM\d+\b", re.I), "device path"),
+    (re.compile(r"\b(serial(\s*(no|number))?|s/n|sn)\s*[:=#]", re.I), "serial number"),
+]
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _strings(v)
+
+
+def _count(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def validate(doc) -> list[str]:
+    if not isinstance(doc, dict):
+        return ["document must be an object"]
+    p = []
+    if doc.get("format") != FORMAT or doc.get("version") != VERSION:
+        p.append(f"expected {FORMAT} {VERSION}")
+    lots = doc.get("lots")
+    if not isinstance(lots, list) or not lots:
+        return p + ["lots must be a non-empty list"]
+    seen = set()
+    for i, lot in enumerate(lots):
+        w = f"lots[{i}]"
+        if not isinstance(lot, dict):
+            p.append(f"{w}: must be an object")
+            continue
+        lid = lot.get("id")
+        if not isinstance(lid, str) or not _ID.fullmatch(lid):
+            p.append(f"{w}: id must be upper-case letters, digits and '-'")
+        elif lid in seen:
+            p.append(f"{w}: duplicate id {lid}")
+        else:
+            seen.add(lid)
+            w = lid
+        for key in ("name", "source"):
+            if not isinstance(lot.get(key), str) or not lot[key].strip():
+                p.append(f"{w}: {key} missing")
+        unknown = set(lot) - {"id", "name", "quantity", "states", "source", "notes", "claims", "assets"}
+        if unknown:
+            p.append(f"{w}: unknown keys {sorted(unknown)}")
+        states = lot.get("states")
+        if not isinstance(states, dict):
+            p.append(f"{w}: states must be an object")
+            continue
+        for s, n in states.items():
+            if s not in STATES:
+                p.append(f"{w}: unknown state {s!r}")
+            elif not _count(n):
+                p.append(f"{w}: count of {s} must be a non-negative integer")
+        counts = {s: n for s, n in states.items() if s in STATES and _count(n)}
+        q = lot.get("quantity")
+        if q != "unknown":
+            if not _count(q):
+                p.append(f"{w}: quantity must be a non-negative integer or 'unknown'")
+            elif sum(counts.values()) != q:
+                p.append(f"{w}: states add up to {sum(counts.values())}, quantity is {q}")
+        claims = lot.get("claims", [])
+        if not isinstance(claims, list):
+            p.append(f"{w}: claims must be a list")
+            continue
+        held = sum(counts.get(s, 0) for s in HELD)
+        arrived = sum(n for s, n in counts.items() if s in ARRIVED)
+        total = 0
+        for j, c in enumerate(claims):
+            cw = f"{w}: claims[{j}]"
+            if not (isinstance(c, dict) and set(c) <= {"by", "quantity", "provisional", "until", "notes"}):
+                p.append(f"{cw}: must be an object with by, quantity, provisional")
+                continue
+            if not isinstance(c.get("by"), str) or not _ISSUE.fullmatch(c["by"]):
+                p.append(f"{cw}: by must name an issue as owner/repo#n")
+            if not _count(c.get("quantity")) or c.get("quantity") == 0:
+                p.append(f"{cw}: quantity must be a positive integer")
+            else:
+                total += c["quantity"]
+            if not isinstance(c.get("provisional"), bool):
+                p.append(f"{cw}: provisional must be true or false")
+            elif arrived == 0 and not c["provisional"]:
+                p.append(f"{cw}: nothing has arrived, so the claim must be provisional")
+        if arrived and total > held:
+            p.append(f"{w}: claims hold {total} units, only {held} reserved or in use")
+    for s in _strings(doc):
+        for rx, what in _PRIVATE:
+            if rx.search(s):
+                p.append(f"looks like a {what}, not allowed in the public register: {s[:40]!r}")
+    return p
