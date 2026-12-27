@@ -317,6 +317,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if bool(a.tx_serial) != bool(a.tx_device):
         ap.error("TX needs both --tx-serial and --tx-device")
+    if a.pcm_device != 0 and not a.card_id:
+        ap.error("--pcm-device only works with --card-id")
     if a.card_id:
         try:
             a.device = cards.capture_path(a.card_id, a.pcm_device)
