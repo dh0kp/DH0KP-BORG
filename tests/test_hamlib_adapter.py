@@ -208,6 +208,7 @@ def _free_port():
 
 class _RealDaemon(unittest.TestCase):
     BINARY = ""
+    PROBE = b""   # read-only command that the daemon answers
 
     def start(self):
         exe = shutil.which(self.BINARY)
@@ -233,7 +234,12 @@ class _RealDaemon(unittest.TestCase):
             if proc.poll() is not None:
                 self.fail(f"{self.BINARY} exited: {proc.stderr.read().decode(errors='replace')}")
             try:
-                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                # A full read-only exchange, not only a connect: a daemon that
+                # accepts but is not yet serving resets the next connection (CI).
+                with socket.create_connection(("127.0.0.1", port), timeout=1.0) as s:
+                    s.sendall(self.PROBE)
+                    if not s.recv(256).strip():
+                        raise OSError("no answer yet")
                 return port
             except OSError:
                 if time.monotonic() > end:
@@ -243,6 +249,7 @@ class _RealDaemon(unittest.TestCase):
 
 class RealRigctldTests(_RealDaemon):
     BINARY = "rigctld"
+    PROBE = b"f\n"   # get frequency
 
     def test_dummy_rig_read_and_tune(self):
         port = self.start()
@@ -262,6 +269,7 @@ class RealRigctldTests(_RealDaemon):
 
 class RealRotctldTests(_RealDaemon):
     BINARY = "rotctld"
+    PROBE = b"p\n"   # get position
 
     def test_dummy_rotor_position_only(self):
         port = self.start()
