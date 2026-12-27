@@ -4,10 +4,12 @@
 """Provision the BORG node's Wi-Fi over the USB console (#22). Run it yourself.
 
     python3 tools/node_provision.py --port /dev/ttyUSB0 --key-file ~/.config/borg/node.key
+    python3 tools/node_provision.py --port /dev/ttyUSB0 --open --key-file ~/.config/borg/node.key
     python3 tools/node_provision.py --port /dev/ttyUSB0 --clear
 
 Asks for SSID and passphrase on the terminal (the passphrase is not echoed and
-not stored on the host). Creates a random 32-byte telemetry key in --key-file
+not stored on the host). --open is for a network without a passphrase: anyone in
+range can then read the telemetry and pose as that network (ADR-0015). Creates a random 32-byte telemetry key in --key-file
 (mode 600) unless it exists. Nothing goes into the repository.
 """
 import argparse
@@ -20,7 +22,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from borg.node.telemetry import prov_line  # noqa: E402
+from borg.node.telemetry import passphrase_problem, prov_line  # noqa: E402
 from borg.radio_tx import SerialLink  # noqa: E402
 
 
@@ -44,14 +46,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", required=True)
     ap.add_argument("--key-file", default=str(pathlib.Path.home() / ".config/borg/node.key"))
+    ap.add_argument("--open", action="store_true", help="open network without passphrase (asked for explicitly, ADR-0015)")
     ap.add_argument("--clear", action="store_true", help="factory reset: erase the whole NVS partition of the node (Wi-Fi settings and key)")
     a = ap.parse_args(argv)
     if a.clear:
         line = "PROV CLEAR"
     else:
         ssid = input("WLAN-SSID: ")
-        psk = getpass.getpass("WLAN-Passwort (wird nicht angezeigt): ")
-        line = prov_line(ssid, psk, load_or_create_key(pathlib.Path(a.key_file).expanduser()))
+        psk = "" if a.open else getpass.getpass("WLAN-Passwort (wird nicht angezeigt): ")
+        problem = None if a.open else passphrase_problem(psk)
+        if not 1 <= len(ssid.encode()) <= 32:
+            problem = "SSID muss 1 bis 32 Bytes haben."
+        if problem:
+            del psk
+            print(problem + " Nichts gesendet.")
+            return 2
+        if a.open:
+            print("Offenes WLAN: Telemetrie ist für alle im Netz lesbar (signiert, nicht verschlüsselt).")
+        line = prov_line(ssid, psk, load_or_create_key(pathlib.Path(a.key_file).expanduser()), open_net=a.open)
         del psk
     link = SerialLink(a.port)
     link.send(line)
