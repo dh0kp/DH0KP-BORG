@@ -3,9 +3,12 @@
 """ADR-0016 Amateur radio experimentation first (#1, #17): the docs agree and release nothing."""
 import json
 import pathlib
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg import release_gates  # noqa: E402
 ADR = (ROOT / "docs/adr/0016-amateur-radio-experimentation-first.md").read_text()
 
 
@@ -22,6 +25,16 @@ class ExperimentationFirst(unittest.TestCase):
         gates = json.loads((ROOT / "contracts/release-gates.v1.json").read_text())["gates"]
         self.assertTrue(gates)
         self.assertTrue(all(g.get("status") != "released" for g in gates))
+        for mode in release_gates.MODES:                    # every gate decides closed
+            for purpose in release_gates.PURPOSES:
+                self.assertFalse(release_gates.check(mode, purpose).open, (mode, purpose))
+
+    def test_operator_orders_are_not_voluntary(self):
+        op = ADR.split("**Operator contract:**", 1)[1].split("**Voluntary quality standard:**", 1)
+        self.assertIn("status model of #1", op[0])
+        self.assertIn("independent review before each merge", op[0])
+        self.assertNotIn("status label", op[1])
+        self.assertNotIn("independent review,", op[1])
 
     def test_contract_and_gate_doc_refer_to_it(self):
         self.assertIn("ADR-0016", (ROOT / "AGENTS.md").read_text())
