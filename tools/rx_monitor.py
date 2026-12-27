@@ -32,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
+from borg.audio import cards  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -306,7 +307,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--device", help="ALSA capture device, e.g. /dev/snd/pcmC1D0c")
+    src.add_argument("--card-id", help="capture card by its stable ALSA id (/proc/asound/cards, e.g. Device) instead of the index")
     src.add_argument("--test-tone", action="store_true", help="test signal, no device")
+    ap.add_argument("--pcm-device", type=int, default=0, help="PCM device number on --card-id (default 0)")
     ap.add_argument("--port", type=int, default=8073)
     ap.add_argument("--log", help="append one JSON line of levels per second")
     ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
@@ -314,6 +317,12 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if bool(a.tx_serial) != bool(a.tx_device):
         ap.error("TX needs both --tx-serial and --tx-device")
+    if a.card_id:
+        try:
+            a.device = cards.capture_path(a.card_id, a.pcm_device)
+        except cards.CardError as e:
+            ap.error(str(e))
+        print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
     source = TestTone() if a.test_tone else Capture(a.device, RATE, 1, PERIOD)
     hub = Hub(source, a.log)
     capture = threading.Thread(target=hub.run, daemon=True)
