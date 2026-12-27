@@ -72,6 +72,10 @@ class StatusModel(unittest.TestCase):
         self.assertEqual(codes([issue(5, ["status:blocked"], [b])]), ["nothing-missing"])
         w = block("status:merged-awaiting-evidence", missing="nichts", evidence="#1", owner="lane", next="x")
         self.assertEqual(codes([issue(5, ["status:merged-awaiting-evidence"], [w])]), ["nothing-missing"])
+        dot = block("status:blocked", missing="none.", owner="lab", next="x")
+        self.assertEqual(codes([issue(5, ["status:blocked"], [dot])]), ["nothing-missing"])
+        ok = block("status:accepted", evidence="#129", missing="none.")
+        self.assertEqual(codes([issue(5, ["status:accepted"], [ok])]), [])
 
     def test_marker_on_the_same_line(self):
         self.assertEqual(S.parse_block(S.MARKER + " Status: status:ready")["status"], "status:ready")
@@ -97,6 +101,7 @@ class StatusModel(unittest.TestCase):
         self.assertEqual([(f.level, f.code) for f in warn], [("warning", "pr-open")])
         self.assertEqual(S.pr_refs([{"title": "x", "body": "Closes #5. See #9."}]), frozenset({5}))
         self.assertEqual(S.pr_refs([{"title": "x", "body": "Fixes #5, #6 und #7; refs #8"}]), frozenset({5, 6, 7, 8}))
+        self.assertEqual(S.pr_refs([{"title": "x", "body": "prefs #5, prefix #6"}]), frozenset())
         blocked = block("status:blocked", missing="x", owner="lab", next="y")
         self.assertEqual(S.check_all([issue(127, ["status:blocked"], [blocked])], OWNER, prs), [])
 
