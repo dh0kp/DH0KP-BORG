@@ -41,8 +41,10 @@ def azimuth_deg(a: str, b: str) -> float:
 
 
 def entry_geometry(e) -> dict | None:
-    """{"distance_km", "azimuth_deg", "uncertainty_km", "basis"} or None without both locators.
-    Azimuth is None when the centres coincide (same square)."""
+    """{"distance_km", "azimuth_deg", "uncertainty_km", "azimuth_uncertainty_deg", "basis"}
+    or None without both locators. Azimuth is None when the centres coincide (same
+    square). The azimuth uncertainty is atan(uncertainty / distance), at most 180°:
+    with neighbouring 4-character squares the direction is only roughly known."""
     if not (e.locator and e.own_locator):
         return None
     d = distance_km(e.own_locator, e.locator)
@@ -50,4 +52,6 @@ def entry_geometry(e) -> dict | None:
     return {"distance_km": round(d, 1),
             "azimuth_deg": round(azimuth_deg(e.own_locator, e.locator), 1) if d > 0 else None,
             "uncertainty_km": round(u, 1),
+            "azimuth_uncertainty_deg": (round(min(180.0, math.degrees(math.atan2(u, d))), 1)
+                                        if d > 0 else None),
             "basis": f"locator centres {e.own_locator} -> {e.locator}, spherical earth"}

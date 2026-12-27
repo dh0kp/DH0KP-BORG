@@ -56,11 +56,14 @@ class GeometryTests(unittest.TestCase):
         fine = entry_geometry(swl(own_locator="JJ00AA", locator="JJ01AA").validated())
         self.assertLess(fine["uncertainty_km"], 15)                    # 6 characters: about 5 km per square
         self.assertAlmostEqual(azimuth_deg("JJ00", "KJ00"), 90.0, delta=0.5)
+        self.assertGreater(g["azimuth_uncertainty_deg"], 45)            # neighbours: rough only
+        self.assertLess(fine["azimuth_uncertainty_deg"], 6)
 
     def test_same_square_has_no_azimuth(self):
         g = entry_geometry(swl(own_locator="JJ00", locator="JJ00").validated())
         self.assertEqual(g["distance_km"], 0.0)
         self.assertIsNone(g["azimuth_deg"])
+        self.assertIsNone(g["azimuth_uncertainty_deg"])
 
 
 class AdifTests(unittest.TestCase):
@@ -78,6 +81,12 @@ class AdifTests(unittest.TestCase):
         self.assertIsNone(e.locator)
         self.assertEqual(e.extra["GRIDSQUARE"], "JJ01AB12")
         self.assertEqual(adif.export([e]).count("<GRIDSQUARE:8>JJ01AB12"), 1)
+        for bad in ("SS00", "AB1C", "JJ0 "):                 # malformed: kept, record not rejected
+            (r,) = adif.parse(f"<CALL:6>Q0TEST <QSO_DATE:8>20261227 <TIME_ON:4>1830 <FREQ:7>145.500 "
+                              f"<MODE:2>FM <SWL:1>Y <GRIDSQUARE:{len(bad)}>{bad} <EOR>")
+            e = adif.record_to_entry(r)
+            self.assertIsNone(e.locator)
+            self.assertEqual(e.extra["GRIDSQUARE"], bad)
 
 
 class StoreAndPrivacyTests(unittest.TestCase):
