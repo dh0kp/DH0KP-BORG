@@ -39,7 +39,7 @@ class ProfileTests(unittest.TestCase):
         for change, text in [
             (lambda d: d.update(format="x"), "format/version"),
             (lambda d: d.update(extra=1), "extra: unknown key"),
-            (lambda d: d["tx"].update(tx_timeout_s="14"), "must be a number"),
+            (lambda d: d["tx"].update(tx_timeout_s="14"), "must be a finite number"),
             (lambda d: d["tx"].update(lockout_on_tx_timeout=1), "true or false"),
             (lambda d: d["tx"].update(tx_timeout_s=0), "must be > 0"),
             (lambda d: d["tx"].update(ptt=1), "tx.ptt: unknown key"),
@@ -51,6 +51,36 @@ class ProfileTests(unittest.TestCase):
             change(d)
             with self.subTest(text):
                 self.assertTrue(any(text in e for e in guard_profile.check(d)), guard_profile.check(d))
+
+    def test_infinity_and_nan_are_refused(self):
+        import json
+        import tempfile
+        for field, where in (("radio_tot_s", None), ("arm_timeout_s", "tx")):
+            d = copy.deepcopy(self.doc)
+            (d[where] if where else d)[field] = float("inf")
+            with self.subTest(field):
+                self.assertTrue(guard_profile.check(d), "inf must not pass")
+        d = copy.deepcopy(self.doc)
+        d["tx"]["tx_timeout_s"] = float("nan")
+        self.assertTrue(guard_profile.check(d))
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "p.json"
+            p.write_text(json.dumps(self.doc).replace('"radio_tot_s": 15', '"radio_tot_s": Infinity'))
+            with self.assertRaises(ValueError):
+                guard_profile.load(p)
+
+    def test_null_section_is_an_error(self):
+        d = copy.deepcopy(self.doc)
+        d["tx"] = None
+        self.assertIn("tx: must be an object", guard_profile.check(d))
+
+    def test_sources_keys_and_printable_names(self):
+        d = copy.deepcopy(self.doc)
+        d["sources"]["radio_tot"] = "typo"
+        self.assertIn("sources.radio_tot: not a profile field", guard_profile.check(d))
+        d = copy.deepcopy(self.doc)
+        d["\x1b[31mx"] = 1
+        self.assertTrue(any(e.startswith("'\\x1b") for e in guard_profile.check(d)), guard_profile.check(d))
 
     def test_motor_profile(self):
         d = {"format": "borg.guard-profile", "version": "0.1", "station": "rotor-sim",
@@ -68,6 +98,11 @@ class ProfileTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(check_guard_profile.main([str(EXAMPLE)]), 0)
             self.assertEqual(check_guard_profile.main([str(EXAMPLE) + ".missing"]), 1)
+            import tempfile
+            with tempfile.TemporaryDirectory() as t:
+                deep = pathlib.Path(t) / "deep.json"
+                deep.write_text("[" * 100000 + "]" * 100000)
+                self.assertEqual(check_guard_profile.main([str(deep)]), 1)
         self.assertIn("not a release", out.getvalue())
 
 

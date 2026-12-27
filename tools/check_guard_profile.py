@@ -25,14 +25,15 @@ def main(argv=None) -> int:
     for name in argv:
         try:
             errs = guard_profile.check(guard_profile.load(name))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-            errs = [f"cannot read: {e}"]
+        except (OSError, UnicodeError, ValueError, RecursionError) as e:   # JSONDecodeError is a ValueError
+            errs = [f"cannot read: {type(e).__name__}"]
+        shown = name if name.isprintable() else repr(name)
         for e in errs:
-            print(f"{name}: {e}")
+            print(f"{shown}: {e}")
         if errs:
             rc = 1
         else:
-            print(f"{name}: ok (consistent; not a release, not a measurement)")
+            print(f"{shown}: ok (consistent; not a release, not a measurement)")
     return rc
 
 

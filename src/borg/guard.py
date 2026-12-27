@@ -22,6 +22,8 @@ Invariants (tested in tests/test_guard.py):
 """
 from __future__ import annotations
 
+import dataclasses
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Optional
@@ -390,9 +392,15 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
       margin of this repo (start-up, slow end of travel), not a measured value.
     This checks relations only; it does not make any value legal or measured."""
     out = []
+    for cfg in (tx, motor):
+        if cfg is not None:
+            bad = [f.name for f in dataclasses.fields(cfg)
+                   if isinstance(getattr(cfg, f.name), float) and not math.isfinite(getattr(cfg, f.name))]
+            if bad:
+                return [f"{', '.join(bad)} must be finite"]
 
     def num(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
     if not (num(tick_s) and tick_s > 0):
         return ["tick_s must be a number > 0"]
     for name, v in (("radio_tot_s", radio_tot_s), ("motor_full_turn_s", motor_full_turn_s)):

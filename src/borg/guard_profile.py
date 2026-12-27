@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import pathlib
 import re
 
@@ -33,19 +34,22 @@ NEEDS_SOURCE = ("radio_tot_s", "motor_full_turn_s")
 
 
 def _num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A finite number; bool, NaN and +-Infinity are not."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _name(k) -> str:
+    return k if isinstance(k, str) and k.isprintable() else repr(k)
 
 
 def _config(cls, raw, where, errors):
-    if raw is None:
-        return None
     if not isinstance(raw, dict):
         errors.append(f"{where}: must be an object")
         return None
     names = {f.name: f.type for f in dataclasses.fields(cls)}
     for k in raw:
         if k not in names:
-            errors.append(f"{where}.{k}: unknown key")
+            errors.append(f"{where}.{_name(k)}: unknown key")
     kw = {}
     for k, v in raw.items():
         if k not in names:
@@ -55,7 +59,7 @@ def _config(cls, raw, where, errors):
                 errors.append(f"{where}.{k}: must be true or false")
                 continue
         elif not _num(v):
-            errors.append(f"{where}.{k}: must be a number")
+            errors.append(f"{where}.{k}: must be a finite number")
             continue
         kw[k] = v
     try:
@@ -69,7 +73,7 @@ def check(doc) -> list[str]:
     """Errors in a profile (empty = format valid and timeouts consistent)."""
     if not isinstance(doc, dict):
         return ["profile: must be a JSON object"]
-    errors = [f"{k}: unknown key" for k in doc if k not in TOP]
+    errors = [f"{_name(k)}: unknown key" for k in doc if k not in TOP]
     if doc.get("format") != FORMAT or doc.get("version") != VERSION:
         errors.append(f"format/version: expected {FORMAT} {VERSION}")
     if not (isinstance(doc.get("station"), str) and STATION.fullmatch(doc["station"])):
@@ -79,20 +83,25 @@ def check(doc) -> list[str]:
         errors.append("tick_s: required number > 0")
     if "tx" not in doc and "motor" not in doc:
         errors.append("profile: needs tx or motor")
-    tx = _config(TxConfig, doc.get("tx"), "tx", errors)
-    motor = _config(MotorConfig, doc.get("motor"), "motor", errors)
+    tx = _config(TxConfig, doc["tx"], "tx", errors) if "tx" in doc else None
+    motor = _config(MotorConfig, doc["motor"], "motor", errors) if "motor" in doc else None
     sources = doc.get("sources", {})
     if not isinstance(sources, dict) or not all(
             isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in sources.items()):
         errors.append("sources: must map field names to non-empty strings")
         sources = {}
+    known = set(TOP) | {f.name for f in dataclasses.fields(TxConfig)} | {
+        f.name for f in dataclasses.fields(MotorConfig)}
+    for k in sources:
+        if k not in known:
+            errors.append(f"sources.{_name(k)}: not a profile field")
     extra = {}
     for k in NEEDS_SOURCE:
         v = doc.get(k)
         if v is None:
             continue
         if not (_num(v) and v > 0):
-            errors.append(f"{k}: must be a number > 0 or null")
+            errors.append(f"{k}: must be a finite number > 0 or null")
             continue
         if k not in sources:
             errors.append(f"{k}: needs an entry in sources (measured, set on the radio, or assumed)")
@@ -106,5 +115,10 @@ def check(doc) -> list[str]:
     return timeout_findings(tx, motor, tick_s=tick, **extra)
 
 
+def _no_constant(name):
+    raise ValueError(f"{name} is not allowed (not JSON per RFC 8259)")
+
+
 def load(path) -> dict:
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    """Read a profile; NaN and +-Infinity are refused, not parsed."""
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), parse_constant=_no_constant)

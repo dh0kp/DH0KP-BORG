@@ -42,6 +42,10 @@ class TimeoutFindingsTests(unittest.TestCase):
     def test_bad_inputs(self):
         self.assertEqual(timeout_findings(TxConfig(), tick_s=0), ["tick_s must be a number > 0"])
         self.assertEqual(timeout_findings(TxConfig(), tick_s=True), ["tick_s must be a number > 0"])
+        self.assertEqual(timeout_findings(TxConfig(), tick_s=0.5, radio_tot_s=float("inf")),
+                         ["radio_tot_s must be a number > 0"])
+        self.assertEqual(timeout_findings(TxConfig(arm_timeout_s=float("inf")), tick_s=0.5),
+                         ["arm_timeout_s must be finite"])
         self.assertEqual(timeout_findings(TxConfig(), tick_s=0.5, radio_tot_s="15"),
                          ["radio_tot_s must be a number > 0"])
         self.assertEqual(timeout_findings(motor=MotorConfig(), tick_s=0.5, motor_full_turn_s=0),
