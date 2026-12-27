@@ -69,6 +69,14 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guard_profile.load(p)
 
+    def test_huge_integer_is_an_error_not_a_crash(self):
+        d = copy.deepcopy(self.doc)
+        d["tick_s"] = 10 ** 400
+        self.assertIn("tick_s: required number > 0", guard_profile.check(d))
+        d = copy.deepcopy(self.doc)
+        d["radio_tot_s"] = 10 ** 400
+        self.assertTrue(any("radio_tot_s" in e for e in guard_profile.check(d)))
+
     def test_null_section_is_an_error(self):
         d = copy.deepcopy(self.doc)
         d["tx"] = None
