@@ -79,7 +79,7 @@ static void report_boot(void)
     printf("BORG BOOT fw=%s idf=%s model=%d rev=%d cores=%d features=0x%08" PRIx32
            " flash=%" PRIu32 " reset=%d radio=%s gpio_out=ptt_od:%d rxd=%d@%d\n",
            app->version, app->idf_ver, (int)chip.model, (int)chip.revision, (int)chip.cores,
-           chip.features, flash_bytes, (int)esp_reset_reason(), wifi_provisioned() ? "wifi" : "off", PTT_GPIO, RXD_GPIO, RXD_BAUD);
+           chip.features, flash_bytes, (int)esp_reset_reason(), wifi_radio_on() ? "wifi" : "off", PTT_GPIO, RXD_GPIO, RXD_BAUD);
     esp_partition_iterator_t it =
         esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
     for (; it != NULL; it = esp_partition_next(it)) {
@@ -149,8 +149,12 @@ static void ptt_task(void *arg)
             } else if (strcmp(line, "PTT U") == 0) {
                 ptt_release("host", &keyed);
                 locked = false;
-            } else if (wifi_console_line(line)) {
-                /* provisioning from the USB console only (N5); handled and answered there */
+            } else if (strncmp(line, "PROV ", 5) == 0) {
+                /* PROV writes or erases NVS and restarts: release first and stay locked,
+                   so a slow flash erase never holds a keyed PTT past the watchdog (#130). */
+                ptt_release("prov", &keyed);
+                locked = true;
+                wifi_console_line(line);   /* USB console only (N5); answered there */
             }
         }
         int64_t now = esp_timer_get_time() / 1000;

@@ -14,3 +14,5 @@ void wifi_send(const char *line);
 /* Lines dropped because the queue was full. */
 uint32_t wifi_dropped(void);
 bool wifi_provisioned(void);
+/* True only if the station was started (esp_wifi_init/set_config/start all returned ESP_OK). */
+bool wifi_radio_on(void);

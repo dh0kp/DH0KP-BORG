@@ -50,7 +50,7 @@
 #define TLM_LINE_MAX 260
 #define QUEUE_LEN 8
 
-static volatile bool s_up, s_prov;     /* set by callbacks, read by other tasks */
+static volatile bool s_up, s_prov, s_on;     /* set by callbacks, read by other tasks */
 static int s_sock = -1;
 static uint8_t s_key[KEY_LEN];
 static size_t s_key_len;
@@ -109,6 +109,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 }
 
 bool wifi_provisioned(void) { return s_prov; }
+bool wifi_radio_on(void) { return s_on; }
 
 void wifi_start(void)
 {
@@ -143,8 +144,8 @@ void wifi_start(void)
     esp_event_loop_create_default();
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    esp_wifi_init(&cfg);
-    esp_wifi_set_storage(WIFI_STORAGE_RAM);       /* the driver never writes SSID/PSK to NVS */
+    bool ok = esp_wifi_init(&cfg) == ESP_OK &&
+              esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK;  /* the driver never writes SSID/PSK to NVS */
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
     wifi_config_t wc = {0};
@@ -152,11 +153,19 @@ void wifi_start(void)
     memcpy(wc.sta.password, psk, strlen(psk));
     wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;     /* never an open network */
     memset(psk, 0, sizeof psk);
-    esp_wifi_set_mode(WIFI_MODE_STA);
-    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    ok = ok && esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK &&
+         esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK;
     memset(&wc, 0, sizeof wc);
-    esp_wifi_start();
+    s_on = ok && esp_wifi_start() == ESP_OK;
+    if (!s_on) {
+        printf("BORG WIFI state=failed step=init\n");
+        return;
+    }
     s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (s_sock < 0) {
+        printf("BORG WIFI state=failed step=socket\n");      /* station runs, no telemetry */
+        return;
+    }
     int yes = 1;
     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
     s_q = xQueueCreate(QUEUE_LEN, TLM_LINE_MAX);
@@ -170,25 +179,24 @@ bool wifi_console_line(const char *line)
     if (strncmp(line, "PROV ", 5) != 0) {
         return false;
     }
-    nvs_handle_t h;
-    if (nvs_open("borg", NVS_READWRITE, &h) != ESP_OK) {
-        printf("BORG PROV result=failed reason=nvs\n");
-        return true;
-    }
-    if (strcmp(line + 5, "CLEAR") != 0 && s_prov) {
-        nvs_close(h);
-        printf("BORG PROV result=rejected reason=provisioned need=clear\n");
-        return true;
-    }
     if (strcmp(line + 5, "CLEAR") == 0) {
-        nvs_close(h);
-        if (s_prov) {
+        /* No nvs_open here: the factory reset must work even when NVS cannot be opened. */
+        if (s_on) {
             esp_wifi_stop();
         }
         bool ok = nvs_flash_erase() == ESP_OK;       /* whole NVS partition: the factory reset of N6 */
         printf("BORG PROV result=%s restart=yes\n", ok ? "cleared" : "failed reason=erase");
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
+    }
+    if (s_prov) {
+        printf("BORG PROV result=rejected reason=provisioned need=clear\n");
+        return true;
+    }
+    nvs_handle_t h;
+    if (nvs_open("borg", NVS_READWRITE, &h) != ESP_OK) {
+        printf("BORG PROV result=failed reason=nvs\n");
+        return true;
     }
     const char *a = line + 5, *b = strchr(a, ' '), *c = b ? strchr(b + 1, ' ') : NULL;
     uint8_t ssid[33] = {0}, psk[65] = {0}, key[KEY_LEN];
