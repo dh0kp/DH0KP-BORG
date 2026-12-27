@@ -1,0 +1,20 @@
+{
+  "contract": "borg.capability-manifest",
+  "schema_version": 1,
+  "module": {
+    "id": "BORG-01-WIFI",
+    "role": "node",
+    "board_profile": "esp32-classic-ota (BORG-01, ESP32-D0WD-V3)"
+  },
+  "capabilities": [
+    {
+      "id": "telemetry.wifi",
+      "interface": "borg.node.telemetry",
+      "interface_version": "1.0",
+      "safety_class": "none",
+      "default_state": "idle",
+      "status": "bench-pending",
+      "notes": "Signed UDP telemetry BORG/1, send only (ADR-0015); registered through the host bridge (ADR-0017). Bench reports in #22; nothing is controlled over Wi-Fi."
+    }
+  ]
+}
