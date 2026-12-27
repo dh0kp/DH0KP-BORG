@@ -54,10 +54,11 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - Portable forms: `/P`, `/M`, `/QRP` and similar are ignored; with `DL/G4ABC` or `G4ABC/DL` the shorter part decides. Two parts of equal length are ambiguous and give no hint.
 - `/MM` and `/AM` (maritime and aeronautical mobile) belong to no DXCC entity and give no hint. Records with `*` (e.g. WAE-only) are marked as not a DXCC entity.
 - Each hint names its source: the file's version (`=VERyyyymmdd`) and sha256.
+- `stats --cty FILE` adds counts by entity hint, per kind (receptions and contacts stay apart), with distinct callsigns; entries with no match and entries without a callsign are counted as `unknown` and `no-call`. The hint is computed at report time and not stored.
 - A prefix says which administration issued the callsign, not where the station is. Without a file or a match the entity stays unknown.
 
 ## Not yet included
-Storing the DXCC hint in the logbook, and statistics by country/DXCC; comparing it with ADIF `DXCC`/`COUNTRY`; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+Storing the DXCC hint in the logbook; comparing it with ADIF `DXCC`/`COUNTRY`; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 
