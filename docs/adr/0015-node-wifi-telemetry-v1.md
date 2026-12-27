@@ -20,6 +20,7 @@ Status: proposed (#22, #130). The operator asked for Wi-Fi on 2026-12-26 so that
 - **Confidentiality:** the datagrams are signed, not encrypted. Anyone on the LAN can read HB, PTT and RXD lines (the radio's TXD bytes).
 - **Storage:** NVS is not encrypted (no flash encryption, the eFuses stay untouched). SSID, passphrase and key lie in clear text in the node's flash, in namespace `borg`; whoever has the board can read them. The Wi-Fi driver keeps its own copy in RAM only (`esp_wifi_set_storage(WIFI_STORAGE_RAM)`, `CONFIG_ESP_WIFI_NVS_ENABLED=n`), and the PHY calibration is not stored (`CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`).
 - **Factory reset:** `PROV CLEAR` erases the whole NVS partition, also remains in `nvs.net80211` or `phy` from earlier images (0.4.0 and 0.4.1 let the driver store its copy). The firmware also erases the partition at boot when `nvs_flash_init` reports it full or in a newer format. Erasing marks flash pages as erased; whether every copy is gone on BORG-01 is not checked on the bench yet.
+- **PTT during PROV:** a `PROV` line first releases PTT and locks it until `PTT U` (`BORG PTT off reason=prov`), because writing or erasing NVS can take longer than the 1 s watchdog. `PROV CLEAR` erases without opening NVS, so the factory reset also works when NVS cannot be opened. The boot report says `radio=wifi` only when the station really started.
 - **Not measured:** the stack use of the tasks and the PTT timing with Wi-Fi active. Until a bench run with Wi-Fi shows them, they are unproven.
 
 ## Consequences

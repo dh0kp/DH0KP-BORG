@@ -84,6 +84,18 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertNotIn("sendto", send)
         self.assertNotIn("hmac", send.lower())
 
+    def test_prov_releases_ptt_first_and_clear_needs_no_handle(self):
+        """#130 review hints: PROV releases and locks PTT before NVS work; CLEAR erases
+        without nvs_open; radio=wifi only when the station really started."""
+        i = MAIN_C.index('strncmp(line, "PROV ", 5) == 0')
+        branch = MAIN_C[i:i + 400]
+        self.assertLess(branch.index('ptt_release("prov", &keyed)'), branch.index("wifi_console_line(line)"))
+        self.assertIn("locked = true", branch)
+        clear = WIFI_C[WIFI_C.index('if (strcmp(line + 5, "CLEAR") == 0)'):]
+        self.assertLess(clear.index("nvs_flash_erase()"), clear.index("nvs_open("))
+        self.assertIn('wifi_radio_on() ? "wifi" : "off"', MAIN_C)
+        self.assertIn("s_on = ok && esp_wifi_start() == ESP_OK", WIFI_C)
+
     def test_provision_tool_prints_only_firmware_answers(self):
         src = (ROOT / "tools/node_provision.py").read_text()
         prints = re.findall(r"print\((.*?)\)", src)
