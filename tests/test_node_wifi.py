@@ -133,6 +133,9 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertTrue(a.startswith("BORG PROV result=ok ssid_len=6 k  ("), a)
         self.assertIn("unvollständig", a)
         self.assertIn("result=ok", a)
+        rejected = "BORG PROV result=rejected ssid_len=6 key_len=31 auth=wpa2"     # wifi.c: no restart, no reason
+        self.assertEqual(P.prov_answer(rejected), rejected)
+        self.assertEqual(P.prov_answer("BORG PROV result=cleared restart=yes"), "BORG PROV result=cleared restart=yes")
         self.assertEqual(P.prov_answer("BORG PROV result=rejected reason=provisioned need=clear"),
                          "BORG PROV result=rejected reason=provisioned need=clear")
 

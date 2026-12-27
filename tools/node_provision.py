@@ -47,7 +47,8 @@ def prov_answer(text: str) -> str:
     answer arrived cut after 32 characters and repeated up to the 200-character cap of
     SerialLink; keep only the first copy and say when the line looks cut."""
     first = "BORG PROV" + text[len("BORG PROV"):].split("BORG ", 1)[0].rstrip()
-    if first != text or not ("restart=" in first or "reason=" in first):
+    whole = "restart=" in first or "reason=" in first or first.endswith((" auth=open", " auth=wpa2"))
+    if first != text or not whole:
         first += "  (Antwortzeile unvollständig empfangen)"
     return first
 
@@ -84,7 +85,7 @@ def main(argv=None) -> int:
             if text.startswith("BORG PROV"):
                 answer = prov_answer(text)
                 print(answer)            # the firmware prints lengths only, never the secrets
-                if "need=clear" in text:
+                if "need=clear" in answer:
                     print("Schon eingerichtet: erst mit --clear löschen, dann neu einrichten.")
                 return 0 if "result=ok" in answer or "result=cleared" in answer else 1
         time.sleep(0.1)
