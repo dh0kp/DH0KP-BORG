@@ -42,6 +42,16 @@ def load_or_create_key(path: pathlib.Path) -> bytes:
     return key
 
 
+def prov_answer(text: str) -> str:
+    """The first BORG PROV answer of a console line. On the bench (2026-12-27, #22) the
+    answer arrived cut after 32 characters and repeated up to the 200-character cap of
+    SerialLink; keep only the first copy and say when the line looks cut."""
+    first = "BORG PROV" + text[len("BORG PROV"):].split("BORG ", 1)[0].rstrip()
+    if first != text or not ("restart=" in first or "reason=" in first):
+        first += "  (Antwortzeile unvollständig empfangen)"
+    return first
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", required=True)
@@ -72,10 +82,11 @@ def main(argv=None) -> int:
     while time.monotonic() < end:
         for text in list(link.lines):
             if text.startswith("BORG PROV"):
-                print(text)              # the firmware prints lengths only, never the secrets
+                answer = prov_answer(text)
+                print(answer)            # the firmware prints lengths only, never the secrets
                 if "need=clear" in text:
                     print("Schon eingerichtet: erst mit --clear löschen, dann neu einrichten.")
-                return 0 if "result=ok" in text or "result=cleared" in text else 1
+                return 0 if "result=ok" in answer or "result=cleared" in answer else 1
         time.sleep(0.1)
     print("no answer from the node (firmware 0.4.0 or newer?)")
     return 1

@@ -123,6 +123,19 @@ class FirmwareWifiRules(unittest.TestCase):
             T.prov_line("Cafe", "geheim123", KEY, open_net=True)
         self.assertEqual(T.prov_line("Heimnetz", "geheim123", KEY).split()[2], b"geheim123".hex())
 
+    def test_provision_answer_keeps_the_first_copy(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import node_provision as P
+        ok = "BORG PROV result=ok ssid_len=6 key_len=32 auth=open restart=yes"
+        self.assertEqual(P.prov_answer(ok), ok)
+        cut = ("BORG PROV result=ok ssid_len=6 k" * 7)[:200]          # as seen on the bench
+        a = P.prov_answer(cut)
+        self.assertTrue(a.startswith("BORG PROV result=ok ssid_len=6 k  ("), a)
+        self.assertIn("unvollständig", a)
+        self.assertIn("result=ok", a)
+        self.assertEqual(P.prov_answer("BORG PROV result=rejected reason=provisioned need=clear"),
+                         "BORG PROV result=rejected reason=provisioned need=clear")
+
     def test_provision_tool_checks_before_creating_the_key(self):
         src = (ROOT / "tools/node_provision.py").read_text()
         self.assertLess(src.index("passphrase_problem(psk)"), src.index("load_or_create_key(pathlib"))
