@@ -54,6 +54,8 @@ The defaults are placeholders. This table gives the reason for each timeout and 
 | `enable_timeout_s` | 300 s | Like `arm_timeout_s` for the motor. | > `motion_timeout_s`. |
 | `reverse_dead_time_s` | 1 s | The motor stops before it reverses; also after a reset. | > 0; the rotor's real run-down time is a bench value (H6). |
 
+Station profiles: a station writes its values as a `borg.guard-profile` 0.1 file (example: `contracts/station/guard-profile.k1-adapter.example.json`) and checks it with `python3 tools/check_guard_profile.py FILE`. The check runs `timeout_findings`, refuses unknown keys and demands a `sources` entry for every value that comes from outside the guard (`radio_tot_s`, `motor_full_turn_s`), so an assumed value says that it is assumed. A TX profile must state `radio_tot_s`. A valid profile is a consistent configuration, not a TX release and not a measurement.
+
 Classification (ADR-0016): the radio TOT of at most 15 s is the operator's rule in ADR-0013 (operator contract). The rule that the guard's TX timeout plus one tick stays below the set TOT is a requirement derived by the lane, and the factor 1.5 is a voluntary quality standard. None of them is a measurement. Full-turn time and release times are bench values and still open (H6).
 
 ## Hardware interlock requirements (normative for nodes, unverified)
