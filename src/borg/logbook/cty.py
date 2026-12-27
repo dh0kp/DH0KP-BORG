@@ -86,6 +86,8 @@ class CtyTable:
             if len(head) < 9:
                 raise CtyError(f"record {n + 1}: expected 8 header fields")
             name, cq, itu, cont, _lat, _lon, _tz, primary = (x.strip() for x in head[:8])
+            if any(not ch.isprintable() for ch in name + cont + primary):
+                raise CtyError(f"record {n + 1}: control character in name, continent or prefix")
             aliases = ":".join(head[8:])
             try:
                 cq_i, itu_i = int(cq), int(itu)

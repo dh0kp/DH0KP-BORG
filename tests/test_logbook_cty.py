@@ -53,7 +53,8 @@ class CtyTests(unittest.TestCase):
         self.assertIsNone(self.t.lookup(""))
 
     def test_bad_files(self):
-        for bad in ("", "Name: 1: 2: EU: 0: 0: 0:", "X: a: 2: EU: 0: 0: 0: XA: XA;"):
+        for bad in ("", "Name: 1: 2: EU: 0: 0: 0:", "X: a: 2: EU: 0: 0: 0: XA: XA;",
+                    "Bad\tName: 1: 2: EU: 0: 0: 0: XA: XA;"):
             with self.subTest(bad), self.assertRaises(CtyError):
                 CtyTable.parse(bad)
         d = tempfile.TemporaryDirectory()

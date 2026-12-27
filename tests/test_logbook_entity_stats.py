@@ -77,6 +77,8 @@ class CliTests(unittest.TestCase):
         code, out, _ = self.run_cli("stats")
         self.assertEqual(code, 0)
         self.assertNotIn("entity", out)
+        _, with_cty, _ = self.run_cli("stats", "--cty", self.cty)
+        self.assertTrue(with_cty.startswith(out))       # --cty only appends a section
 
     def test_stats_bad_cty(self):
         code, out, err = self.run_cli("stats", "--cty", self.cty + ".missing")
