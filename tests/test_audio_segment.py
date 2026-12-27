@@ -73,6 +73,42 @@ class SegmentTests(unittest.TestCase):
         self.assertTrue(segs[0].cut)
         self.assertAlmostEqual(segs[1].start, segs[0].end, places=6)   # no gap at the cut
 
+    def test_forward_gap_closes_at_old_end(self):
+        seg = Segmenter()
+        out = []
+        for i in range(20):
+            out += seg.feed(i * DT, LOUD, DT)
+        for i in range(20):
+            out += seg.feed(300 + i * DT, LOUD, DT)
+        out += seg.flush()
+        self.assertEqual([s.reason for s in out], ["gap", "flush"])
+        self.assertAlmostEqual(out[0].end, 0.4, places=6)
+        self.assertAlmostEqual(out[1].start, 300.0, places=6)
+        self.assertFalse(out[0].cut)
+        # a gap within the hang time is bridged
+        seg = Segmenter()
+        out = [s for i in range(20) for s in seg.feed(i * DT, LOUD, DT)]
+        out += [s for i in range(20) for s in seg.feed(0.7 + i * DT, LOUD, DT)] + seg.flush()
+        self.assertEqual([s.reason for s in out], ["flush"])
+
+    def test_feed_input_checks_and_duplicates(self):
+        for t, d in ((True, DT), (0.0, float("inf")), (0.0, 0), (float("nan"), DT), (0.0, True)):
+            with self.subTest((t, d)), self.assertRaises(ValueError):
+                Segmenter().feed(t, LOUD, d)
+        seg = Segmenter()
+        seg.feed(0.0, LOUD, DT)
+        seg.feed(0.0, LOUD, DT)                    # duplicate: ignored
+        seg.feed(DT, LOUD, DT)
+        for i in range(2, 15):
+            seg.feed(i * DT, LOUD, DT)
+        self.assertEqual(seg.flush()[0].frames, 15)
+
+    def test_peak_after_cut_is_own(self):
+        cfg = SquelchConfig(max_s=1.0)
+        segs = run(Segmenter(cfg), [(LOUD, 50), (QUIET, 30), (SILENCE, 30)])
+        self.assertEqual([s.reason for s in segs], ["max", "squelch"])
+        self.assertAlmostEqual(segs[1].peak_dbfs, rms_dbfs(QUIET), delta=0.1)
+
     def test_clock_backwards_closes(self):
         seg = Segmenter()
         for i in range(20):

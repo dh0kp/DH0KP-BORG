@@ -16,7 +16,13 @@ start and end time. RX only: nothing here can key a transmitter.
   A dropped short segment may already have reached the sink; the sink sees
   `on_drop(segment_id)` so it can discard it.
 - Time is the caller's clock (seconds, e.g. capture timestamps); a frame whose
-  time goes backwards closes an open segment and is otherwise ignored.
+  time goes backwards closes an open segment and is otherwise ignored, and a
+  frame with the same start time as the previous one is ignored as a duplicate.
+- A forward gap (missing frames: capture dropout, reconnect, lost packets)
+  longer than `hang_s` closes an open segment at its old end ("gap") before the
+  new frame is looked at, so two transmissions are never merged across a gap.
+- After a cut at `max_s` the next segment starts at the end of the cutting
+  frame, with no peak yet: its peak comes from its own frames only.
 
 This is an energy squelch, not a voice detector: a carrier with noise opens it
 as well. Thresholds are placeholders until measured on the real RX chain.
@@ -66,7 +72,7 @@ class Segment:
     peak_dbfs: float      # highest frame RMS inside the segment
     frames: int           # frames passed on while open (incl. hang time)
     cut: bool = False     # ended by max_s, the next segment continues at once
-    reason: str = "squelch"   # squelch | max | clock | flush
+    reason: str = "squelch"   # squelch | max | gap | clock | flush
 
     @property
     def duration(self) -> float:
@@ -83,12 +89,13 @@ class Segmenter:
         self._next_id = 1
         self._open = None          # dict while a segment is open
         self._last_t = None
+        self._last_end = None      # end of the previous frame
 
     @property
     def is_open(self) -> bool:
         return self._open is not None
 
-    def _start(self, t, level):
+    def _start(self, t, level=FLOOR_DBFS):
         self._open = {"id": self._next_id, "start": t, "end": t, "peak": level,
                       "frames": 0, "below_since": None}
         self._next_id += 1
@@ -106,17 +113,27 @@ class Segmenter:
     def feed(self, t: float, frame, duration: float) -> list[Segment]:
         """One frame starting at time t, `duration` seconds long. Returns the
         segments that ended with this frame (usually none, at most two)."""
-        if not (isinstance(t, (int, float)) and math.isfinite(t)) or not duration > 0:
-            raise ValueError("t must be finite and duration > 0")
+        for name, v in (("t", t), ("duration", duration)):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ValueError(f"{name} must be a finite number")
+        if not duration > 0:
+            raise ValueError("duration must be > 0")
         out = []
         if self._last_t is not None and t < self._last_t:
             if self._open:
                 seg = self._finish("clock")
                 if seg:
                     out.append(seg)
-            self._last_t = t
+            self._last_t, self._last_end = t, t + duration
             return out
-        self._last_t = t
+        if self._last_t is not None and t == self._last_t:
+            return out                                   # duplicate frame
+        if (self._open is not None and self._last_end is not None
+                and t - self._last_end > self.config.hang_s):
+            seg = self._finish("gap")
+            if seg:
+                out.append(seg)
+        self._last_t, self._last_end = t, t + duration
         c = self.config
         level = rms_dbfs(frame)
         o = self._open
@@ -142,7 +159,7 @@ class Segmenter:
         elif o["end"] - o["start"] >= c.max_s:
             out.append(self._finish("max", cut=True))
             if level >= c.close_dbfs:
-                self._start(t + duration, level)
+                self._start(t + duration)
         return out
 
     def flush(self) -> list[Segment]:
