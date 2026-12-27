@@ -35,7 +35,12 @@ NEEDS_SOURCE = ("radio_tot_s", "motor_full_turn_s")
 
 def _num(v):
     """A finite number; bool, NaN and +-Infinity are not."""
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(v)          # a huge int raises OverflowError: not usable
+    except OverflowError:
+        return False
 
 
 def _name(k) -> str:

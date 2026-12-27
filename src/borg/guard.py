@@ -400,7 +400,12 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
                 return [f"{', '.join(bad)} must be finite"]
 
     def num(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return False
+        try:
+            return math.isfinite(v)
+        except OverflowError:
+            return False
     if not (num(tick_s) and tick_s > 0):
         return ["tick_s must be a number > 0"]
     for name, v in (("radio_tot_s", radio_tot_s), ("motor_full_turn_s", motor_full_turn_s)):
