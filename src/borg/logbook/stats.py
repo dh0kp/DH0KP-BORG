@@ -60,3 +60,53 @@ def summary(entries) -> dict:
             "received": totals["rx_event"] + totals["swl"],
             "qso_operator_confirmed": totals["qso"],
             "qsl_received": sum(1 for e in es if e.kind is Kind.QSO and e.qsl_rcvd)}
+
+
+ENTITY_HEADER = ("kind", "entity", "continent", "dxcc", "count", "calls")
+UNKNOWN = "unknown"     # no CTY.DAT match, /MM, /AM or ambiguous form
+NO_CALL = "no-call"     # entry without a callsign (e.g. an rx_event)
+
+
+@dataclass(frozen=True)
+class EntityRow:
+    kind: str
+    entity: str
+    continent: str
+    dxcc: str          # "yes", "no" (a '*' record) or "-" for unknown/no-call
+    count: int         # entries
+    calls: int         # distinct callsigns
+
+    def tsv(self) -> str:
+        return "\t".join((self.kind, self.entity, self.continent, self.dxcc,
+                          str(self.count), str(self.calls)))
+
+
+def entity_rows(entries, table) -> list[EntityRow]:
+    """Counts by DXCC entity *hint* (borg.logbook.cty), per kind (#31).
+
+    Computed at report time from the callsign prefix; nothing is stored, and a
+    hint is not proof of where a station was. Kinds stay apart, so receptions are
+    never counted as contacts. Entities are ordered by name, unknown/no-call last."""
+    count: Counter = Counter()
+    calls: dict = {}
+    meta: dict = {}
+    for e in (x.validated() for x in entries):
+        c = e.call
+        if not c:
+            key = (e.kind.value, NO_CALL)
+            meta[key] = ("-", "-")
+        else:
+            h = table.lookup(c)
+            if h is None:
+                key = (e.kind.value, UNKNOWN)
+                meta[key] = ("-", "-")
+            else:
+                key = (e.kind.value, h.entity.name)
+                meta[key] = (h.entity.continent, "yes" if h.entity.dxcc else "no")
+        count[key] += 1
+        if c:
+            calls.setdefault(key, set()).add(c)
+    order = {k.value: i for i, k in enumerate(Kind)}
+    last = {UNKNOWN: 1, NO_CALL: 2}
+    return [EntityRow(k[0], k[1], *meta[k], count[k], len(calls.get(k, ())))
+            for k in sorted(count, key=lambda k: (order[k[0]], last.get(k[1], 0), k[1]))]

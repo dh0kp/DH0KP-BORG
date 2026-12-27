@@ -111,6 +111,14 @@ def _export(lb: Logbook, args) -> int:
 
 def _stats(lb: Logbook, args) -> int:
     """Local statistics for the operator; not an export (see ADR-0009)."""
+    table = None
+    if args.cty:                      # load first: a bad file prints nothing but the error
+        from .cty import CtyError, CtyTable
+        try:
+            table = CtyTable.load(args.cty)
+        except (OSError, CtyError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     es = _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner)
     print("\t".join(stats.HEADER))
     for r in stats.rows(es, by_month=args.by_month):
@@ -119,6 +127,12 @@ def _stats(lb: Logbook, args) -> int:
     print(f"# received (rx_event+swl): {s['received']}  candidates: "
           f"{s['totals']['qso_candidate']}  confirmed QSOs: {s['qso_operator_confirmed']}  "
           f"QSL received: {s['qsl_received']}")
+    if table is not None:
+        print()
+        print("\t".join(stats.ENTITY_HEADER))
+        for r in stats.entity_rows(es, table):
+            print(r.tsv())
+        print(f"# entity from callsign prefix: a hint, not proof of location; {table.source}")
     return 0
 
 
@@ -191,6 +205,7 @@ def main(argv=None) -> int:
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--by-month", action="store_true", help="group by UTC month as well")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    p.add_argument("--cty", help="local CTY.DAT (AD1C) file: also count by DXCC entity hint")
     p = sub.add_parser("aggregate", help="counts-only JSON for the #25 privacy gate; "
                                          "never approved for publication by itself")
     p.add_argument("--out")
