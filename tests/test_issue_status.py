@@ -64,6 +64,17 @@ class StatusModel(unittest.TestCase):
         gaps = block("status:accepted", evidence="#129", missing="RF measurement")
         self.assertEqual(codes([issue(3, ["status:accepted"], [gaps])]), ["accepted-with-gaps"])
         self.assertEqual(codes([issue(3, ["status:accepted"])]), ["no-block"])
+        implicit = block("status:accepted", evidence="#129")                  # Missing line must be there
+        self.assertEqual(codes([issue(3, ["status:accepted"], [implicit])]), ["vague-missing"])
+
+    def test_blocked_or_waiting_with_nothing_missing_contradicts(self):
+        b = block("status:blocked", missing="none", owner="lab", next="x")
+        self.assertEqual(codes([issue(5, ["status:blocked"], [b])]), ["nothing-missing"])
+        w = block("status:merged-awaiting-evidence", missing="nichts", evidence="#1", owner="lane", next="x")
+        self.assertEqual(codes([issue(5, ["status:merged-awaiting-evidence"], [w])]), ["nothing-missing"])
+
+    def test_marker_on_the_same_line(self):
+        self.assertEqual(S.parse_block(S.MARKER + " Status: status:ready")["status"], "status:ready")
 
     def test_latest_trusted_block_counts_and_others_are_data(self):
         old = block("status:blocked", missing="x", owner="lab", next="y")
@@ -85,6 +96,9 @@ class StatusModel(unittest.TestCase):
         warn = S.check_all([issue(127, ["status:ready"])], OWNER, prs)
         self.assertEqual([(f.level, f.code) for f in warn], [("warning", "pr-open")])
         self.assertEqual(S.pr_refs([{"title": "x", "body": "Closes #5. See #9."}]), frozenset({5}))
+        self.assertEqual(S.pr_refs([{"title": "x", "body": "Fixes #5, #6 und #7; refs #8"}]), frozenset({5, 6, 7, 8}))
+        blocked = block("status:blocked", missing="x", owner="lab", next="y")
+        self.assertEqual(S.check_all([issue(127, ["status:blocked"], [blocked])], OWNER, prs), [])
 
     def test_closed_issues(self):
         self.assertEqual(codes([issue(3, [], state="CLOSED")]), [])
