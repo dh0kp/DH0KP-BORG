@@ -17,8 +17,10 @@
 //   One sender also keeps seq strictly increasing in send order.
 // - Re-provisioning needs "PROV CLEAR" first (rule N6: provisioning only in
 //   UNPROVISIONED; PROV CLEAR on the USB console is the local factory reset).
-// - WPA2 only: an open network is refused. NVS is not encrypted, so SSID, PSK
-//   and key lie in clear text in the flash of the node (ADR-0015).
+// - WPA2 with an 8 to 63 byte passphrase, or an open network only when asked
+//   for explicitly ("-" in place of the passphrase, node_provision.py --open;
+//   ADR-0015). NVS is not encrypted, so SSID, PSK and key lie in clear text in
+//   the flash of the node (ADR-0015).
 // - Only namespace "borg" holds them: the Wi-Fi driver keeps its copy in RAM
 //   (esp_wifi_set_storage(WIFI_STORAGE_RAM), CONFIG_ESP_WIFI_NVS_ENABLED=n) and
 //   the PHY calibration is not stored. "PROV CLEAR" erases the whole NVS
@@ -130,11 +132,13 @@ void wifi_start(void)
     s_prov = opened &&
              nvs_get_str(h, "ssid", ssid, &ls) == ESP_OK && nvs_get_str(h, "psk", psk, &lp) == ESP_OK &&
              nvs_get_blob(h, "key", s_key, &s_key_len) == ESP_OK && s_key_len == KEY_LEN &&
-             strlen(psk) >= 8;
+             (strlen(psk) == 0 || strlen(psk) >= 8);      /* "" only from an explicit open PROV */
+    bool open_net = s_prov && strlen(psk) == 0;
     if (opened) {
         nvs_close(h);                 /* only a handle that nvs_open returned */
     }
-    printf("BORG WIFI state=%s node=%s\n", s_prov ? "starting" : "unprovisioned", s_node);
+    printf("BORG WIFI state=%s node=%s%s\n", s_prov ? "starting" : "unprovisioned", s_node,
+           s_prov ? (open_net ? " auth=open" : " auth=wpa2") : "");
     if (!s_prov) {
         return;
     }
@@ -151,7 +155,8 @@ void wifi_start(void)
     wifi_config_t wc = {0};
     memcpy(wc.sta.ssid, ssid, strlen(ssid));
     memcpy(wc.sta.password, psk, strlen(psk));
-    wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;     /* never an open network */
+    /* WPA2 at least, unless provisioned explicitly as open */
+    wc.sta.threshold.authmode = open_net ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
     memset(psk, 0, sizeof psk);
     ok = ok && esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK &&
          esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK;
@@ -201,16 +206,18 @@ bool wifi_console_line(const char *line)
     const char *a = line + 5, *b = strchr(a, ' '), *c = b ? strchr(b + 1, ' ') : NULL;
     uint8_t ssid[33] = {0}, psk[65] = {0}, key[KEY_LEN];
     int ls = b ? unhex(a, (size_t)(b - a), ssid, 32) : -1;
-    int lp = c ? unhex(b + 1, (size_t)(c - b - 1), psk, 63) : -1;
+    bool open_req = c && c - b - 1 == 1 && b[1] == '-';      /* explicit open network */
+    int lp = open_req ? 0 : c ? unhex(b + 1, (size_t)(c - b - 1), psk, 63) : -1;
     int lk = c ? unhex(c + 1, strlen(c + 1), key, KEY_LEN) : -1;
-    bool ok = ls > 0 && lp >= 8 && lk == KEY_LEN &&
+    bool ok = ls > 0 && (lp >= 8 || (open_req && lp == 0)) && lk == KEY_LEN &&
               memchr(ssid, 0, (size_t)ls) == NULL && memchr(psk, 0, (size_t)lp) == NULL &&
               nvs_set_str(h, "ssid", (char *)ssid) == ESP_OK && nvs_set_str(h, "psk", (char *)psk) == ESP_OK &&
               nvs_set_blob(h, "key", key, (size_t)lk) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     memset(psk, 0, sizeof psk);
     memset(key, 0, sizeof key);
-    printf("BORG PROV result=%s ssid_len=%d key_len=%d%s\n", ok ? "ok" : "rejected", ls, lk,
+    printf("BORG PROV result=%s ssid_len=%d key_len=%d auth=%s%s\n", ok ? "ok" : "rejected", ls, lk,
+           open_req ? "open" : "wpa2",
            ok ? " restart=yes" : "");
     if (ok) {
         vTaskDelay(pdMS_TO_TICKS(100));

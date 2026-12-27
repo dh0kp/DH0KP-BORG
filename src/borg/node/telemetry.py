@@ -62,13 +62,34 @@ class Receiver:
         return msg
 
 
-def prov_line(ssid: str, psk: str, key: bytes) -> str:
-    """The console line the firmware expects; checks the limits the firmware checks."""
+def passphrase_problem(psk: str):
+    """Why the firmware would refuse this WPA2 passphrase, as a hint without the secret; None if fine."""
+    n = len(psk.encode())
+    if n == 0:
+        return "Passwort ist leer. Hat das Einfügen in die verdeckte Eingabe geklappt? Bitte erneut eintippen oder einfügen."
+    if "\0" in psk:
+        return "Passwort enthält ein Nullzeichen."
+    if n < 8:
+        return "Passwort ist kürzer als 8 Zeichen; WPA2 verlangt 8 bis 63."
+    if n > 63:
+        return ("Passwort ist länger als 63 Bytes (Umlaute und Sonderzeichen zählen doppelt); "
+                "WPA2 verlangt 8 bis 63. Ein 64-stelliger Hex-Schlüssel wird nicht unterstützt.")
+    return None
+
+
+def prov_line(ssid: str, psk: str, key: bytes, open_net: bool = False) -> str:
+    """The console line the firmware expects; checks the limits the firmware checks.
+
+    An open network only with open_net=True and an empty psk: the line then
+    carries "-" in place of the passphrase (ADR-0015)."""
     s, p = ssid.encode(), psk.encode()
     if not 1 <= len(s) <= 32 or "\0" in ssid:
         raise ValueError("SSID must have 1 to 32 bytes")
-    if not 8 <= len(p) <= 63 or "\0" in psk:
-        raise ValueError("WPA2 passphrase must have 8 to 63 bytes (open networks are refused)")
+    if open_net:
+        if p:
+            raise ValueError("an open network takes no passphrase")
+    elif not 8 <= len(p) <= 63 or "\0" in psk:
+        raise ValueError("WPA2 passphrase must have 8 to 63 bytes (open network only with open_net=True)")
     if len(key) != 32:
         raise ValueError("key must have 32 bytes")
-    return f"PROV {s.hex()} {p.hex()} {key.hex()}"
+    return f"PROV {s.hex()} {'-' if open_net else p.hex()} {key.hex()}"

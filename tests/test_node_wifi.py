@@ -69,7 +69,11 @@ class FirmwareWifiRules(unittest.TestCase):
     def test_review_130_rules(self):
         """#130 review: no open network, re-provisioning needs PROV CLEAR (N6), the NVS
         handle is closed only when opened, and the PTT task never waits for lwIP."""
-        self.assertNotIn("WIFI_AUTH_OPEN", WIFI_C)
+        # open network only when provisioned explicitly with "-" (0.4.4, ADR-0015)
+        self.assertEqual(WIFI_C.count("WIFI_AUTH_OPEN"), 1)
+        self.assertIn("open_net ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK", WIFI_C)
+        self.assertIn("b[1] == '-'", WIFI_C)
+        self.assertIn("(lp >= 8 || (open_req && lp == 0))", WIFI_C)
         self.assertIn("need=clear", WIFI_C)
         self.assertIn("if (opened) {", WIFI_C)
         self.assertIn("xQueueSend(s_q, item, 0)", WIFI_C)
@@ -95,6 +99,34 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertLess(clear.index("nvs_flash_erase()"), clear.index("nvs_open("))
         self.assertIn('wifi_radio_on() ? "wifi" : "off"', MAIN_C)
         self.assertIn("s_on = ok && esp_wifi_start() == ESP_OK", WIFI_C)
+
+    def test_passphrase_problem_matches_prov_line_and_hides_the_secret(self):
+        for psk in ("", "kurz", "x" * 7, "ä" * 32, "y" * 64, "a\0bcdefgh", "geheim123", "z" * 63, "ä" * 31):
+            hint = T.passphrase_problem(psk)
+            try:
+                T.prov_line("Heimnetz", psk, KEY)
+                ok = True
+            except ValueError:
+                ok = False
+            self.assertEqual(hint is None, ok, psk)
+            if hint and len(psk) > 3:
+                self.assertNotIn(psk, hint)
+        self.assertIn("leer", T.passphrase_problem(""))
+        self.assertIn("länger", T.passphrase_problem("ä" * 32))
+
+    def test_open_network_only_explicit(self):
+        line = T.prov_line("Cafe", "", KEY, open_net=True)
+        self.assertEqual(line.split()[2], "-")
+        with self.assertRaises(ValueError):
+            T.prov_line("Cafe", "", KEY)                       # empty passphrase without open_net
+        with self.assertRaises(ValueError):
+            T.prov_line("Cafe", "geheim123", KEY, open_net=True)
+        self.assertEqual(T.prov_line("Heimnetz", "geheim123", KEY).split()[2], b"geheim123".hex())
+
+    def test_provision_tool_checks_before_creating_the_key(self):
+        src = (ROOT / "tools/node_provision.py").read_text()
+        self.assertLess(src.index("passphrase_problem(psk)"), src.index("load_or_create_key(pathlib"))
+        self.assertLess(src.index("return 2"), src.index("SerialLink(a.port)"))
 
     def test_provision_tool_prints_only_firmware_answers(self):
         src = (ROOT / "tools/node_provision.py").read_text()
