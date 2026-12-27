@@ -382,15 +382,22 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
     - The link watchdog is the shortest timeout of a guard; otherwise a link loss
       is noticed only after a longer timeout has already acted or not.
     - tx_timeout_s < arm_timeout_s, so one keying cannot outlast its authorization.
-    - With a known radio time-out timer, the guard's TX timeout is at most that
-      value, so the guard (which latches a lockout) ends a transmission first.
+    - With a known radio time-out timer, tx_timeout_s + tick_s < radio_tot_s: the
+      guard acts only in tick(), so this is what makes it end a transmission (and
+      latch a lockout) before the radio does. Derived lane requirement, not ADR-0013.
     - motion_timeout_s < enable_timeout_s, and with a known full-turn time the
-      motion timeout is at most 1.5x that time (a longer move means a stall or a
-      missed limit).
+      motion timeout is at most 1.5x that time. The factor 1.5 is a voluntary
+      margin of this repo (start-up, slow end of travel), not a measured value.
     This checks relations only; it does not make any value legal or measured."""
     out = []
-    if not (isinstance(tick_s, (int, float)) and tick_s > 0):
-        return ["tick_s must be > 0"]
+
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not (num(tick_s) and tick_s > 0):
+        return ["tick_s must be a number > 0"]
+    for name, v in (("radio_tot_s", radio_tot_s), ("motor_full_turn_s", motor_full_turn_s)):
+        if v is not None and not (num(v) and v > 0):
+            return [f"{name} must be a number > 0"]
     timeouts = []
     if tx is not None:
         timeouts += [tx.arm_timeout_s, tx.tx_timeout_s, tx.link_timeout_s]
@@ -398,12 +405,9 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
             out.append("tx: link_timeout_s must be shorter than tx_timeout_s and arm_timeout_s")
         if tx.tx_timeout_s >= tx.arm_timeout_s:
             out.append("tx: tx_timeout_s must be shorter than arm_timeout_s")
-        if radio_tot_s is not None:
-            if not radio_tot_s > 0:
-                out.append("radio_tot_s must be > 0")
-            elif tx.tx_timeout_s > radio_tot_s:
-                out.append(f"tx: tx_timeout_s {tx.tx_timeout_s:g} s is longer than the radio TOT "
-                           f"{radio_tot_s:g} s; the guard would not end the transmission first")
+        if radio_tot_s is not None and tx.tx_timeout_s + tick_s >= radio_tot_s:
+            out.append(f"tx: tx_timeout_s {tx.tx_timeout_s:g} s + tick {tick_s:g} s is not below the "
+                       f"radio TOT {radio_tot_s:g} s; the guard would not end the transmission first")
         if not tx.lockout_on_tx_timeout:
             out.append("tx: lockout_on_tx_timeout is off; a TX timeout should latch until local clear")
     if motor is not None:
@@ -414,12 +418,9 @@ def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = Non
             out.append("motor: motion_timeout_s must be shorter than enable_timeout_s")
         if motor.reverse_dead_time_s <= 0:
             out.append("motor: reverse_dead_time_s should be > 0 (stop before reversing)")
-        if motor_full_turn_s is not None:
-            if not motor_full_turn_s > 0:
-                out.append("motor_full_turn_s must be > 0")
-            elif motor.motion_timeout_s > 1.5 * motor_full_turn_s:
-                out.append(f"motor: motion_timeout_s {motor.motion_timeout_s:g} s exceeds 1.5 x the "
-                           f"full-turn time {motor_full_turn_s:g} s; a stall would run too long")
+        if motor_full_turn_s is not None and motor.motion_timeout_s > 1.5 * motor_full_turn_s:
+            out.append(f"motor: motion_timeout_s {motor.motion_timeout_s:g} s exceeds 1.5 x the "
+                       f"full-turn time {motor_full_turn_s:g} s; a stall would run too long")
     if timeouts and tick_s > min(timeouts) / 4:
         out.append(f"F1: tick period {tick_s:g} s is longer than a quarter of the shortest "
                    f"timeout ({min(timeouts):g} s)")
