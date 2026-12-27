@@ -369,3 +369,58 @@ def couple(tx: TxGuard, motor: MotorGuard) -> None:
     tx_prev, motor_prev = tx.interlock, motor.interlock  # keep existing interlocks
     tx.interlock = lambda: motor.state is MotorState.MOVING or bool(tx_prev and tx_prev())
     motor.interlock = lambda: tx.state is TxState.KEYED or bool(motor_prev and motor_prev())
+
+
+# -- station timeout check (#5) ----------------------------------------------
+def timeout_findings(tx: TxConfig | None = None, motor: MotorConfig | None = None, *,
+                     tick_s: float, radio_tot_s: float | None = None,
+                     motor_full_turn_s: float | None = None) -> list[str]:
+    """Problems with a station's timeout values (empty list = consistent).
+
+    Rules (docs/GUARD.md, "Timeouts and their reasons"):
+    - F1: the tick period is at most a quarter of the shortest timeout.
+    - The link watchdog is the shortest timeout of a guard; otherwise a link loss
+      is noticed only after a longer timeout has already acted or not.
+    - tx_timeout_s < arm_timeout_s, so one keying cannot outlast its authorization.
+    - With a known radio time-out timer, the guard's TX timeout is at most that
+      value, so the guard (which latches a lockout) ends a transmission first.
+    - motion_timeout_s < enable_timeout_s, and with a known full-turn time the
+      motion timeout is at most 1.5x that time (a longer move means a stall or a
+      missed limit).
+    This checks relations only; it does not make any value legal or measured."""
+    out = []
+    if not (isinstance(tick_s, (int, float)) and tick_s > 0):
+        return ["tick_s must be > 0"]
+    timeouts = []
+    if tx is not None:
+        timeouts += [tx.arm_timeout_s, tx.tx_timeout_s, tx.link_timeout_s]
+        if tx.link_timeout_s >= min(tx.tx_timeout_s, tx.arm_timeout_s):
+            out.append("tx: link_timeout_s must be shorter than tx_timeout_s and arm_timeout_s")
+        if tx.tx_timeout_s >= tx.arm_timeout_s:
+            out.append("tx: tx_timeout_s must be shorter than arm_timeout_s")
+        if radio_tot_s is not None:
+            if not radio_tot_s > 0:
+                out.append("radio_tot_s must be > 0")
+            elif tx.tx_timeout_s > radio_tot_s:
+                out.append(f"tx: tx_timeout_s {tx.tx_timeout_s:g} s is longer than the radio TOT "
+                           f"{radio_tot_s:g} s; the guard would not end the transmission first")
+        if not tx.lockout_on_tx_timeout:
+            out.append("tx: lockout_on_tx_timeout is off; a TX timeout should latch until local clear")
+    if motor is not None:
+        timeouts += [motor.enable_timeout_s, motor.motion_timeout_s, motor.link_timeout_s]
+        if motor.link_timeout_s >= min(motor.motion_timeout_s, motor.enable_timeout_s):
+            out.append("motor: link_timeout_s must be shorter than motion_timeout_s and enable_timeout_s")
+        if motor.motion_timeout_s >= motor.enable_timeout_s:
+            out.append("motor: motion_timeout_s must be shorter than enable_timeout_s")
+        if motor.reverse_dead_time_s <= 0:
+            out.append("motor: reverse_dead_time_s should be > 0 (stop before reversing)")
+        if motor_full_turn_s is not None:
+            if not motor_full_turn_s > 0:
+                out.append("motor_full_turn_s must be > 0")
+            elif motor.motion_timeout_s > 1.5 * motor_full_turn_s:
+                out.append(f"motor: motion_timeout_s {motor.motion_timeout_s:g} s exceeds 1.5 x the "
+                           f"full-turn time {motor_full_turn_s:g} s; a stall would run too long")
+    if timeouts and tick_s > min(timeouts) / 4:
+        out.append(f"F1: tick period {tick_s:g} s is longer than a quarter of the shortest "
+                   f"timeout ({min(timeouts):g} s)")
+    return out

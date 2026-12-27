@@ -41,6 +41,21 @@ stateDiagram-v2
 
 Default timeouts (`TxConfig`, `MotorConfig`) are placeholders, not measured values. Each station sets and documents them for its legal and technical situation.
 
+## Timeouts and their reasons (#5)
+The defaults are placeholders. This table gives the reason for each timeout and the relation it must keep. `borg.guard.timeout_findings(tx, motor, tick_s=…, radio_tot_s=…, motor_full_turn_s=…)` checks the relations, but it does not make a value legal or measured.
+
+| Timeout | Default | Why it exists | Must hold |
+|---|---:|---|---|
+| `link_timeout_s` (TX and motor) | 2 s | A lost control link must stop TX and motion; the host or network failing never keeps an output on. | Shortest timeout of the guard; `tick_s` ≤ ¼ of it (F1). |
+| `tx_timeout_s` | 120 s | Ends a keying that nobody ends, also a stuck "PTT on" from the host; latches a lockout. | < `arm_timeout_s`; ≤ the radio's own TOT where one is set, so the guard ends first and latches. For the K1 adapter (ADR-0013, radio TOT ≤ 15 s) a station profile sets ≤ 15 s. |
+| `arm_timeout_s` | 300 s | A local authorization does not stay valid while the operator walks away. | > `tx_timeout_s`. |
+| `lockout_on_tx_timeout` | on | A TX timeout is a fault: after it only a local clear allows keying again. | Should stay on. |
+| `motion_timeout_s` | 60 s | A move that does not end (stall, missed limit) is stopped. | < `enable_timeout_s`; ≤ 1.5 × the measured full-turn time of the rotor. |
+| `enable_timeout_s` | 300 s | Like `arm_timeout_s` for the motor. | > `motion_timeout_s`. |
+| `reverse_dead_time_s` | 1 s | The motor stops before it reverses; also after a reset. | > 0; the rotor's real run-down time is a bench value (H6). |
+
+The 15 s for the K1 adapter is the operator's rule in ADR-0013, not a measurement. Full-turn time and release times are bench values and still open (H6).
+
 ## Hardware interlock requirements (normative for nodes, unverified)
 Software is not enough. Every TX or actuator node additionally needs:
 - **H1** The PTT driver is passively off: a pull-down/pull-up keeps it inactive while the MCU is in reset, booting or has its pins floating. Bootstrap/strapping pins are not used for PTT or motor outputs.
@@ -54,4 +69,4 @@ Software is not enough. Every TX or actuator node additionally needs:
 - **F1** Call `tick()` on a fixed period of at most a quarter of the shortest time-out (e.g. ≤ 0.5 s at a 2 s link timeout), independent of network traffic. The output properties re-check inhibits and interlocks on every read, but time-outs and the link watchdog act only in `tick()`. H3 catches a hung tick loop in hardware.
 - **F2** `heartbeat()` checks the watchdog against the previous heartbeat before refreshing it, so a late heartbeat cannot hide a link loss.
 
-Open: mapping onto firmware (#22, #23), regulatory release conditions (#17), measured release times (awaiting bench evidence).
+Open: mapping onto firmware (#22, #23), regulatory release conditions (#17), measured release times and the rotor's full-turn time (awaiting bench evidence).
