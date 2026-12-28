@@ -5,6 +5,7 @@ import array
 import http.client
 import importlib.util
 import json
+import math
 import pathlib
 import struct
 import sys
@@ -76,6 +77,31 @@ class LevelTests(unittest.TestCase):
         # Half the periods at -6 dBFS, half silent: RMS over the second is about -9 dBFS,
         # not the -6 dBFS of the loudest period.
         self.assertAlmostEqual(first["rms_dbfs"], -9.0, delta=0.6)
+
+    def test_squelch_chain_runs_beside_the_capture(self):
+        from borg.audio.rxchain import RxChain
+
+        class Burst:
+            overruns, n = 0, 0
+
+            def read(self):
+                self.n += 1
+                if self.n > 120:
+                    raise OSError(5, "stop")
+                time.sleep(0.002)                            # faster than real time
+                v = 8000 if 20 <= self.n < 70 else 0        # about 1 s of tone between silence
+                return array.array("h", [round(v * math.sin(2 * math.pi * 1000 * (self.n * 1024 + i) / 48000))
+                                         for i in range(1024)]).tobytes()   # 1 kHz, in the passband
+        hub = M.Hub(Burst(), None, RxChain(in_rate=48000, channels=1, out_rate=16000))
+        hub.run()
+        sq = hub.status["squelch"]
+        self.assertEqual(sq["segments"], 1)
+        self.assertFalse(sq["open"])
+        self.assertAlmostEqual(sq["last"]["duration_s"], 50 * 1024 / 48000, delta=0.05)
+        self.assertEqual(sq["chain_drops"], 0)
+
+    def test_without_squelch_no_chain(self):
+        self.assertNotIn("squelch", M.Hub(M.TestTone()).status)
 
     def test_levels(self):
         full = array.array("h", [32767, -32768] * 100).tobytes()
