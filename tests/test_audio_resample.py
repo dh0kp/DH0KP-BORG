@@ -46,6 +46,19 @@ class ResampleTests(unittest.TestCase):
         gone = values(d.process(tone(12000, 48000, n)))[200:]            # above 8 kHz Nyquist
         self.assertLess(rms(gone), 10000 / math.sqrt(2) * 0.01)          # at least 40 dB down
 
+    def test_factor_six_suppresses_above_new_nyquist(self):
+        n = 9600
+        keep = values(Decimator(6).process(tone(1000, 48000, n)))[200:]
+        self.assertAlmostEqual(rms(keep), 10000 / math.sqrt(2), delta=150)
+        gone = values(Decimator(6).process(tone(5000, 48000, n)))[200:]    # above 4 kHz Nyquist
+        self.assertLess(rms(gone), 10000 / math.sqrt(2) * 0.01)
+
+    def test_transition_band_is_partial(self):
+        # 9 kHz after 48 -> 16 kHz lies in the transition band: suppressed, but < 40 dB (documented)
+        v = values(Decimator(3).process(tone(9000, 48000, 9600)))[200:]
+        ratio = rms(v) / (10000 / math.sqrt(2))
+        self.assertTrue(0.01 < ratio < 0.05, ratio)
+
     def test_split_independent(self):
         x = tone(700, 48000, 3000)
         whole = Decimator(6).process(x)
@@ -71,6 +84,8 @@ class ResampleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Decimator(3).process([1, 2, 3])
         self.assertEqual(Decimator(3).delay_samples, 24)
+        d = Decimator(1, taps=49)
+        self.assertEqual((d.taps, d.delay_samples), (1, 0))
 
 
 if __name__ == "__main__":

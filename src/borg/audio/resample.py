@@ -7,7 +7,8 @@ and the consumers behind it (#20 CW/ASR, monitor) use PCM16 mono at 8 or
 16 kHz (`packet.Codec`). Standard library only, PCM16 little-endian `bytes` in
 and out, like `alsa_capture.Capture.read` and `sim.pcm16`.
 
-- `downmix(frame, channels)`: interleaved multi-channel -> mono (mean, rounded).
+- `downmix(frame, channels)`: interleaved multi-channel -> mono (mean, rounded
+  half to even, Python's round()).
 - `Decimator(factor)`: windowed-sinc low-pass (Blackman) at 0.9 x the new
   Nyquist frequency, then keeps every `factor`-th sample. The filter state is
   carried across frames, so frame boundaries add no clicks and the output does
@@ -78,8 +79,9 @@ class Decimator:
         taps = 16 * factor + 1 if taps is None else taps
         if isinstance(taps, bool) or not isinstance(taps, int) or taps < 3 or taps % 2 == 0:
             raise ValueError("taps must be an odd int >= 3")
-        self.factor, self.taps = factor, taps
+        self.factor = factor
         self._h = lowpass_taps(factor, taps) if factor > 1 else [1.0]
+        self.taps = len(self._h)                 # 1 for factor 1: no filter
         self._hist = [0] * (len(self._h) - 1)   # last input samples, oldest first
         self._phase = 0                          # input samples until the next output
 
