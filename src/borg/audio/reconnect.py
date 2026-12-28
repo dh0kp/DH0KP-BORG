@@ -6,12 +6,17 @@
 optionally `close()` and `overruns`). When `read()` or the open fails with an
 OSError (ENODEV when the USB card is pulled, EIO, a card id that is not there
 yet), it closes the old source and calls `open_source()` again after a delay
-that doubles from `min_delay_s` to `max_delay_s`. `open_source` should resolve
+that doubles from `min_delay_s` to `max_delay_s`. The delay goes back to
+`min_delay_s` only after a frame was read, so a card that opens but fails at
+once is not reopened every `min_delay_s`. `open_source` should resolve
 the device again (e.g. `cards.capture_path(card_id)`), because the card index
 can change when the card comes back.
 
-`read()` blocks until it has a frame. `stop()` ends it: `read()` then raises
-`Stopped`. Errors that are not OSError (bugs) are not retried.
+`read()` blocks until it has a frame. `stop()` ends it, also from another
+thread: `read()` then raises `Stopped`, even if the stop closed the source
+under a running read. Errors that are not OSError (bugs) are not retried.
+Every OSError is retried without end, also a wrong path or EACCES: the
+caller sees it in `health()["last_error"]`.
 
 RX only: this never opens a playback device and has no TX path. Health:
 state (open/reconnecting/stopped), reconnects, failed attempts, last error,
@@ -47,6 +52,7 @@ class Reconnecting:
         self.failed_attempts = 0
         self.last_error = None
         self._down_since = None
+        self._delay = min_delay_s
         self._overruns_done = 0      # overruns of sources already closed
 
     @property
@@ -73,21 +79,27 @@ class Reconnecting:
             self._log(f"capture lost: {self.last_error}")
 
     def _ensure_open(self):
-        delay, first = self.min_delay_s, True
         while self._src is None:
             if self._stop.is_set():
                 raise Stopped()
-            if not first or self._down_since is not None:
-                if self._stop.wait(delay):
+            if self._down_since is not None:
+                if self._stop.wait(self._delay):
                     raise Stopped()
-                delay = min(delay * 2, self.max_delay_s)
-            first = False
+                self._delay = min(self._delay * 2, self.max_delay_s)
             try:
-                self._src = self._open()
+                src = self._open()
             except OSError as e:
+                if self._stop.is_set():
+                    raise Stopped()
                 self.failed_attempts += 1
                 self._fail(e)
                 continue
+            if self._stop.is_set():          # stopped while opening: do not keep it
+                close = getattr(src, "close", None)
+                if close:
+                    close()
+                raise Stopped()
+            self._src = src
             if self._down_since is not None:
                 self.reconnects += 1
                 if self._log:
@@ -98,11 +110,19 @@ class Reconnecting:
     def read(self) -> bytes:
         while True:
             self._ensure_open()
+            src = self._src
+            if src is None:                  # stop() ran in between
+                raise Stopped()
             try:
-                return self._src.read()
+                frame = src.read()
             except OSError as e:
+                if self._stop.is_set():      # e.g. EBADF: stop() closed it under us
+                    raise Stopped()
                 self._close()
                 self._fail(e)
+                continue
+            self._delay = self.min_delay_s
+            return frame
 
     def stop(self):
         self._stop.set()

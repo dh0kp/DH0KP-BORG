@@ -89,6 +89,8 @@ class Hub:
         health = getattr(self.source, "health", None)
         if health is not None:
             st["source"] = health()
+            if st["source"].get("state") != "open":   # no stale levels during an outage
+                st.update(peak_dbfs=None, rms_dbfs=None)
         return st
 
     def _squelch_status(self):
@@ -410,9 +412,11 @@ def main(argv=None) -> int:
     if a.card_id:
         try:
             a.device = cards.capture_path(a.card_id, a.pcm_device)
+            print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
         except cards.CardError as e:
-            ap.error(str(e))
-        print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
+            if not a.reconnect:
+                ap.error(str(e))
+            print(f"rx_monitor: {e}; waiting for it (--reconnect)", file=sys.stderr, flush=True)
     if a.test_tone:
         source = TestTone()
     elif a.reconnect:
