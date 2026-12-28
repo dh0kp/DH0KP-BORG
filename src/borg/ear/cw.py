@@ -40,13 +40,21 @@ Events (dicts): {"kind": "char", "t", "text", "code", "known", "wpm", "snr_db"},
 {"kind": "carrier", "t", "duration_s", "pitch_hz"}.
 `t` is the time of the start of the character in the caller's clock.
 Characters are emitted in groups: after a pause of `pause_s` (default 2 s), a
-carrier, MAX_GROUP marks and spaces, or flush(); only then are the unit and
+carrier, the next word gap after MAX_GROUP marks and spaces (the next gap
+between characters after twice that), or flush(); only then are the unit and
 the gap clusters known well enough. Gaps between characters and between
 words are told apart by two clusters, so Farnsworth spacing works; with one
 cluster the standard 5 units apply (a single Farnsworth word then comes out
 letter by letter). A `{"kind": "pause", "t"}` event ends each group.
-`snr_db` is peak over noise floor in the filter band, the same for the whole
-group; not a calibrated receiver SNR.
+`snr_db` is peak over noise floor in the filter band at the last block with
+the key down before the group closed, given for every character of the group;
+not a calibrated receiver SNR.
+
+Known limits: a decoder that starts in the middle of a tone takes that level
+as its first noise floor and needs some time with the key up before it
+decodes (characters may be missing or cut at the start). A carrier is
+reported when it ends; a carrier that never ends is never reported. `t` must
+grow with the samples: a jump back or lost frames give wrong durations.
 
 Speech is not told apart from Morse: voice energy on the pitch can give
 characters. Do not feed it voice channels without a check of its own.
@@ -66,7 +74,7 @@ BLOCK_S = 0.005
 DEFAULT_UNIT_S = 1.2 / 20          # 20 WPM until dots and dashes were both seen
 PITCH_RANGE = (300, 1200, 50)
 TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
-MAX_GROUP = 600                    # marks and spaces per group before it is closed anyway
+MAX_GROUP = 600                    # marks and spaces after which a group is closed at the next gap
 
 
 def _samples(frame) -> array:
@@ -200,8 +208,12 @@ class CwDecoder:
             self._pending.append((self._run_start, True, dur))
         elif self._pending:
             self._pending.append((self._run_start, False, dur))
-        if len(self._pending) >= MAX_GROUP:        # no 2 s pause for a long time: close anyway
-            self._close(out)
+            # No 2 s pause for a long time: close at a gap that ends a character, never
+            # inside one. At MAX_GROUP a word gap (>= 5 units), at 2 x MAX_GROUP any gap
+            # between characters (>= 2 units).
+            n, u = len(self._pending), self.unit_s
+            if (n >= MAX_GROUP and dur >= 5 * u) or (n >= 2 * MAX_GROUP and dur >= 2 * u):
+                self._close(out)
 
     # -- timing --------------------------------------------------------------
     def _timing(self, marks=None):

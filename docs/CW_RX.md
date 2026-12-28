@@ -20,11 +20,11 @@
 {"kind": "word_gap", "t"}   {"kind": "pause", "t"}
 {"kind": "carrier", "t", "duration_s", "pitch_hz"}
 ```
-Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, 600 marks and spaces in a row, or `flush()`. Only then are the unit and the gap clusters well known. A mark of `carrier_s` (1 s) or longer on the decoder's pitch is not a Morse element. It is reported as `carrier` and never turned into characters: a bare tone is not an identification.
+Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, the next word gap after 600 marks and spaces (the next character gap after 1200), or `flush()`. A group never ends inside a character. Only then are the unit and the gap clusters well known. A mark of `carrier_s` (1 s) or longer on the decoder's pitch is not a Morse element. It is reported as `carrier` and never turned into characters: a bare tone is not an identification.
 - Only the decoder's own pitch is watched. A 1750 Hz tone call shows up as a carrier only in a decoder set to 1750 Hz, and the event's `pitch_hz` is that set pitch, not a measurement.
 - Telling Morse ID, tone call and carrier apart over several pitches therefore needs one decoder per pitch, or a separate tone detector. Neither is part of this PR.
 
-`snr_db` is the ratio of peak to noise floor in the filter band, the same for the whole group. It is not a calibrated receiver SNR, and no S-meter value can be derived from it.
+`snr_db` is the ratio of peak to noise floor in the filter band at the last block with the key down before the group closed. It is given for every character of the group. It is not a calibrated receiver SNR, and no S-meter value can be derived from it.
 
 ## Tested (synthetic audio only)
 Tests: `tests/test_ear_cw.py`. They render audio with `academy.morse.tone_pcm16` and decode it again:
@@ -45,5 +45,8 @@ Tests: `tests/test_ear_cw.py`. They render audio with `academy.morse.tone_pcm16`
 - **Speech:** it is not told apart from Morse. Voice energy on the pitch can give characters with `known: true`. Before the decoder is wired to a voice channel through the fanout, it needs a check of its own, such as a squelch segment class or a tone/voice detector.
 - **Real audio:** recordings from the radio (#17/#20 policy) and comparison with Fldigi.
 - **Latency:** characters come up to `pause_s` after their transmission.
+- **Start in the middle of a tone:** the decoder takes that level as its first noise floor and needs some time with the key up before it decodes. Characters at the start may be missing or cut.
+- **Endless carrier:** a carrier is reported when it ends. A carrier that never ends is never reported, and the group before it stays open.
+- **Time:** `t` must grow with the samples. A jump back or lost frames give wrong durations.
 
 RX only: no device, no storage, no TX path.

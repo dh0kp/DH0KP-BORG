@@ -71,12 +71,16 @@ class CwTests(unittest.TestCase):
         self.assertEqual(text_of(ev), MSG)
 
     def test_long_traffic_is_emitted_without_a_pause(self):
-        # 60 x "TEST" without a 2 s pause: groups close after MAX_GROUP elements
-        d = CwDecoder(16000, 700)
-        pcm = audio(" ".join(["TEST"] * 60), 30, 16000)
-        out = d.feed(0, pcm)
-        self.assertTrue(any(e["kind"] == "char" for e in out))      # before flush()
-        self.assertEqual(text_of(out + d.flush()).replace(" ", ""), "TEST" * 60)
+        # Without a 2 s pause the group is closed at a word gap after MAX_GROUP elements,
+        # never inside a character. "TESTS" has 16 elements per word with its gap, so the
+        # 600th element falls inside an S: the group must still end at a word gap.
+        for word, n in (("TEST", 60), ("TESTS", 60)):
+            with self.subTest(word):
+                d = CwDecoder(16000, 700)
+                out = d.feed(0, audio(" ".join([word] * n), 30, 16000))
+                self.assertTrue(any(e["kind"] == "char" for e in out))   # before flush()
+                ev = out + d.flush()
+                self.assertEqual(text_of(ev), " ".join([word] * n))
 
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
