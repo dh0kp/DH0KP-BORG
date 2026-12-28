@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """RX monitor (#23): capture is receive-only, levels, web endpoints. No audio device needed."""
 import array
+import io
+import contextlib
 import http.client
 import importlib.util
 import json
@@ -127,6 +129,49 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(frames, 20)                  # listeners got every frame
         self.assertEqual(hub.status["squelch"]["error"], "RuntimeError: boom")
         self.assertFalse(hub.status["squelch"]["open"])
+
+    def test_reconnecting_source_and_live_status(self):
+        from borg.audio.reconnect import Reconnecting
+
+        class Src:
+            overruns = 0
+
+            def __init__(self, n):
+                self.n = n
+
+            def read(self):
+                if self.n == 0:
+                    raise OSError(19, "No such device")
+                self.n -= 1
+                time.sleep(0.002)
+                return bytes(2048)
+        plan = [Src(5), Src(5)]
+        src = Reconnecting(lambda: plan.pop(0) if plan else (_ for _ in ()).throw(OSError(19, "gone")),
+                           min_delay_s=0.001, max_delay_s=0.002)
+        hub = M.Hub(src)
+        q = hub.subscribe()
+        th = threading.Thread(target=hub.run, daemon=True)
+        th.start()
+        frames = 0
+        for _ in range(10):
+            self.assertIsNotNone(q.get(timeout=2))
+            frames += 1
+        deadline = time.time() + 2
+        while hub.snapshot()["source"]["state"] != "reconnecting" and time.time() < deadline:
+            time.sleep(0.01)
+        snap = hub.snapshot()["source"]
+        self.assertEqual((frames, snap["state"], snap["reconnects"]), (10, "reconnecting", 1))
+        self.assertIsNone(hub.status["error"])           # an outage is not the end of the monitor
+        src.stop()
+        th.join(2)
+        self.assertFalse(th.is_alive())
+
+    def test_reconnect_is_receive_only(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            M.main(["--device", "/dev/snd/pcmC1D0c", "--reconnect", "--tx-serial", "/dev/ttyUSB0",
+                    "--tx-device", "/dev/snd/pcmC1D0p"])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            M.main(["--test-tone", "--reconnect"])
 
     def test_without_squelch_no_chain(self):
         self.assertNotIn("squelch", M.Hub(M.TestTone()).status)
