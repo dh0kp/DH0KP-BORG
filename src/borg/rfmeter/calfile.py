@@ -15,6 +15,7 @@ import json
 import os
 import re
 import stat
+from datetime import date
 from dataclasses import dataclass, field
 
 from .metrics import check_calibration
@@ -56,8 +57,12 @@ def check(doc) -> list[str]:
     for k in ("device", "evidence"):
         if not isinstance(doc[k], str) or not doc[k].strip():
             p.append(f"calibration file: {k} must be text")
-    if not (isinstance(doc["created_on"], str) and _DATE.fullmatch(doc["created_on"])):
-        p.append("calibration file: created_on must be YYYY-MM-DD")
+    try:
+        if not (isinstance(doc["created_on"], str) and _DATE.fullmatch(doc["created_on"])):
+            raise ValueError
+        date.fromisoformat(doc["created_on"])
+    except ValueError:
+        p.append("calibration file: created_on must be a real date YYYY-MM-DD")
     if "note" in doc and not isinstance(doc["note"], str):
         p.append("calibration file: note must be text")
     recs = doc["records"]
@@ -107,9 +112,12 @@ def load(path) -> CalFile:
         return CalFile(problems=(f"calibration file larger than {MAX_BYTES} bytes",), source=src)
     try:
         doc = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
-    except (UnicodeDecodeError, ValueError) as e:
+    except (UnicodeDecodeError, ValueError, RecursionError) as e:
         return CalFile(problems=(f"calibration file is not valid JSON: {type(e).__name__}",), source=src)
-    return parse(doc, source=src)
+    try:
+        return parse(doc, source=src)
+    except (OverflowError, RecursionError, TypeError, ValueError) as e:   # never raise out of load
+        return CalFile(problems=(f"calibration file cannot be checked: {type(e).__name__}",), source=src)
 
 
 def _no_constant(name):

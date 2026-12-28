@@ -59,6 +59,8 @@ class CalFileTests(unittest.TestCase):
             "version as number": lambda d: d.update(version=1),
             "empty device": lambda d: d.update(device=" "),
             "bad created_on": lambda d: d.update(created_on="28.12.2026"),
+            "impossible created_on": lambda d: d.update(created_on="2026-02-30"),
+            "record huge int": lambda d: d["records"][0].update(f_max_hz=10 ** 400),
             "note not text": lambda d: d.update(note=5),
             "no records": lambda d: d.update(records=[]),
             "records not a list": lambda d: d.update(records={}),
@@ -100,6 +102,10 @@ class CalFileTests(unittest.TestCase):
             cases["not utf-8"] = d / "latin.json"
             (d / "big.json").write_text(" " * (C.MAX_BYTES + 1))
             cases["too large"] = d / "big.json"
+            (d / "deep.json").write_text("[" * 100000)
+            cases["deep nesting"] = d / "deep.json"
+            (d / "hugeint.json").write_text(EXAMPLE.read_text().replace("146000000", "1" + "0" * 400))
+            cases["huge int"] = d / "hugeint.json"
             os.symlink(EXAMPLE, d / "link.json")
             cases["symlink"] = d / "link.json"
             cases["directory"] = d
