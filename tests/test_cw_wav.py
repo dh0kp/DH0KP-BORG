@@ -94,6 +94,28 @@ class CwWavTests(unittest.TestCase):
         W.encode("T", f, force=True)
         self.assertEqual(W.decode(f)["text"], "T")
 
+    def test_force_is_atomic(self):
+        f = self.d / "a.wav"
+        W.encode("E", f)
+        before = f.read_bytes()
+        with self.assertRaises(W.morse.MorseError):
+            W.encode("E", f, force=True, wpm=0)                 # fails before anything is written
+        self.assertEqual(f.read_bytes(), before)
+        orig = W.wave.open
+
+        def broken(fh, mode):
+            if mode == "wb":
+                raise OSError("disk full")
+            return orig(fh, mode)
+        W.wave.open = broken
+        try:
+            with self.assertRaises(OSError):
+                W.encode("T", f, force=True)
+        finally:
+            W.wave.open = orig
+        self.assertEqual(f.read_bytes(), before)                  # old file kept whole
+        self.assertEqual(sorted(x.name for x in self.d.iterdir()), ["a.wav"])   # no temp file left
+
     def test_never_writes_through_a_symlink(self):
         target = self.d / "target.wav"
         target.write_bytes(b"keep")

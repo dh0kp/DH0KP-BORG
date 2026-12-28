@@ -10,8 +10,10 @@
 Files only. This tool opens no audio device and has no PTT, VOX, CAT or keying path:
 it refuses paths under /dev, /proc and /sys and anything that is not a regular file.
 Files are opened without following a final symlink and checked on the open handle, a
-new file is always created fresh (an existing one is replaced only with --force), and
-decode reads at most MAX_BYTES.
+new file is always created fresh (an existing one is replaced only with --force, and
+atomically), and decode refuses files larger than MAX_BYTES at open. Symlinks in the
+directories before the file name are followed; /dev, /proc and /sys are checked on the
+resolved path, a small window that is acceptable for a local tool.
 The tone is audible Morse on audio (MCW, as on FM), not A1A keyed HF CW. Decoded text
 is a candidate, not confirmed. Stage A.
 """
@@ -56,20 +58,42 @@ def _safe_path(path, *, for_write: bool) -> pathlib.Path:
     return p
 
 
-def _open_new(p: pathlib.Path, force: bool):
-    """A freshly created regular file: O_CREAT|O_EXCL|O_NOFOLLOW never opens anything that
-    exists, so neither a device nor a symlink swapped in after the check."""
+def _check_target(p: pathlib.Path, force: bool) -> None:
     if os.path.lexists(p):
         if not force:
             raise PathRefused(f"refused: {p} exists (use --force to replace it)")
         if not stat.S_ISREG(os.lstat(p).st_mode):
             raise PathRefused(f"refused: {p} is not a regular file")
-        os.unlink(p)
+
+
+def _open_new(p: pathlib.Path):
+    """A freshly created regular file: O_CREAT|O_EXCL|O_NOFOLLOW never opens anything that
+    exists, so neither a device nor a symlink swapped in after the check."""
     try:
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
     except FileExistsError:
         raise PathRefused(f"refused: {p} appeared while writing") from None
     return os.fdopen(fd, "wb")
+
+
+def _write_wav(p: pathlib.Path, force: bool, rate: int, pcm: bytes) -> None:
+    """Write into a new temporary file next to p, then rename it over p: an existing
+    file is either kept or replaced whole, never lost when writing fails."""
+    _check_target(p, force)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    try:
+        with _open_new(tmp) as f, wave.open(f, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(pcm)
+        _check_target(p, force)              # again: nothing appeared meanwhile
+        if not force and os.path.lexists(p):
+            raise PathRefused(f"refused: {p} appeared while writing")
+        os.replace(tmp, p)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
 
 
 def _open_existing(p: pathlib.Path):
@@ -96,11 +120,7 @@ def encode(text: str, path, *, wpm=20.0, effective_wpm=None, pitch=700.0, rate=1
     plan = ([(False, LEAD_MS)] + morse.keying_plan(text, morse.Timing(wpm, effective_wpm))
             + [(False, TAIL_MS)])
     pcm = morse.tone_pcm16(plan, rate, pitch, level, ramp_ms)
-    with _open_new(p, force) as f, wave.open(f, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(pcm)
+    _write_wav(p, force, rate, pcm)
     return {"path": str(p), "text": text.upper(), "code": morse.encode(text), "wpm": wpm,
             "effective_wpm": effective_wpm, "pitch_hz": pitch, "rate": rate,
             "seconds": round(len(pcm) / 2 / rate, 3)}
