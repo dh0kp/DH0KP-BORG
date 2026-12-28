@@ -13,33 +13,43 @@ replacement for Fldigi, which stays the reference candidate.
     events = dec.flush()
 
 Steps:
-1. Tone level every 5 ms over a 10 ms window with a Goertzel filter at the pitch;
-   a key change counts once it held for two blocks. Without a
-   given pitch, the strongest of 300..1200 Hz (50 Hz steps) over the first
-   frames with signal is taken.
+1. Tone level every 5 ms over a 10 ms window with a Goertzel filter at the
+   pitch; a key change counts once it held for two blocks in a row. Without a
+   given pitch, each 0.5 s is searched over 300..1200 Hz (50 Hz steps) until
+   one bin stands out clearly (TONAL x the median of the range); noise and
+   silence give no pitch, and nothing is decoded until a tone was found. Once
+   set, the pitch stays: a second signal on another pitch is not followed.
 2. Key state from the level with an adaptive threshold (between the tracked
    noise floor and peak) and hysteresis; marks and spaces as durations.
-3. Unit (dot length) from the marks seen so far: two clusters (dots, dashes)
-   if their ratio is >= 2, else the default unit for 20 WPM. Mark < 2 units:
-   dot, else dash. Space < 2 units: inside a character; longer spaces are
-   between characters or words (see below).
+3. Unit (dot length) from two clusters of marks (dots, dashes) if their ratio
+   is >= 2: first from the current group, else from earlier groups, else the
+   default for 20 WPM. Unit = (dash - dot) / 2, which cancels the lengthening
+   of marks by the level window. Mark < 2 units: dot, else dash. Space < 2
+   units: inside a character; longer spaces are between characters or words.
 4. Characters via the code table of borg.academy.morse; a code that is not in
    it gives "*" with known=False. Nothing is guessed or completed.
 
-A mark longer than `carrier_s` (default 1 s) is no Morse element: it is
-reported as a `carrier` event (e.g. a 1750 Hz tone call, a carrier, a squelch
-tail with tone) and never turned into characters. A bare tone is not an
-identification.
+A mark longer than `carrier_s` (default 1 s) on the decoder's pitch is no
+Morse element: it is reported as a `carrier` event and never turned into
+characters. A bare tone is not an identification. Only the decoder's own
+pitch is watched: a 1750 Hz tone call is seen as a carrier only by a decoder
+set to 1750 Hz (`pitch_hz` in the event is that set pitch, not a measurement).
 
 Events (dicts): {"kind": "char", "t", "text", "code", "known", "wpm", "snr_db"},
 {"kind": "word_gap", "t"}, {"kind": "pause", "t"},
 {"kind": "carrier", "t", "duration_s", "pitch_hz"}.
 `t` is the time of the start of the character in the caller's clock.
-Characters are emitted after a pause of `pause_s` (default 2 s), a carrier or
-flush(): only then are the unit and the gap clusters known well enough. Gaps
-between characters and between words are told apart by two clusters, so
-Farnsworth spacing works too; with one cluster the standard 5 units apply.
-A `{"kind": "pause", "t"}` event ends each such group.
+Characters are emitted in groups: after a pause of `pause_s` (default 2 s), a
+carrier, MAX_GROUP marks and spaces, or flush(); only then are the unit and
+the gap clusters known well enough. Gaps between characters and between
+words are told apart by two clusters, so Farnsworth spacing works; with one
+cluster the standard 5 units apply (a single Farnsworth word then comes out
+letter by letter). A `{"kind": "pause", "t"}` event ends each group.
+`snr_db` is peak over noise floor in the filter band, the same for the whole
+group; not a calibrated receiver SNR.
+
+Speech is not told apart from Morse: voice energy on the pitch can give
+characters. Do not feed it voice channels without a check of its own.
 
 RX only. No device, no storage, no transmission.
 """
@@ -55,6 +65,8 @@ RATES = (8000, 16000)
 BLOCK_S = 0.005
 DEFAULT_UNIT_S = 1.2 / 20          # 20 WPM until dots and dashes were both seen
 PITCH_RANGE = (300, 1200, 50)
+TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
+MAX_GROUP = 600                    # marks and spaces per group before it is closed anyway
 
 
 def _samples(frame) -> array:
@@ -130,16 +142,19 @@ class CwDecoder:
 
     # -- level and key state --------------------------------------------------
     def _estimate_pitch(self, blocks):
-        best, best_p = None, 0.0
+        """Strongest pitch of the range, or None unless it clearly stands out (a tone):
+        at least TONAL times the median of the range. Noise and silence give None."""
         lo, hi, step = PITCH_RANGE
         x = array("h")
         for b in blocks:
             x.extend(b)
-        for f in range(lo, min(hi, self.rate // 2 - 100) + 1, step):
-            p = goertzel_power(x, self.rate, f)
-            if p > best_p:
-                best, best_p = f, p
-        return best                      # None for pure silence: estimated again later
+        powers = [(goertzel_power(x, self.rate, f), f)
+                  for f in range(lo, min(hi, self.rate // 2 - 100) + 1, step)]
+        best_p, best = max(powers)
+        median = sorted(p for p, _ in powers)[len(powers) // 2]
+        if best_p <= 0 or best_p < TONAL * median:
+            return None
+        return best
 
     def _process_block(self, t, x, out):
         p = goertzel_power(self._prev + x, self.rate, self.pitch_hz)   # 10 ms window, 5 ms hop
@@ -157,7 +172,7 @@ class CwDecoder:
         mid = math.sqrt(floor * self._peak)                # geometric middle
         strong = self._peak > floor * self.min_snr
         raw = strong and p > (mid if not self._on else math.sqrt(floor * mid))
-        if raw and strong:
+        if raw:
             self._last_snr = 10 * math.log10(self._peak / floor)
         if self._run_start is None:
             self._run_start, self._on = t, raw
@@ -167,7 +182,7 @@ class CwDecoder:
             self._cand = None
         elif self._cand is None:
             self._cand = t
-        elif t - self._cand >= BLOCK_S * 1.5:
+        elif t - self._cand >= BLOCK_S * 0.5:          # second block in a row
             self._end_run(self._cand, out)
             self._on, self._run_start, self._cand = raw, self._cand, None
         if not self._on and self._pending and t - self._run_start >= self.pause_s:
@@ -185,18 +200,24 @@ class CwDecoder:
             self._pending.append((self._run_start, True, dur))
         elif self._pending:
             self._pending.append((self._run_start, False, dur))
+        if len(self._pending) >= MAX_GROUP:        # no 2 s pause for a long time: close anyway
+            self._close(out)
 
     # -- timing --------------------------------------------------------------
-    def _timing(self):
-        """(unit, bias) from the marks seen so far.
+    def _timing(self, marks=None):
+        """(unit, bias) from the marks of the current group if they hold dots and dashes,
+        else from the recent marks of earlier groups, else the 20 WPM default.
+        The current group comes first, so a change of speed between two
+        transmissions (repeater ID, then an operator) is followed.
 
         The level window lengthens marks and shortens spaces by about the same
         amount (bias). The difference dash - dot is 2 units whatever the bias,
         so unit = (dash - dot) / 2 and bias = dot - unit."""
-        c = _two_clusters(self._marks)
-        if c and c[1] >= 2 * c[0]:
-            u = (c[1] - c[0]) / 2
-            return u, c[0] - u
+        for m in (marks, self._marks):
+            c = _two_clusters(m or [])
+            if c and c[1] >= 2 * c[0]:
+                u = (c[1] - c[0]) / 2
+                return u, c[0] - u
         return DEFAULT_UNIT_S, 0.0
 
     @property
@@ -211,7 +232,7 @@ class CwDecoder:
         self._pending = []
         if not items:
             return
-        u, bias = self._timing()
+        u, bias = self._timing([d for _, on, d in items if on])
         wpm = round(1.2 / u, 1)
         items = [(t, on, d - bias if on else d + bias) for t, on, d in items]
         gaps = [d for _, on, d in items if not on and d >= 2 * u]
@@ -250,8 +271,10 @@ class CwDecoder:
 
     # -- input ---------------------------------------------------------------
     def _blocks(self, out):
-        while len(self._buf) >= self.block:
-            blk, self._buf = self._buf[:self.block], self._buf[self.block:]
+        pos = 0
+        while len(self._buf) - pos >= self.block:
+            blk = self._buf[pos:pos + self.block]
+            pos += self.block
             bt = self._t
             self._t += self.block / self.rate
             if self.pitch_hz is None:
@@ -260,10 +283,11 @@ class CwDecoder:
                     self._pitch_from_probe(out)
                 continue
             self._process_block(bt, blk, out)
+        del self._buf[:pos]
 
     def _pitch_from_probe(self, out):
         self.pitch_hz = self._estimate_pitch([b for _, b in self._pitch_probe])
-        if self.pitch_hz is None:        # nothing but digital silence so far
+        if self.pitch_hz is None:        # no clear tone yet: look at the next 0.5 s
             self._pitch_probe = []
             return
         for pt, pb in self._pitch_probe:

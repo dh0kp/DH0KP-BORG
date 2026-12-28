@@ -48,6 +48,36 @@ class CwTests(unittest.TestCase):
                 self.assertAlmostEqual(chars[0]["wpm"], wpm, delta=wpm * 0.1)
                 self.assertAlmostEqual(chars[0]["t"], 0.3, delta=0.02)   # start of the first C
 
+    def test_speed_change_between_transmissions(self):
+        for a, b in ((12, 35), (35, 12)):
+            with self.subTest(a=a, b=b):
+                pcm = audio(MSG, a, 16000, tail_ms=2500) + audio("DB0XX", b, 16000, lead_ms=0)
+                _, ev = run(pcm, 16000)
+                self.assertEqual(text_of(ev), MSG + " DB0XX")
+                speeds = [e["wpm"] for e in ev if e["kind"] == "char"]
+                self.assertAlmostEqual(speeds[0], a, delta=a * 0.1)
+                self.assertAlmostEqual(speeds[-1], b, delta=b * 0.1)
+
+    def test_pitch_between_the_raster(self):
+        d, ev = run(audio(MSG, 20, 16000, 625), 16000)
+        self.assertEqual(text_of(ev), MSG)
+        self.assertIn(d.pitch_hz, (600, 650))
+
+    def test_noise_before_the_tone_does_not_fix_the_pitch(self):
+        pcm = audio("", 20, 16000, noise=0.05, lead_ms=1500, tail_ms=0, seed=3) + \
+            audio(MSG, 20, 16000, 750, noise=0.05, seed=4)
+        d, ev = run(pcm, 16000)
+        self.assertEqual(d.pitch_hz, 750)
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_long_traffic_is_emitted_without_a_pause(self):
+        # 60 x "TEST" without a 2 s pause: groups close after MAX_GROUP elements
+        d = CwDecoder(16000, 700)
+        pcm = audio(" ".join(["TEST"] * 60), 30, 16000)
+        out = d.feed(0, pcm)
+        self.assertTrue(any(e["kind"] == "char" for e in out))      # before flush()
+        self.assertEqual(text_of(out + d.flush()).replace(" ", ""), "TEST" * 60)
+
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
         self.assertEqual(text_of(ev), MSG)
