@@ -18,7 +18,7 @@ SRC = "contracts/station/repeaters.v1.json"
 IDS = I.expected_from_profile(ROOT / SRC)
 
 
-def match(words, uncertain_first=False):
+def match(words, uncertain_first=False, seg=1):
     ev, t = [], 0.0
     for w in words.split():
         for ch in w:
@@ -29,7 +29,7 @@ def match(words, uncertain_first=False):
         ev.append({"kind": "word_gap", "t": round(t, 3)})
         t += 0.5
     ev.append({"kind": "pause", "t": round(t, 3), "forced": False, "word_gap": True})
-    return I.match(cw_event(ev, utc_start=1798462800.33, source="test", segment_id=1), IDS, SRC)
+    return I.match(cw_event(ev, utc_start=1798462800.33, source="test", segment_id=seg), IDS, SRC)
 
 
 class RepeaterHeardTests(unittest.TestCase):
@@ -74,6 +74,32 @@ class RepeaterHeardTests(unittest.TestCase):
         for bad in ({}, {"format": "borg.repeater-id-match", "version": "1", "state": "confirmed"}):
             with self.assertRaises(ValueError):
                 R.entry_from_match(bad)
+
+    def test_same_event_is_recorded_once(self):
+        lb = Logbook(":memory:")
+        m = match("DB0SE")
+        first = R.record(lb, m)
+        self.assertEqual(R.record(lb, m), [])
+        self.assertEqual(first, [R.entry_id_for(m["event_id"])])
+        self.assertEqual(len(lb.entries(Kind.RX_EVENT)), 1)
+        other = match("DB0SE", seg=2)                                  # another event: its own entry
+        self.assertNotEqual(R.record(lb, other), [])
+
+    def test_clean_errors(self):
+        m = match("DB0SE")
+        for kw in ({"rx_mhz": 438.95, "rx_mhz_source": "a\nb"}, {"rx_mhz_source": "station.toml"},
+                   {"rx_mhz": 438.95, "rx_mhz_source": 5}):
+            with self.subTest(kw=kw), self.assertRaises(ValueError):
+                R.entry_from_match(m, **kw)
+        for key in ("observed_token", "matched_id", "basis", "event_id", "utc_start", "state"):
+            bad = dict(m)
+            del bad[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                R.entry_from_match(bad)
+
+    def test_cw_is_a_machine_source_for_adif(self):
+        from borg.logbook import adif
+        self.assertIn("cw", adif.MACHINE_SOURCES)
 
     def test_record_into_logbook(self):
         lb = Logbook(":memory:")

@@ -100,7 +100,7 @@ def _date_time(dt: datetime) -> tuple[str, str]:
     return dt.strftime("%Y%m%d"), dt.strftime("%H%M%S")
 
 
-MACHINE_SOURCES = frozenset({"asr"})
+MACHINE_SOURCES = frozenset({"asr", "cw"})
 
 
 def unconfirmed_machine(e) -> bool:
