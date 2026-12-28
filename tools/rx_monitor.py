@@ -145,7 +145,9 @@ class Hub:
                 "unknown": sum(not c["known"] for c in chars), "wpm": chars[-1]["wpm"],
                 "pitch_hz": self._cw_dec.pitch_hz,
                 "carriers": sum(e["kind"] == "carrier" for e in ev),
-                "frames_lost": self._cw_gap}])[-CW_KEEP:]
+                "frames_lost": self._cw_gap,
+                # the first character may miss elements (it began right after a crash)
+                "uncertain_start": bool(chars[0].get("uncertain_start"))}])[-CW_KEEP:]
         self._cw_dec, self._cw_events, self._cw_tag, self._cw_gap = None, [], None, 0
 
     def _squelch_status(self):
@@ -354,7 +356,7 @@ setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=s.cw.decoded.length?s.cw.decoded.slice().reverse().map(d=>d.text+' ('+d.wpm+' WPM, '+d.pitch_hz+' Hz'+(d.unknown?', '+d.unknown+' unbekannt':'')+')').join(' · '):'–';}if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=s.cw.decoded.length?s.cw.decoded.slice().reverse().map(d=>(d.uncertain_start?'?':'')+d.text+' ('+d.wpm+' WPM, '+d.pitch_hz+' Hz'+(d.unknown?', '+d.unknown+' unbekannt':'')+')').join(' · '):'–';}if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
