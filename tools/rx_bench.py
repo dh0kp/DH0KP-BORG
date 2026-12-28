@@ -9,7 +9,8 @@
 Feeds a synthetic signal (1 kHz tone bursts between silence) through
 `borg.audio.rxchain.RxChain` as fast as it can and reports:
   - processing time per frame (p50, p99, max) and as a share of the frame length;
-  - the real-time factor (audio seconds per CPU second; must be well above 1);
+  - the real-time factor (audio seconds per CPU second spent in push(); the
+    final flush() is not timed; must be well above 1);
   - the algorithmic latency of the chain: the frame length (capture period)
     plus the decimator's filter delay. Squelch open/close times add on top.
 
@@ -91,8 +92,13 @@ def main(argv=None) -> int:
     ap.add_argument("--period", type=int, default=1024)
     ap.add_argument("--json", action="store_true", help="print the result as JSON only")
     a = ap.parse_args(argv)
-    if not (math.isfinite(a.seconds) and 0 < a.seconds <= 600):
-        ap.error("--seconds must be in (0, 600]")
+    # The frames are generated before timing and kept in memory: 2 bytes per sample,
+    # i.e. about 0.19 MB per second at 48 kHz stereo (23 MB for 120 s) and up to
+    # 0.77 MB per second at 192 kHz stereo (92 MB for 120 s, the largest case).
+    if not (math.isfinite(a.seconds) and 0 < a.seconds <= 120):
+        ap.error("--seconds must be in (0, 120]")
+    if not 1 <= a.channels <= 2:
+        ap.error("--channels must be 1 or 2")
     if not 16 <= a.period <= 16384:
         ap.error("--period must be 16..16384")
     try:

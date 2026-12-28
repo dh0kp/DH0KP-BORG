@@ -122,7 +122,7 @@ With `publish="open"` every frame carries its segment id (`Item.tag`). A short b
 `python3 tools/rx_bench.py [--seconds 10] [--json]` feeds synthetic tone bursts through `RxChain` and reports several numbers. No device is opened.
 - processing time per frame: p50, p99 and max;
 - the p99 load as a share of the frame length;
-- the real-time factor;
+- the real-time factor (time spent in `push()`; the final `flush()` is not timed);
 - the algorithmic latency: one capture period plus the decimator's filter delay. Squelch attack and hang time come on top.
 
 The numbers hold only for the machine they ran on. On the development host (x86_64, CPython 3.13, 48→16 kHz, period 1024) the result was p99 5.2 ms per 21.3 ms frame, a real-time factor of 4.8, and a latency of 21.8 ms. A Raspberry Pi can be several times slower, so if its factor gets near 1 the chain cannot keep up. The Pi value is still to be measured on the station (stage B, no RF needed). End-to-end latency (radio → browser) is not covered by this tool.
