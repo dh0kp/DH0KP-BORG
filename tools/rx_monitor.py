@@ -5,6 +5,7 @@
 
     python3 tools/rx_monitor.py --device /dev/snd/pcmC1D0c [--port 8073] [--log levels.jsonl]
     python3 tools/rx_monitor.py --test-tone             # no device: a 700 Hz test signal
+    ... --squelch                                       # also run the RX chain (#9): squelch, segments
     ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
 
 Without --tx-serial and --tx-device it is receive only. With them the page gets
@@ -33,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
 from borg.audio import cards  # noqa: E402
+from borg.audio.rxchain import RxChain  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -59,15 +61,44 @@ def level(pcm: bytes) -> tuple[float, float, int]:
 class Hub:
     """One capture thread, any number of listeners, and a level summary per second."""
 
-    def __init__(self, source, log_path=None):
-        self.source, self.log_path = source, log_path
+    def __init__(self, source, log_path=None, chain=None):
+        self.source, self.log_path, self.chain = source, log_path, chain
         self.listeners: list[queue.Queue] = []
         self.lock = threading.Lock()
         self.status = {"peak_dbfs": None, "rms_dbfs": None, "clipped": 0, "overruns": 0,
                        "seconds": 0, "max_peak_dbfs": -120.0, "error": None}
+        # The RX chain (#9) runs in its own thread behind a bounded queue: the capture
+        # loop never waits for it. If the chain falls behind, frames are dropped and counted.
+        self.chain_q = queue.Queue(maxsize=100) if chain is not None else None
+        self.chain_drops = 0
+        self._chain_thread = None
+        self._t_next = None
+        if chain is not None:
+            self.status["squelch"] = self._squelch_status()
+
+    def _squelch_status(self):
+        h = self.chain.health()
+        last = self.chain.segments[-1] if self.chain.segments else None
+        return {"open": h["squelch_open"], "segments": h["segments"],
+                "dropped_short": h["dropped_short"], "level_dbfs": h["level_dbfs"],
+                "chain_drops": self.chain_drops,
+                "last": None if last is None else {"start": round(last.start, 2),
+                                                   "duration_s": round(last.duration, 2),
+                                                   "peak_dbfs": last.peak_dbfs}}
+
+    def _chain_worker(self):
+        while True:
+            item = self.chain_q.get()
+            if item is None:
+                self.chain.flush()
+                return
+            self.chain.push(*item)
 
     def run(self):
         """Capture until the source fails; then the status says so and listeners end."""
+        if self.chain is not None:
+            self._chain_thread = threading.Thread(target=self._chain_worker, daemon=True)
+            self._chain_thread.start()
         try:
             self._run()
         except Exception as e:                  # e.g. ENODEV when the USB card is pulled
@@ -78,6 +109,13 @@ class Hub:
                     with open(self.log_path, "a") as f:
                         f.write(json.dumps({"t": round(time.time(), 1), **self.status}) + "\n")
             finally:                         # listeners always get the end mark
+                if self.chain is not None:
+                    try:
+                        self.chain_q.put(None, timeout=1)
+                        self._chain_thread.join(5)
+                    except queue.Full:
+                        pass
+                    self.status["squelch"] = self._squelch_status()
                 with self.lock:
                     for q in self.listeners:
                         try:
@@ -89,6 +127,17 @@ class Hub:
         sec = {"peak": -120.0, "ms": [], "clip": 0, "t": time.time()}
         while True:
             pcm = self.source.read()
+            if self.chain is not None:
+                # Time of the frame's first sample: counted in samples, so frames that arrive
+                # in a burst keep their spacing; resynced to the wall clock after a dropout
+                # (more than 0.5 s behind), so the segmenter sees the gap.
+                now = time.time() - PERIOD / RATE
+                t = now if self._t_next is None or now - self._t_next > 0.5 else self._t_next
+                self._t_next = t + PERIOD / RATE
+                try:
+                    self.chain_q.put_nowait((t, pcm))
+                except queue.Full:
+                    self.chain_drops += 1
             with self.lock:
                 for q in list(self.listeners):
                     try:
@@ -105,6 +154,8 @@ class Hub:
                                    overruns=getattr(self.source, "overruns", 0),
                                    seconds=self.status["seconds"] + 1,
                                    max_peak_dbfs=max(self.status["max_peak_dbfs"], sec["peak"]))
+                if self.chain is not None:
+                    self.status["squelch"] = self._squelch_status()
                 if self.log_path:
                     with open(self.log_path, "a") as f:
                         f.write(json.dumps({"t": round(sec["t"], 1), **self.status}) + "\n")
@@ -151,6 +202,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
+<p id="sq" hidden>Squelch: <b id="sqs">–</b> · Durchgänge <span id="sqn">0</span> · Letzter: <span id="sql">–</span> <small>(Energie-Squelch, Schwellen nicht gemessen)</small></p>
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
 <label>TX-Pegel <input id="lvl" type="range" min="-60" max="-6" step="1" value="-40"> <span id="lv">−40</span> dBFS</label><br>
@@ -216,7 +268,7 @@ setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
@@ -312,6 +364,9 @@ def main(argv=None) -> int:
     ap.add_argument("--pcm-device", type=int, default=0, help="PCM device number on --card-id (default 0)")
     ap.add_argument("--port", type=int, default=8073)
     ap.add_argument("--log", help="append one JSON line of levels per second")
+    ap.add_argument("--squelch", action="store_true",
+                    help="also run the RX chain (#9): energy squelch and segments on /status; "
+                         "placeholder thresholds, not measured")
     ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
     ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
     a = ap.parse_args(argv)
@@ -326,7 +381,8 @@ def main(argv=None) -> int:
             ap.error(str(e))
         print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
     source = TestTone() if a.test_tone else Capture(a.device, RATE, 1, PERIOD)
-    hub = Hub(source, a.log)
+    chain = RxChain(in_rate=RATE, channels=1, out_rate=16000) if a.squelch else None
+    hub = Hub(source, a.log, chain)
     capture = threading.Thread(target=hub.run, daemon=True)
     capture.start()
     tx = None
