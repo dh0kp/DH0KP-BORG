@@ -87,6 +87,7 @@ SIDE_HZ = (-400, -200, 200, 400)
 MIN_MARK_S = 0.012                 # shorter marks are glitches, not elements
 MASK_GAP_S = 0.04                  # a mark this soon after masking sound may be cut
 MASK_JUMP = 10.0                   # masking sound: 10 dB above the steady key-up level
+UNSURE_S = 0.5                     # a group this soon after masking sound may miss elements
 MIN_TONE = 1e-5          # a tone for the pitch is at least -50 dB re a full-scale sine
 TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
 MAX_GROUP = 600                    # marks and spaces after which a group is closed at the next gap
@@ -161,6 +162,7 @@ class CwDecoder:
         self._run_start = None
         self._marks = []                 # recent mark durations (for the unit)
         self._recent_up = []             # [(t, mean square)] of the last key-up windows
+        self._group_pre = 0.0            # loudest key-up window in UNSURE_S before the group
         self._up_ms = []                 # mean squares of key-up windows since the last close
         self._pre_ms = 0.0               # loudest key-up window just before the current mark
         self._pre = {}                   # mark start -> (that loudness, tone peak after it)
@@ -229,7 +231,7 @@ class CwDecoder:
             # Key up: keep the loudness of the window. Whether it masked the start of the
             # next mark is decided once that mark's own tone level is known.
             ms = sum(v * v for v in w) / (len(w) * 1073741824.0)
-            self._recent_up = (self._recent_up + [(t, ms)])[-int(MASK_GAP_S / BLOCK_S) - 2:]
+            self._recent_up = (self._recent_up + [(t, ms)])[-int(UNSURE_S / BLOCK_S) - 2:]
             if len(self._up_ms) < 4000:
                 self._up_ms.append(ms)
         if self._run_start is None:
@@ -253,6 +255,8 @@ class CwDecoder:
         # mark, so the silence between two transmissions does not count.
         if not self._pending:
             self._up_ms = []
+            self._group_pre = max([ms for tu, ms in self._recent_up if start - tu <= UNSURE_S]
+                                  or [0.0])
         self._pre_ms = max([ms for tu, ms in self._recent_up if start - tu <= MASK_GAP_S] or [0.0])
 
     def _end_run(self, t_end, out):
@@ -334,7 +338,11 @@ class CwDecoder:
         marks = [(t, d) for t, on, d in items if on]
         if len(marks) > 1 and all(t in masked for t, _ in marks):
             masked = set()
-        self._pre, self._up_ms = {}, []
+        # Uncertain start: the group began within UNSURE_S after such a sound. Whole
+        # elements of its first character may have been under it (a squelch crash can
+        # swallow the dash of a leading D, leaving I), which no timing can bring back.
+        unsure = self._group_pre >= self._peak / 2 and self._group_pre >= MASK_JUMP * steady
+        self._pre, self._up_ms, self._group_pre = {}, [], 0.0
         u, bias = self._timing([d for t, d in marks if t not in masked])  # a cut mark: no timing
         wpm = round(1.2 / u, 1)
         items = [(t, on, d - bias if on else d + bias) for t, on, d in items]
@@ -377,6 +385,8 @@ class CwDecoder:
                       "known": known, "wpm": wpm, "snr_db": snr}
                 if t in cut:
                     ev["masked_start"] = True
+                if unsure:
+                    ev["uncertain_start"], unsure = True, False
                 out.append(ev)
             if gap_t is not None:
                 out.append({"kind": "word_gap", "t": round(gap_t, 3)})

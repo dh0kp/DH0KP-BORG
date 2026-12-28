@@ -129,7 +129,33 @@ class CwTests(unittest.TestCase):
         self.assertEqual(text_of(ev), "DB0SE")
         chars = [e for e in ev if e["kind"] == "char"]
         self.assertTrue(chars[0].get("masked_start"))          # D: only its end was seen
-        self.assertFalse(any(e.get("masked_start") for e in chars[1:]))
+        self.assertTrue(chars[0].get("uncertain_start"))
+        self.assertFalse(any(e.get("masked_start") or e.get("uncertain_start")
+                             for e in chars[1:]))
+
+    @staticmethod
+    def _crash_over(text, hidden_s):
+        """text at 800 Hz from 0.68 s; a squelch crash from 0.68 + hidden_s - 0.3 s hides
+        the first hidden_s of the tone (modelled on a real repeater ID)."""
+        import math
+        rate = 16000
+        pcm = array.array("h")
+        pcm.frombytes(audio(text, 20, rate, 800, lead_ms=680))
+        x = [float(v) + 30 * math.sin(2 * math.pi * 1000 * i / rate) for i, v in enumerate(pcm)]
+        c0 = int((0.68 + hidden_s - 0.3) * rate)
+        for i in range(c0, c0 + int(0.3 * rate)):
+            k = (i - c0) / rate
+            x[i] = 30 * math.sin(2 * math.pi * 1000 * i / rate) \
+                + 1.5 * 32767 * math.exp(-k / 0.33) * math.sin(2 * math.pi * 120 * k)
+        return array.array("h", [max(-32768, min(32767, int(v))) for v in x]).tobytes()
+
+    def test_whole_first_dash_under_the_crash_is_flagged(self):
+        # As seen live at 11:20: the crash swallowed the whole dash of D, leaving "I".
+        _, ev = run(self._crash_over("DB0SE", 0.26), 16000)    # dash 0.18 s + gap 0.06 s
+        chars = [e for e in ev if e["kind"] == "char"]
+        self.assertEqual(text_of(ev), "IB0SE")                 # cannot be brought back
+        self.assertTrue(chars[0].get("uncertain_start"))
+        self.assertFalse(any(e.get("uncertain_start") for e in chars[1:]))
 
     def test_no_masked_start_from_steady_noise_or_a_whine(self):
         import math
@@ -145,6 +171,7 @@ class CwTests(unittest.TestCase):
                        (audio(MSG, 20, 8000, 625, noise=0.25, seed=11), 8000)):
             _, ev = run(pcm, r)
             self.assertEqual([e["text"] for e in ev if e.get("masked_start")], [])
+            self.assertEqual([e["text"] for e in ev if e.get("uncertain_start")], [])
 
     def test_loud_steady_noise_keeps_adaptive_timing(self):
         # Broadband SNR about 0 and -3 dB at 8 kHz (tone 0.5 FS, mean square 0.125; noise

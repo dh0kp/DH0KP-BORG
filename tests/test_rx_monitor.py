@@ -259,7 +259,8 @@ class LevelTests(unittest.TestCase):
         hub, frames = self._cw_hub()
         self._feed(hub, frames)
         d = hub.snapshot()["cw"]["decoded"]
-        self.assertEqual([(x["text"], x["frames_lost"]) for x in d], [("DB0XX", 0)])
+        self.assertEqual([(x["text"], x["frames_lost"], x["uncertain_start"]) for x in d],
+                         [("DB0XX", 0, False)])
 
     def test_cw_needs_squelch(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
