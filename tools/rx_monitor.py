@@ -6,6 +6,7 @@
     python3 tools/rx_monitor.py --device /dev/snd/pcmC1D0c [--port 8073] [--log levels.jsonl]
     python3 tools/rx_monitor.py --test-tone             # no device: a 700 Hz test signal
     ... --squelch                                       # also run the RX chain (#9): squelch, segments
+    ... --reconnect                                     # reopen the card after it was pulled (RX only)
     ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
 
 Without --tx-serial and --tx-device it is receive only. With them the page gets
@@ -18,6 +19,7 @@ Binds to 127.0.0.1 only. Open http://127.0.0.1:8073/ on the host, or tunnel it
 the sound card unless TX is enabled: the capture module refuses playback devices.
 """
 import argparse
+import errno
 import os
 import signal
 import array
@@ -35,6 +37,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
 from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
+from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -75,9 +78,18 @@ class Hub:
         self.chain_error = None
         self._chain_thread = None
         self._t_next = None
+        self._reconnects_seen = 0
         self._wall_offset = time.time() - time.monotonic()
         if chain is not None:
             self.status["squelch"] = self._squelch_status()
+
+    def snapshot(self) -> dict:
+        """The status for /status, with the source's live health (also during an outage)."""
+        st = dict(self.status)
+        health = getattr(self.source, "health", None)
+        if health is not None:
+            st["source"] = health()
+        return st
 
     def _squelch_status(self):
         h = self.chain.health()        # read from another thread: values may be a frame apart
@@ -142,7 +154,10 @@ class Hub:
                 # a transmission. Time on a monotonic clock, offset to wall time once.
                 dur = len(pcm) // 2 / RATE
                 now = time.monotonic() + self._wall_offset - dur
-                t = now if self._t_next is None or now - self._t_next > RESYNC_S else self._t_next
+                rc = getattr(self.source, "reconnects", 0)      # after a reopen: always resync
+                t = now if self._t_next is None or now - self._t_next > RESYNC_S \
+                    or rc != self._reconnects_seen else self._t_next
+                self._reconnects_seen = rc
                 self._t_next = t + dur
                 if self.chain_error is None:   # a failed chain gets nothing, listeners still do
                     try:
@@ -279,7 +294,7 @@ setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
@@ -316,7 +331,7 @@ def handler(hub, tx=None):
             if self.path == "/":
                 return self._send(PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/status":
-                return self._send(json.dumps(hub.status).encode(), "application/json")
+                return self._send(json.dumps(hub.snapshot()).encode(), "application/json")
             if self.path == "/tx/status":
                 st = {"enabled": False} if tx is None else {"enabled": True, **tx.status}
                 return self._send(json.dumps(st).encode(), "application/json")
@@ -375,6 +390,9 @@ def main(argv=None) -> int:
     ap.add_argument("--pcm-device", type=int, default=0, help="PCM device number on --card-id (default 0)")
     ap.add_argument("--port", type=int, default=8073)
     ap.add_argument("--log", help="append one JSON line of levels per second")
+    ap.add_argument("--reconnect", action="store_true",
+                    help="reopen the capture after a failure (card pulled), with growing delay; "
+                         "receive only, not with --tx-serial")
     ap.add_argument("--squelch", action="store_true",
                     help="also run the RX chain (#9): energy squelch and segments on /status; "
                          "placeholder thresholds, not measured")
@@ -383,6 +401,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if bool(a.tx_serial) != bool(a.tx_device):
         ap.error("TX needs both --tx-serial and --tx-device")
+    if a.reconnect and a.tx_serial:
+        ap.error("--reconnect is receive only: with TX a capture failure stops TX and the monitor")
+    if a.reconnect and a.test_tone:
+        ap.error("--reconnect needs --device or --card-id")
     if a.pcm_device != 0 and not a.card_id:
         ap.error("--pcm-device only works with --card-id")
     if a.card_id:
@@ -391,7 +413,19 @@ def main(argv=None) -> int:
         except cards.CardError as e:
             ap.error(str(e))
         print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
-    source = TestTone() if a.test_tone else Capture(a.device, RATE, 1, PERIOD)
+    if a.test_tone:
+        source = TestTone()
+    elif a.reconnect:
+        def open_capture():
+            # The card index can change when the card comes back: resolve the id again.
+            try:
+                dev = cards.capture_path(a.card_id, a.pcm_device) if a.card_id else a.device
+            except cards.CardError as e:      # card not back yet: retried like a failed open
+                raise OSError(errno.ENODEV, str(e)) from e
+            return Capture(dev, RATE, 1, PERIOD)
+        source = Reconnecting(open_capture, log=lambda m: print(f"rx_monitor: {m}", file=sys.stderr, flush=True))
+    else:
+        source = Capture(a.device, RATE, 1, PERIOD)
     chain = RxChain(in_rate=RATE, channels=1, out_rate=16000) if a.squelch else None
     hub = Hub(source, a.log, chain)
     capture = threading.Thread(target=hub.run, daemon=True)
