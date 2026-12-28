@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""BORG RF METER math (#191): synthetic values only, no hardware."""
+import ast
+import math
+import pathlib
+import sys
+import unittest
+from datetime import date
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from borg.rfmeter import metrics as M  # noqa: E402
+
+TODAY = date(2026, 12, 28)
+CAL = {"id": "sim-2m-1", "valid_until": "2027-01-31", "f_min_hz": 144e6, "f_max_hz": 146e6,
+       "p_min_w": 0.1, "p_max_w": 15.0, "directivity_db": 30.0, "floor_w": 0.001}
+
+
+def m(fwd, rev, **kw):
+    args = dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY)
+    args.update(kw)
+    return M.measure(fwd, rev, **args)
+
+
+class MetricsTests(unittest.TestCase):
+    def test_formulas(self):
+        self.assertAlmostEqual(M.vswr(1 / 3), 2.0)
+        self.assertAlmostEqual(M.vswr(0.5), 3.0)
+        self.assertEqual(M.vswr(1.0), M.SWR_CAP)
+        self.assertAlmostEqual(M.return_loss_db(0.1), 20.0)
+        self.assertIsNone(M.return_loss_db(0.0))
+
+    def test_swr_2_is_valid_with_a_band(self):
+        r = m(9.0, 1.0)                               # |Gamma| = 1/3
+        self.assertEqual(r["status"], "valid")
+        self.assertAlmostEqual(r["gamma"], 1 / 3, places=5)
+        self.assertAlmostEqual(r["vswr"], 2.0, places=2)
+        lo, hi = r["vswr_range"]
+        self.assertTrue(lo < 2.0 < hi and hi - lo <= 2 * M.SWR_TOLERANCE)
+        self.assertAlmostEqual(r["return_loss_db"], 9.54, places=2)
+        self.assertAlmostEqual(r["p_net_w"], 8.0)
+        self.assertAlmostEqual(r["mismatch_loss_db"], -10 * math.log10(1 - 1 / 9), places=3)
+
+    def test_low_directivity_makes_it_uncertain(self):
+        cal = dict(CAL, directivity_db=20.0)
+        r = m(9.0, 1.0, cal=cal)
+        self.assertEqual(r["status"], "uncertain")
+        self.assertIsNone(r["vswr"])                  # the band is the answer, not a point
+        lo, hi = r["vswr_range"]
+        self.assertTrue(lo < 2.0 < hi)
+        self.assertTrue(any("directivity" in x for x in r["reasons"]))
+
+    def test_never_a_false_one_to_one(self):
+        r = m(10.0, 0.0)                              # nothing seen at the reverse port
+        self.assertEqual(r["status"], "uncertain")
+        self.assertIsNone(r["vswr"])
+        self.assertEqual(r["vswr_range"][0], 1.0)     # 1.0 only as a bound
+        self.assertGreater(r["vswr_range"][1], 1.0)
+        self.assertTrue(any("upper bound" in x for x in r["reasons"]))
+
+    def test_good_match_is_valid_when_the_band_is_narrow(self):
+        r = m(10.0, 10.0 * 0.05 ** 2)                 # |Gamma| = 0.05
+        self.assertEqual(r["status"], "valid")
+        self.assertAlmostEqual(r["vswr"], 1.105, places=3)
+
+    def test_invalid_states(self):
+        cases = {
+            "floor": m(0.0005, 0.0),
+            "no forward": m(0.0, 0.0),
+            "saturated": m(9.0, 1.0, saturated=True),
+            "expired": m(9.0, 1.0, today=date(2027, 2, 1)),
+            "frequency": m(9.0, 1.0, freq_hz=432e6),
+            "power high": m(20.0, 1.0),
+            "power low": m(0.05, 0.0),
+            "reverse above forward": m(1.0, 2.0),
+            "nan": m(float("nan"), 1.0),
+            "missing": m(None, 1.0),
+            "negative": m(9.0, -1.0),
+            "bool": m(True, 0.0),
+            "no calibration": m(9.0, 1.0, cal=None),
+        }
+        for name, r in cases.items():
+            with self.subTest(name):
+                self.assertEqual(r["status"], "invalid")
+                self.assertTrue(r["reasons"])
+                self.assertIsNone(r["vswr"])
+                self.assertIsNone(r["vswr_range"])
+
+    def test_bad_calibration_records(self):
+        for change in (lambda c: c.pop("directivity_db"), lambda c: c.update(extra=1),
+                       lambda c: c.update(valid_until="31.01.2027"), lambda c: c.update(floor_w=0),
+                       lambda c: c.update(f_min_hz=147e6), lambda c: c.update(p_min_w=20.0),
+                       lambda c: c.update(floor_w=1.0), lambda c: c.update(id="")):
+            c = dict(CAL)
+            change(c)
+            self.assertTrue(M.check_calibration(c), c)
+            self.assertEqual(m(9.0, 1.0, cal=c)["status"], "invalid")
+        self.assertEqual(M.check_calibration(dict(CAL)), [])
+
+    def test_envelope(self):
+        two_tone = [10.0 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]
+        r = M.envelope(two_tone, floor_w=0.001)
+        self.assertEqual(r["status"], "valid")
+        self.assertAlmostEqual(r["pep_w"], 10.0, places=2)
+        self.assertAlmostEqual(r["mean_w"], 5.0, places=2)
+        for bad in ([], [1.0, float("inf")], [0.0, 0.0005]):
+            self.assertEqual(M.envelope(bad, floor_w=0.001)["status"], "invalid")
+
+    def test_stdlib_only_no_io(self):
+        src = (ROOT / "src/borg/rfmeter/metrics.py").read_text()
+        tree = ast.parse(src)
+        mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(mods, {"__future__", "math", "datetime"})
+        self.assertNotIn("open(", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

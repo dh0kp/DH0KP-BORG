@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SWR and power from calibrated forward and reverse power (#191), stage A.
+
+Inputs are powers in watts from calibrated detectors, never raw voltage ratios. Every
+result carries a status:
+
+- invalid:   no usable answer. Missing or non-finite values, forward power at or below
+  the detection floor, a saturated detector, no calibration, an expired calibration,
+  frequency or power outside the calibrated range, or reverse power above forward.
+- uncertain: a range, not a point. The coupler's finite directivity lets part of the
+  forward wave leak into the reverse port, so the true |Gamma| lies within
+  measured +- 10^(-D/20). A reverse reading at the floor gives only an upper bound.
+  When the resulting SWR band is wider than the target tolerance, the result is
+  uncertain and the band is the answer. A match of 1:1 is never claimed without
+  evidence: at the lower end of the band SWR 1.0 is a bound, not a reading.
+- valid:     the band is within tolerance; the point values are given with the band.
+
+Formulas: |Gamma| = sqrt(P_rev / P_fwd), VSWR = (1 + |Gamma|) / (1 - |Gamma|),
+return loss = -20 log10 |Gamma|, net power = P_fwd - P_rev,
+mismatch loss = -10 log10 (1 - |Gamma|^2). Simulation or these tests are no
+acceptance value; the target tolerances come from #191 and are not yet measured.
+"""
+from __future__ import annotations
+
+import math
+from datetime import date
+
+SWR_TOLERANCE = 0.15            # #191 target: +-0.15 for SWR 1..3 (band half-width)
+SWR_CAP = 99.0                  # |Gamma| -> 1: SWR is reported as "at least" this
+_CAL_FIELDS = {"id", "valid_until", "f_min_hz", "f_max_hz", "p_min_w", "p_max_w",
+               "directivity_db", "floor_w"}
+
+
+def _finite(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def vswr(gamma: float) -> float:
+    """VSWR of |Gamma|, capped at SWR_CAP for a total reflection."""
+    if gamma >= 1.0:
+        return SWR_CAP
+    return min(SWR_CAP, (1.0 + gamma) / (1.0 - gamma))
+
+
+def return_loss_db(gamma: float) -> float | None:
+    """Return loss in dB; None for |Gamma| = 0 (unbounded)."""
+    return None if gamma <= 0 else -20.0 * math.log10(gamma)
+
+
+def check_calibration(cal) -> list[str]:
+    """Problems of a calibration record; empty when it is well formed."""
+    if not isinstance(cal, dict):
+        return ["no calibration"]
+    p = [f"calibration: unknown field {k!r}" for k in sorted(set(cal) - _CAL_FIELDS)]
+    p += [f"calibration: missing {k}" for k in sorted(_CAL_FIELDS - set(cal))]
+    if p:
+        return p
+    if not isinstance(cal["id"], str) or not cal["id"]:
+        p.append("calibration: id must be text")
+    try:
+        date.fromisoformat(cal["valid_until"])
+    except (TypeError, ValueError):
+        p.append("calibration: valid_until must be YYYY-MM-DD")
+    for k in ("f_min_hz", "f_max_hz", "p_min_w", "p_max_w", "directivity_db", "floor_w"):
+        if not _finite(cal[k]) or cal[k] <= 0:
+            p.append(f"calibration: {k} must be a positive number")
+    if not p:
+        if cal["f_min_hz"] >= cal["f_max_hz"]:
+            p.append("calibration: f_min_hz must be below f_max_hz")
+        if cal["p_min_w"] >= cal["p_max_w"]:
+            p.append("calibration: p_min_w must be below p_max_w")
+        if cal["floor_w"] > cal["p_min_w"]:
+            p.append("calibration: floor_w must not exceed p_min_w")
+    return p
+
+
+def _invalid(reasons, cal_id=None):
+    return {"status": "invalid", "reasons": reasons, "calibration": cal_id,
+            "p_fwd_w": None, "p_rev_w": None, "p_net_w": None, "gamma": None,
+            "gamma_range": None, "vswr": None, "vswr_range": None,
+            "return_loss_db": None, "mismatch_loss_db": None}
+
+
+def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> dict:
+    """One SWR/power result from calibrated forward and reverse power."""
+    reasons = check_calibration(cal)
+    if reasons:
+        return _invalid(reasons)
+    cid = cal["id"]
+    if today > date.fromisoformat(cal["valid_until"]):
+        reasons.append(f"calibration {cid} expired on {cal['valid_until']}")
+    if saturated:
+        reasons.append("detector saturated")
+    for name, v in (("p_fwd_w", p_fwd_w), ("p_rev_w", p_rev_w), ("freq_hz", freq_hz)):
+        if not _finite(v) or v < 0:
+            reasons.append(f"{name} missing or not a finite non-negative number")
+    if reasons:
+        return _invalid(reasons, cid)
+    if not cal["f_min_hz"] <= freq_hz <= cal["f_max_hz"]:
+        reasons.append(f"frequency {freq_hz:.0f} Hz outside calibration "
+                       f"{cal['f_min_hz']:.0f}..{cal['f_max_hz']:.0f} Hz")
+    if p_fwd_w <= cal["floor_w"]:
+        reasons.append("forward power at or below the detection floor")
+    elif not cal["p_min_w"] <= p_fwd_w <= cal["p_max_w"]:
+        reasons.append(f"forward power outside calibration {cal['p_min_w']}..{cal['p_max_w']} W")
+    if p_rev_w > p_fwd_w:
+        reasons.append("reverse power above forward power (implausible)")
+    if reasons:
+        return _invalid(reasons, cid)
+
+    eps = 10.0 ** (-cal["directivity_db"] / 20.0)          # leakage in |Gamma|
+    at_floor = p_rev_w <= cal["floor_w"]
+    g_meas = 0.0 if at_floor else math.sqrt(p_rev_w / p_fwd_w)
+    if at_floor:                                             # only an upper bound
+        g_lo, g_hi = 0.0, min(1.0, math.sqrt(cal["floor_w"] / p_fwd_w) + eps)
+        reasons.append("reverse power at or below the detection floor: upper bound only")
+    else:
+        g_lo, g_hi = max(0.0, g_meas - eps), min(1.0, g_meas + eps)
+    s_lo, s_hi = vswr(g_lo), vswr(g_hi)
+    status = "valid"
+    if at_floor or (s_hi - s_lo) > 2 * SWR_TOLERANCE:
+        status = "uncertain"
+        if (s_hi - s_lo) > 2 * SWR_TOLERANCE:
+            reasons.append(f"directivity {cal['directivity_db']} dB limits the result: "
+                           f"SWR {s_lo:.2f}..{s_hi:.2f}")
+    point = status == "valid"
+    return {"status": status, "reasons": reasons, "calibration": cid,
+            "p_fwd_w": p_fwd_w, "p_rev_w": p_rev_w, "p_net_w": p_fwd_w - p_rev_w,
+            "gamma": round(g_meas, 6) if point else None,
+            "gamma_range": (round(g_lo, 6), round(g_hi, 6)),
+            "vswr": round(vswr(g_meas), 3) if point else None,
+            "vswr_range": (round(s_lo, 3), round(s_hi, 3)),
+            "return_loss_db": (round(return_loss_db(g_meas), 2)
+                               if point and g_meas > 0 else None),
+            "mismatch_loss_db": (round(-10.0 * math.log10(1.0 - g_meas ** 2), 3)
+                                 if point and g_meas < 1 else None)}
+
+
+def envelope(samples_w, *, floor_w: float) -> dict:
+    """Peak (PEP) and mean of calibrated forward-power envelope samples (W).
+    Only as good as the detector bandwidth and sampling rate behind the samples: they
+    must be proven with defined test envelopes (#191) before PEP is a measurement."""
+    vals = list(samples_w)
+    if not vals or not all(_finite(v) and v >= 0 for v in vals):
+        return {"status": "invalid", "reasons": ["no samples or non-finite values"],
+                "pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
+    above = [v for v in vals if v > floor_w]
+    if not above:
+        return {"status": "invalid", "reasons": ["all samples at or below the floor"],
+                "pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
+    return {"status": "valid", "reasons": [], "pep_w": max(vals), "mean_w": sum(vals) / len(vals),
+            "min_w": min(vals), "n": len(vals)}
