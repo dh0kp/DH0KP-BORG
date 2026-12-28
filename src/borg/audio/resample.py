@@ -86,6 +86,12 @@ class Decimator:
         self._phase = 0                          # input samples until the next output
 
     @property
+    def next_offset(self) -> int:
+        """Index, in the next input frame, of the input sample the next output
+        sample is aligned to (before the filter delay)."""
+        return self._phase
+
+    @property
     def delay_samples(self) -> float:
         return (len(self._h) - 1) / 2
 
