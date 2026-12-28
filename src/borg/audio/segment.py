@@ -12,7 +12,9 @@ start and end time. RX only: nothing here can key a transmitter.
 - Segments shorter than `min_s` are dropped as noise bursts; a segment that
   reaches `max_s` is cut and a new one starts at once (the cut is marked). The
   continuation after a cut is never dropped for being short, so a cut segment
-  always has its continuation. A segment's length is at most max_s plus hang_s
+  always has its continuation. If the transmission ended on the cutting frame,
+  that continuation is empty: duration 0 and peak FLOOR_DBFS; it carries
+  `continued=True` so a consumer (e.g. ASR) can recognise and skip it. A segment's length is at most max_s plus hang_s
   plus one frame: a gap that is bridged (<= hang_s) can push it past max_s
   before the cut.
 - Frames are passed on to an optional `sink(segment_id, t, frame)` while the
@@ -43,6 +45,15 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 FLOOR_DBFS = -120.0
+
+
+def _finite(v) -> bool:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:          # int too large for a float
+        return False
 
 
 def samples(frame) -> array:
@@ -81,8 +92,7 @@ class SquelchConfig:
 
     def __post_init__(self):
         for k in ("open_dbfs", "close_dbfs", "hang_s", "min_s", "max_s"):
-            v = getattr(self, k)
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            if not _finite(getattr(self, k)):
                 raise ValueError(f"{k} must be a finite number")
         if not FLOOR_DBFS < self.close_dbfs < self.open_dbfs <= 0:
             raise ValueError("need -120 < close_dbfs < open_dbfs <= 0 (hysteresis)")
@@ -99,6 +109,7 @@ class Segment:
     frames: int           # frames passed on while open (incl. hang time)
     cut: bool = False     # ended by max_s, the next segment continues at once
     reason: str = "squelch"   # squelch | max | gap | clock | flush
+    continued: bool = False   # continuation of a cut segment (may be empty, see module doc)
 
     @property
     def duration(self) -> float:
@@ -107,7 +118,7 @@ class Segment:
 
 class Segmenter:
     def __init__(self, config: SquelchConfig | None = None, *,
-                 sink: Optional[Callable[[int, float, list], None]] = None,
+                 sink: Optional[Callable[[int, float, bytes], None]] = None,
                  on_drop: Optional[Callable[[int], None]] = None):
         self.config = config or SquelchConfig()
         self.sink, self.on_drop = sink, on_drop
@@ -128,7 +139,8 @@ class Segmenter:
 
     def _finish(self, reason, cut=False):
         o, self._open = self._open, None
-        seg = Segment(o["id"], o["start"], o["end"], round(o["peak"], 1), o["frames"], cut, reason)
+        seg = Segment(o["id"], o["start"], o["end"], round(o["peak"], 1), o["frames"], cut, reason,
+                      o["continued"])
         if seg.duration < self.config.min_s and reason != "max" and not o["continued"]:
             self.dropped += 1
             if self.on_drop:
@@ -140,7 +152,7 @@ class Segmenter:
         """One frame starting at time t, `duration` seconds long. Returns the
         segments that ended with this frame (usually none, at most two)."""
         for name, v in (("t", t), ("duration", duration)):
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            if not _finite(v):
                 raise ValueError(f"{name} must be a finite number")
         if not duration > 0:
             raise ValueError("duration must be > 0")

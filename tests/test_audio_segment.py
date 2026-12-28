@@ -135,6 +135,18 @@ class SegmentTests(unittest.TestCase):
         self.assertAlmostEqual(segs[1].duration, 0.1, places=6)
         self.assertEqual(dropped, [])
 
+    def test_empty_continuation_is_marked(self):
+        segs = run(Segmenter(SquelchConfig(max_s=1.0)), [(LOUD, 50), (SILENCE, 30)])
+        self.assertEqual([(s.reason, s.continued) for s in segs], [("max", False), ("squelch", True)])
+        self.assertEqual(segs[1].duration, 0)
+        self.assertEqual(segs[1].peak_dbfs, FLOOR_DBFS)
+
+    def test_huge_integers_are_value_errors(self):
+        with self.assertRaises(ValueError):
+            SquelchConfig(max_s=10 ** 400)
+        with self.assertRaises(ValueError):
+            Segmenter().feed(10 ** 400, LOUD, DT)
+
     def test_clock_backwards_closes(self):
         seg = Segmenter()
         for i in range(20):
@@ -159,6 +171,7 @@ class SegmentTests(unittest.TestCase):
         mods = {n.module or "" for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import) for a in n.names}
         self.assertEqual(mods, {"__future__", "array", "math", "sys", "dataclasses", "typing"})   # no guard, control, playback
+
 
 if __name__ == "__main__":
     unittest.main()
