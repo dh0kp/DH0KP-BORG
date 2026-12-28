@@ -218,6 +218,7 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(snap["decoded"][0]["pitch_hz"], 800)
         self.assertNotIn("DB0XX", logged)                  # never in the level log
         self.assertNotIn('"cw"', logged)
+        self.assertNotIn("rx-decode-event", logged)
 
     @staticmethod
     def _cw_hub(squelch=None):
@@ -261,6 +262,14 @@ class LevelTests(unittest.TestCase):
         d = hub.snapshot()["cw"]["decoded"]
         self.assertEqual([(x["text"], x["frames_lost"], x["uncertain_start"]) for x in d],
                          [("DB0XX", 0, False)])
+        from borg.ear import events as E
+        ev = d[0]["event"]                                   # RX decode event v1 (#180)
+        self.assertEqual(E.validate(ev), [])
+        self.assertEqual((ev["status"], ev["segment_id"], ev["result"]["text"]), ("candidate", 1, "DB0XX"))
+        self.assertEqual(set(ev["radio"].values()), {None})     # nothing configured here
+        from datetime import datetime
+        seg_t0 = datetime.fromisoformat(ev["utc_start"].replace("Z", "+00:00")).timestamp()
+        self.assertTrue(seg_t0 <= d[0]["start"] < seg_t0 + 2)  # first character after segment start
 
     def test_cw_needs_squelch(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

@@ -72,6 +72,22 @@ class EventTests(unittest.TestCase):
         self.assertEqual(e["result"]["wpm"], 120.0)
         self.assertEqual(E.validate(e), [])
 
+    def test_uncertain_start_of_a_later_group_counts(self):
+        ev = [{"kind": "char", "t": 0.0, "text": "D", "code": "-..", "known": True, "wpm": 20.0, "snr_db": 30.0},
+              {"kind": "pause", "t": 0.5, "forced": False, "word_gap": True},
+              {"kind": "char", "t": 3.0, "text": "I", "code": "..", "known": True, "wpm": 20.0,
+               "snr_db": 30.0, "uncertain_start": True},
+              {"kind": "pause", "t": 3.5, "forced": False, "word_gap": True}]
+        e = E.cw_event(ev, utc_start=T0, source="rx_monitor")
+        self.assertTrue(e["quality"]["uncertain_start"])
+        self.assertEqual([c["uncertain_start"] for c in e["result"]["chars"]], [False, True])
+
+    def test_type_errors_are_not_converted(self):
+        _, ev = decode()
+        for kw in ({"segment_id": True}, {"segment_id": 3.7}, {"frames_lost": 2.5}, {"frames_lost": True}):
+            with self.assertRaises(ValueError, msg=kw):
+                E.cw_event(ev, utc_start=T0, source="rx_monitor", **kw)
+
     def test_no_characters_no_event(self):
         self.assertIsNone(E.cw_event([], utc_start=T0, source="rx_monitor"))
 
