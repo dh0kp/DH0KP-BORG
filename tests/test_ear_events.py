@@ -62,6 +62,16 @@ class EventTests(unittest.TestCase):
         self.assertEqual(a["event_id"], b["event_id"])
         self.assertNotEqual(a["event_id"], c["event_id"])
 
+    def test_very_fast_marks_are_kept(self):
+        # Speech or noise can give 15 ms dots and 35 ms dashes: about 120 WPM. A measured
+        # value is kept, not refused. Decoder events as CwDecoder emits them (wpm 1.2 / u).
+        ev = [{"kind": "char", "t": 0.1, "text": "E", "code": ".", "known": True,
+               "wpm": round(1.2 / 0.01, 1), "snr_db": 20.0},
+              {"kind": "pause", "t": 0.2, "forced": False, "word_gap": True}]
+        e = E.cw_event(ev, utc_start=T0, source="rx_monitor")
+        self.assertEqual(e["result"]["wpm"], 120.0)
+        self.assertEqual(E.validate(e), [])
+
     def test_no_characters_no_event(self):
         self.assertIsNone(E.cw_event([], utc_start=T0, source="rx_monitor"))
 
@@ -71,6 +81,11 @@ class EventTests(unittest.TestCase):
         for mutate in (lambda e: e.update(status="confirmed"),
                        lambda e: e.update(callsign="DB0SE"),
                        lambda e: e.update(utc_start="2026-12-28T10:59:59"),
+                       lambda e: e.update(utc_start="Z"),
+                       lambda e: e.update(utc_start="2026-13-28T10:59:59Z"),
+                       lambda e: e.update(event_id=e["event_id"].replace("-", "")),
+                       lambda e: e.update(event_id="{" + e["event_id"] + "}"),
+                       lambda e: e["result"].update(wpm=0),
                        lambda e: e["radio"].update(frequency_hz=145.65),
                        lambda e: e["radio"].update(mode="FM"),               # no config_source
                        lambda e: e["result"]["chars"][0].update(code="x"),
@@ -96,7 +111,7 @@ class EventTests(unittest.TestCase):
         tree = ast.parse((ROOT / "src/borg/ear/events.py").read_text())
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual(mods, {"__future__", "math", "uuid", "datetime", "borg.ear.cw"})
+        self.assertEqual(mods, {"__future__", "math", "re", "uuid", "datetime", "borg.ear.cw"})
 
 
 if __name__ == "__main__":

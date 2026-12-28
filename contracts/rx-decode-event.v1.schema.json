@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/rx-decode-event.v1.schema.json",
   "title": "BORG RX decode event v1 (ADR-0018, #20)",
-  "description": "One CW decode of one squelch segment. Always a candidate: decoded text is never an identification. Radio fields only from a named configuration, else null. Checked by borg.ear.events.validate.",
+  "description": "One CW decode of one squelch segment. Always a candidate: decoded text is never an identification. Radio fields only from a named configuration, else null. Checked by borg.ear.events.validate. Integers must be JSON integers (145650000, not 145650000.0); the validator is stricter than JSON Schema here.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -27,7 +27,7 @@
     },
     "event_id": {
       "type": "string",
-      "format": "uuid"
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "kind": {
       "const": "cw_decode"
@@ -37,7 +37,8 @@
     },
     "utc_start": {
       "type": "string",
-      "pattern": "Z$"
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
     },
     "segment_id": {
       "type": [
@@ -133,8 +134,8 @@
         },
         "wpm": {
           "type": "number",
-          "minimum": 1,
-          "maximum": 100
+          "exclusiveMinimum": 0,
+          "description": "Measured speed of the last character's group; no upper bound (speech or noise can give very short marks)."
         },
         "pitch_hz": {
           "type": [

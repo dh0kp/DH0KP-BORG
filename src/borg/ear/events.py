@@ -13,6 +13,7 @@ the audio.
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -21,6 +22,7 @@ from borg.ear.cw import DECODER_VERSION, text_of
 FORMAT = "borg.rx-decode-event"
 VERSION = "1"
 _NS = uuid.UUID("0d6c3f43-2a59-4b8e-9a1e-7c1f3b9e2d01")  # namespace for event ids
+_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 TOP = {"format", "version", "event_id", "kind", "status", "utc_start", "segment_id",
        "origin", "radio", "result", "quality"}
 RADIO = {"radio_id", "channel_id", "frequency_hz", "mode", "config_source"}
@@ -36,9 +38,11 @@ def _utc(t: float) -> str:
 
 def cw_event(events: list, *, utc_start: float, source: str, segment_id=None, pitch_hz=None,
              frames_lost: int = 0, radio: dict | None = None) -> dict | None:
-    """Build one event from the decoder events of one segment (CwDecoder.feed/flush
-    with times relative to the segment start, or absolute: offsets are taken from
-    the first character). None if no character was decoded."""
+    """Build one event from the decoder events of one segment. Times in `events` must be
+    relative to the segment start (feed the decoder from t = 0 at the start of the
+    segment): they go into the event id, so the same decode gives the same id.
+    `utc_start` is the segment start in UTC epoch seconds. wpm and snr_db are those of
+    the last character. None if no character was decoded."""
     chars = [e for e in events if e.get("kind") == "char"]
     if not chars:
         return None
@@ -98,11 +102,19 @@ def validate(ev) -> list[str]:
     if ev["status"] != "candidate":
         p.append("status must be candidate: a decode is never an identification")
     try:
-        uuid.UUID(str(ev["event_id"]))
+        ok = isinstance(ev["event_id"], str) and str(uuid.UUID(ev["event_id"])) == ev["event_id"]
     except ValueError:
-        p.append("event_id must be a UUID")
-    if not (isinstance(ev["utc_start"], str) and ev["utc_start"].endswith("Z")):
-        p.append("utc_start must be UTC ISO 8601 ending in Z")
+        ok = False
+    if not ok:
+        p.append("event_id must be a UUID in canonical form")
+    ok = isinstance(ev["utc_start"], str) and bool(_UTC.match(ev["utc_start"]))
+    if ok:
+        try:
+            datetime.fromisoformat(ev["utc_start"].replace("Z", "+00:00"))
+        except ValueError:
+            ok = False
+    if not ok:
+        p.append("utc_start must be UTC ISO 8601 (YYYY-MM-DDTHH:MM:SS[.fff]Z)")
     if ev["segment_id"] is not None and not _num(ev["segment_id"], 0, integer=True):
         p.append("segment_id must be an int >= 0 or null")
     o = ev["origin"]
@@ -125,8 +137,8 @@ def validate(ev) -> list[str]:
     else:
         if not isinstance(res["text"], str):
             p.append("result.text must be a string")
-        if not _num(res["wpm"], 1, 100):
-            p.append("result.wpm must be 1..100")
+        if not (_num(res["wpm"]) and res["wpm"] > 0):     # measured: no upper bound
+            p.append("result.wpm must be a number > 0")
         for k in ("pitch_hz", "snr_db"):
             if res[k] is not None and not _num(res[k]):
                 p.append(f"result.{k} must be a number or null")
