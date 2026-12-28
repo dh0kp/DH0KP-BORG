@@ -9,6 +9,10 @@ wrong type, a missing or passed end date. Software and AI never write or widen t
 policy; it is read only. The operator's file lives outside the repository
 (contracts/rx-policy.v1.example.json shows the format, with every gate closed).
 
+The end time is compared with the system clock. A host without a battery clock can
+start with a clock that runs behind (before time sync), and then an ended gate looks
+open until the clock is set: keep end dates short and the clock synchronised.
+
 Stage A. Which gate a use needs is an operator contract (#17/#30), not a legal rule.
 """
 from __future__ import annotations
@@ -31,6 +35,17 @@ def _utc(s: str) -> float:
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
+def _valid(s, pattern, fmt) -> bool:
+    """The whole string fits the pattern (fullmatch: no trailing newline) and is a real date."""
+    if not isinstance(s, str) or not pattern.fullmatch(s):
+        return False
+    try:
+        datetime.strptime(s, fmt)
+    except ValueError:
+        return False
+    return True
+
+
 def check(doc) -> list[str]:
     """Problems of a policy document; empty when it is well formed."""
     if not isinstance(doc, dict):
@@ -40,7 +55,7 @@ def check(doc) -> list[str]:
         p.append("needs format borg.rx-policy, version '1'")
     if not isinstance(doc.get("decided_by"), str) or not doc.get("decided_by"):
         p.append("decided_by is required")
-    if not isinstance(doc.get("decided_on"), str) or not _DATE.match(doc.get("decided_on", "")):
+    if not _valid(doc.get("decided_on"), _DATE, "%Y-%m-%d"):
         p.append("decided_on must be YYYY-MM-DD")
     gates = doc.get("gates")
     if not isinstance(gates, dict):
@@ -56,8 +71,7 @@ def check(doc) -> list[str]:
         if not isinstance(g.get("allow"), bool):
             p.append(f"{name}: allow must be true or false")
         if g.get("allow") is True:
-            u = g.get("until")
-            if not isinstance(u, str) or not _UTC.match(u):
+            if not _valid(g.get("until"), _UTC, "%Y-%m-%dT%H:%M:%SZ"):
                 p.append(f"{name}: an open gate needs until as YYYY-MM-DDTHH:MM:SSZ")
     return p
 

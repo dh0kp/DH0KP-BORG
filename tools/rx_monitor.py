@@ -7,7 +7,8 @@
     python3 tools/rx_monitor.py --test-tone             # no device: a 700 Hz test signal
     ... --squelch                                       # also run the RX chain (#9): squelch, segments
     ... --reconnect                                     # reopen the card after it was pulled (RX only)
-    ... --squelch --cw                                  # also decode CW per segment (#20), candidates only
+    ... --squelch --cw --rx-policy FILE                 # also decode CW per segment (#20), candidates only;
+                                                        # FILE must open the live_processing gate
     ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
 
 Without --tx-serial and --tx-device it is receive only. With them the page gets
@@ -38,10 +39,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
 from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
-from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
 from borg.ear.events import cw_event  # noqa: E402
+from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -120,16 +121,20 @@ class Hub:
             return
         why = self.policy.why_not("live_processing", time.time())
         if why is not None:                         # closed or ended: CW stops, the rest goes on
-            self.cw_error = why
-            self._cw_dec, self._cw_events, self._cw_tag = None, [], None
-            print(f"rx_monitor: CW stopped: {why}", file=sys.stderr, flush=True)
+            self._cw_stop(why)
             return
         try:
             self._cw_drain(segment_ended)
         except Exception as e:
-            self.cw_error = f"{type(e).__name__}: {e}"
-            self._cw_dec, self._cw_events, self._cw_tag = None, [], None
-            print(f"rx_monitor: CW stopped: {self.cw_error}", file=sys.stderr, flush=True)
+            self._cw_stop(f"{type(e).__name__}: {e}")
+
+    def _cw_stop(self, why):
+        """Stop CW for good: drop its state and its fanout consumer, so no audio frames
+        collect in memory for a decoder that no longer runs."""
+        self.cw_error = why
+        self._cw_dec, self._cw_events, self._cw_tag = None, [], None
+        self.chain.fanout.remove("cw")
+        print(f"rx_monitor: CW stopped: {why}", file=sys.stderr, flush=True)
 
     def _cw_drain(self, segment_ended):
         rate = self.chain.out_rate

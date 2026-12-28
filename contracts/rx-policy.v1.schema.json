@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/rx-policy.v1.schema.json",
+  "title": "BORG RX policy v1 (#20)",
+  "description": "Operator RX policy, read only by software, deny by default. A gate is open only with allow true and an until time in UTC that has not passed. Mirrored by borg.ear.policy.check, which also rejects impossible dates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "decided_by",
+    "decided_on",
+    "gates"
+  ],
+  "properties": {
+    "format": {
+      "const": "borg.rx-policy"
+    },
+    "version": {
+      "const": "1"
+    },
+    "decided_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decided_on": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "note": {
+      "type": "string"
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "live_processing": {
+          "$ref": "#/$defs/gate"
+        },
+        "ram_buffer": {
+          "$ref": "#/$defs/gate"
+        },
+        "metadata": {
+          "$ref": "#/$defs/gate"
+        },
+        "persistent_audio": {
+          "$ref": "#/$defs/gate"
+        },
+        "transcripts": {
+          "$ref": "#/$defs/gate"
+        },
+        "export": {
+          "$ref": "#/$defs/gate"
+        },
+        "training": {
+          "$ref": "#/$defs/gate"
+        },
+        "publication": {
+          "$ref": "#/$defs/gate"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow"
+      ],
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "allow": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "allow",
+          "until"
+        ]
+      }
+    }
+  }
+}
