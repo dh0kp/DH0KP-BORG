@@ -43,7 +43,7 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 
 ### OTA (pull over TCP, signed, with rollback)
 - On `cmd=ota`, while PTT is released, the node releases PTT, refuses `ptt_k` until it is done, connects TCP to the sender's address and `port`, and reads exactly `size` bytes into the passive OTA slot.
-- File layout: `<ESP app image> || trailer`, trailer = `BORGSIG1` (8) || board profile id (32 bytes, ASCII, NUL padded) || u32 LE length of the app image || u16 LE signature length || DER ECDSA P-256 signature over SHA-256(app image || board id field || length field).
+- File layout: `<ESP app image> || trailer`. The trailer has a fixed length of 118 bytes: `BORGSIG1` (8) || board profile id (32 bytes, ASCII, NUL padded) || u32 LE length of the app image || u16 LE signature length (1..72) || DER ECDSA P-256 signature, zero padded to 72 bytes. The signature is over SHA-256(app image || board id field || length field). So the app image is the first `size − 118` bytes.
 - The node accepts the image only if: total SHA-256 equals `sha`, the board id is its own build profile, the ECDSA signature verifies with the public key built into the firmware, and `esp_ota_end` validates the app image. Then it sets the boot partition and restarts.
 - Rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. A new image marks itself valid only after Wi-Fi is up and 30 s have passed without a fault; a reset before that boots the old image.
 - The private signing key exists only on the host (`~/.config/borg/ota-signing.pem`, mode 0600); never in this repository. The public key is in the repository.
