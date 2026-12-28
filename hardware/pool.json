@@ -10,16 +10,21 @@
       "name": "ESP32-D0WD-V3 v3.1, 40 MHz, 4 MB flash",
       "quantity": 2,
       "states": {
-        "arrived-unverified": 1,
-        "in-use": 1
+        "in-use": 2
       },
-      "source": "#144 A (operator statement 2026-12-27); operator inventory reconciliation 2026-12-28 in #144",
-      "notes": "One board held by JAR-JAR #15, unchanged. The former BORG-01 board was removed in the #23 cutover (2026-12-28) and returned to the pool: the #23 claim is released, no rollback reservation. The operator reports it free for a new allocation; because it was flashed and wired (docs/HARDWARE_POOL.md, return rule) it is booked arrived-unverified until its firmware state and connections are checked, so the tool shows free=0. A rollback need for BORG-01 would be requested in #144 like any other allocation.",
+      "source": "#144 A (operator statement 2026-12-27); operator inventory reconciliation 2026-12-28 in #144; re-allocation to churchedge#779 2026-12-28 in #144",
+      "notes": "One board held by JAR-JAR #15, unchanged. The former BORG-01 board, returned in the #23 cutover (2026-12-28), is re-allocated to ChurchEdge #779 by the operator (#144, 2026-12-28), accepted as unqualified.",
       "claims": [
         {
           "by": "dh0kp/JAR-JAR#15",
           "quantity": 1,
           "provisional": false
+        },
+        {
+          "by": "dh0kp/churchedge#779",
+          "quantity": 1,
+          "provisional": false,
+          "notes": "Operator re-allocation 2026-12-28 (#144): the former BORG-01 board replaces the nRF52840 in the #779 build (wired, voltage-free checks reported OK by the operator); accepted as unqualified, firmware state still to be checked. Pinout and limits only in churchedge#779; no flash or RF release from this register."
         }
       ]
     },
@@ -28,15 +33,16 @@
       "name": "Classic ESP32 breakout boards",
       "quantity": "unknown",
       "states": {
-        "reserved": 1
+        "in-use": 1
       },
       "source": "#144 A (operator statement 2026-12-27)",
-      "notes": "Stock exists, quantity to be checked; one reserved with BORG-01.",
+      "notes": "Stock exists, quantity to be checked. The unit reserved with BORG-01 (#23) moved with the classic board to ChurchEdge #779 (2026-12-28).",
       "claims": [
         {
-          "by": "dh0kp/DH0KP-BORG#23",
+          "by": "dh0kp/churchedge#779",
           "quantity": 1,
-          "provisional": false
+          "provisional": false,
+          "notes": "Operator re-allocation 2026-12-28 (#144): screw-terminal breakout with the former BORG-01 board in the #779 build. Assumed to be the breakout that was reserved with BORG-01 (#23); corrected if it is another unit."
         }
       ]
     },
@@ -128,6 +134,35 @@
       ],
       "assets": [
         "BORG-01"
+      ]
+    },
+    {
+      "id": "MCU-NRF52840-PROMICRO",
+      "name": "Pro Micro nRF52840 (AYWHP)",
+      "quantity": 3,
+      "states": {
+        "arrived-unverified": 3
+      },
+      "source": "#144 (operator delivery report 2026-12-28; pack quantity per order, physical count and QA open)",
+      "notes": "Delivery reported, not qualified. The reservation of one unit for churchedge#779 was released by the operator on 2026-12-28 (pin header not fitted); no claim. No flash or RF release from this register."
+    },
+    {
+      "id": "RF-CC1101-E07",
+      "name": "CC1101 433 MHz SPI radio module E07-M1101D (AYWHP)",
+      "quantity": 3,
+      "states": {
+        "in-use": 1,
+        "arrived-unverified": 2
+      },
+      "source": "#144 (operator delivery report 2026-12-28; pack quantity per order, physical count and QA open)",
+      "notes": "Delivery reported. One unit wired into the ChurchEdge #779 build (voltage-free checks reported OK by the operator); two units unqualified, no claim. No further CC1101 for the church receiver (existing Heltec). No RF or TX release from this register.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#779",
+          "quantity": 1,
+          "provisional": false,
+          "notes": "Operator allocation 2026-12-28 (#144), accepted as unqualified, already wired; pinout and limits only in churchedge#779."
+        }
       ]
     },
     {

@@ -28,8 +28,8 @@ class RegisterTests(unittest.TestCase):
 
     def test_existing_claims_are_kept(self):
         esp = lot(POOL, "ESP32-CLASSIC-4M-UFL")
-        self.assertEqual(sorted(c["by"] for c in esp["claims"]),          # #23 returned its board (#144)
-                         ["dh0kp/JAR-JAR#15"])
+        self.assertEqual(sorted(c["by"] for c in esp["claims"]),          # #23 returned it, CE #779 got it
+                         ["dh0kp/JAR-JAR#15", "dh0kp/churchedge#779"])
         for x in POOL["lots"]:
             if x["source"].startswith("#144 B"):       # ordered only: nothing usable, no firm claim
                 if x["quantity"] == "unknown":           # piece count pending receipt: no counts at all
@@ -63,12 +63,20 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual([(c["by"], c["quantity"], c["provisional"]) for c in s3["claims"]],
                          [("dh0kp/churchedge#775", 1, True), ("dh0kp/DH0KP-BORG#23", 1, True)])
         self.assertEqual(s3["assets"], ["BORG-01"])
-        # Reconciliation 2026-12-28 (#144): the former BORG-01 classic board is returned, the #23
-        # claim released (no rollback reservation); flashed, so unverified until checked.
+        # 2026-12-28 (#144): the former BORG-01 classic board went back to the pool, then to
+        # ChurchEdge #779 with its breakout; no #23 claim and no rollback reservation remain.
         classic = lot(POOL, "ESP32-CLASSIC-4M-UFL")
-        self.assertEqual([c["by"] for c in classic["claims"]], ["dh0kp/JAR-JAR#15"])
-        self.assertEqual(classic["states"], {"arrived-unverified": 1, "in-use": 1})
+        self.assertEqual([c["by"] for c in classic["claims"]], ["dh0kp/JAR-JAR#15", "dh0kp/churchedge#779"])
+        self.assertEqual(classic["states"], {"in-use": 2})
         self.assertNotIn("assets", classic)
+        self.assertEqual([c["by"] for c in lot(POOL, "BREAKOUT-CLASSIC")["claims"]], ["dh0kp/churchedge#779"])
+        # Delivery 2026-12-28 (#144): nRF52840 unclaimed (reservation released), one CC1101 for #779.
+        nrf, cc = lot(POOL, "MCU-NRF52840-PROMICRO"), lot(POOL, "RF-CC1101-E07")
+        self.assertEqual((nrf["quantity"], nrf["states"], nrf.get("claims", [])), (3, {"arrived-unverified": 3}, []))
+        self.assertEqual((cc["quantity"], cc["states"]), (3, {"in-use": 1, "arrived-unverified": 2}))
+        self.assertEqual([(c["by"], c["quantity"]) for c in cc["claims"]], [("dh0kp/churchedge#779", 1)])
+        self.assertFalse(any("#23" in c["by"] for x in POOL["lots"] for c in x.get("claims", [])
+                             if x["id"] in ("ESP32-CLASSIC-4M-UFL", "BREAKOUT-CLASSIC")))
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()
