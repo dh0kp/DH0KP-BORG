@@ -22,6 +22,10 @@ class CardError(LookupError):
     pass
 
 
+class CardMissing(CardError):
+    """No card with this id right now; it may appear later (unplugged, not enumerated yet)."""
+
+
 def cards(root=SYSFS) -> dict[str, int]:
     """{card id: index} for every card under root."""
     found: dict[str, int] = {}
@@ -53,7 +57,7 @@ def capture_path(card_id: str, device: int = 0, root=SYSFS) -> str:
     idx = found.get(card_id)
     if idx is None:
         known = ", ".join(sorted(found)) or "none"
-        raise CardError(f"no sound card with id {card_id!r} (found: {known})")
+        raise CardMissing(f"no sound card with id {card_id!r} (found: {known})")
     if idx < 0:
         raise CardError(f"more than one card with id {card_id!r}; use --device")
     return f"/dev/snd/pcmC{idx}D{device}c"

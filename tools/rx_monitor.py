@@ -384,7 +384,7 @@ def handler(hub, tx=None):
 
 
 def _card_missing(e: Exception) -> bool:
-    return str(e).startswith("no sound card with id")
+    return isinstance(e, cards.CardMissing)
 
 
 def main(argv=None) -> int:

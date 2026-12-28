@@ -169,7 +169,9 @@ class LevelTests(unittest.TestCase):
 
     def test_reconnect_waits_only_for_a_missing_card(self):
         from borg.audio import cards
-        self.assertTrue(M._card_missing(cards.CardError("no sound card with id 'X' (found: none)")))
+        with self.assertRaises(cards.CardError) as cm:
+            cards.capture_path("NoSuchCardHere", root=pathlib.Path("/nonexistent-borg-test"))
+        self.assertTrue(M._card_missing(cm.exception))
         for msg in ("not a card id: '..'", "device must be 0..31", "more than one card with id 'X'; use --device"):
             self.assertFalse(M._card_missing(cards.CardError(msg)))
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
