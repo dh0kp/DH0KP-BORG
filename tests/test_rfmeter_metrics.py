@@ -61,9 +61,16 @@ class MetricsTests(unittest.TestCase):
         self.assertTrue(any("upper bound" in x for x in r["reasons"]))
 
     def test_good_match_is_valid_when_the_band_is_narrow(self):
-        r = m(10.0, 10.0 * 0.05 ** 2)                 # |Gamma| = 0.05
+        r = m(15.0, 15.0 * 0.1 ** 2)                  # |Gamma| = 0.1, p_rev 0.15 W within calibration
         self.assertEqual(r["status"], "valid")
-        self.assertAlmostEqual(r["vswr"], 1.105, places=3)
+        self.assertAlmostEqual(r["vswr"], 1.222, places=3)
+
+    def test_reverse_below_the_calibrated_range_is_a_band(self):
+        r = m(10.0, 10.0 * 0.05 ** 2)                 # p_rev 0.025 W: above floor, below p_min_w
+        self.assertEqual(r["status"], "uncertain")
+        self.assertIsNone(r["vswr"])
+        self.assertEqual(r["vswr_range"][0], 1.0)
+        self.assertTrue(any("below the calibrated range" in x for x in r["reasons"]))
 
     def test_invalid_states(self):
         cases = {
@@ -80,6 +87,7 @@ class MetricsTests(unittest.TestCase):
             "negative": m(9.0, -1.0),
             "bool": m(True, 0.0),
             "no calibration": m(9.0, 1.0, cal=None),
+            "today not a date": m(9.0, 1.0, today="2026-12-28"),
         }
         for name, r in cases.items():
             with self.subTest(name):
@@ -93,7 +101,8 @@ class MetricsTests(unittest.TestCase):
                        lambda c: c.update(valid_until="31.01.2027"),
                        lambda c: c.update(valid_until="20270131"), lambda c: c.update(valid_until="2027-W05-1"), lambda c: c.update(floor_w=0),
                        lambda c: c.update(f_min_hz=147e6), lambda c: c.update(p_min_w=20.0),
-                       lambda c: c.update(floor_w=1.0), lambda c: c.update(id="")):
+                       lambda c: c.update(floor_w=1.0), lambda c: c.update(id=""),
+                       lambda c: c.update({1: 2, "x": 3})):
             c = dict(CAL)
             change(c)
             self.assertTrue(M.check_calibration(c), c)
@@ -101,21 +110,34 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(M.check_calibration(dict(CAL)), [])
 
     def test_envelope(self):
-        two_tone = [10.0 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]
-        env = lambda v, **kw: M.envelope(v, **dict(dict(cal=dict(CAL), today=TODAY), **kw))
+        two_tone = [0.2 + 9.8 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]
+        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY), **kw))
         r = env(two_tone)
         self.assertEqual(r["status"], "uncertain")                 # not qualified: no PEP claim
         self.assertTrue(any("not qualified" in x for x in r["reasons"]))
         self.assertAlmostEqual(r["pep_w"], 10.0, places=2)
-        self.assertAlmostEqual(r["mean_w"], 5.0, places=2)
+        self.assertAlmostEqual(r["mean_w"], 5.1, places=2)
+        self.assertEqual((r["below_cal"]), 0)
         self.assertEqual(env(two_tone, qualified=True)["status"], "valid")
+        ssb = [0.05 + 9.95 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]   # dips below p_min_w
+        r = env(ssb, qualified=True)
+        self.assertEqual(r["status"], "uncertain")
+        self.assertGreater(r["below_cal"], 0)
         for bad in ([], [1.0, float("inf")], [0.0, 0.0005]):
             self.assertEqual(env(bad)["status"], "invalid")
 
     def test_envelope_refuses_clipping_saturation_and_bad_calibration(self):
-        env = lambda v, **kw: M.envelope(v, **dict(dict(cal=dict(CAL), today=TODAY, qualified=True), **kw))
-        clipped = [min(15.0, 30.0 * math.sin(math.pi * k / 50) ** 2) for k in range(100)]
+        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY,
+                                                         qualified=True), **kw))
+        clipped = [min(15.0, 0.2 + 30.0 * math.sin(math.pi * k / 50) ** 2) for k in range(100)]
         self.assertEqual(env(clipped, saturated=True)["status"], "invalid")
+        self.assertEqual(env(clipped)["status"], "invalid")                      # no flag: still caught
+        flat = [min(12.0, 0.2 + 30.0 * math.sin(math.pi * k / 50) ** 2) for k in range(100)]
+        r = env(flat)                                                         # clipped below p_max_w
+        self.assertEqual(r["status"], "invalid")
+        self.assertTrue(any("flat top" in x for x in r["reasons"]))
+        self.assertEqual(env([1.0, 2.0], freq_hz=432e6)["status"], "invalid")    # 2 m calibration, 70 cm
+        self.assertEqual(env([1.0, 2.0], today="x")["status"], "invalid")
         self.assertEqual(env([1.0, 20.0, 2.0])["status"], "invalid")          # above p_max_w
         self.assertEqual(env([1.0, 2.0], today=date(2027, 2, 1))["status"], "invalid")
         self.assertEqual(env([1.0, 2.0], cal=None)["status"], "invalid")
@@ -129,7 +151,8 @@ class MetricsTests(unittest.TestCase):
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         self.assertEqual(mods, {"__future__", "math", "re", "datetime"})
-        self.assertNotIn("open(", src)
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        self.assertFalse(names & {"open", "print", "input", "exec", "eval", "__import__"})
 
 
 if __name__ == "__main__":

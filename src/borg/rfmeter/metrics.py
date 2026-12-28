@@ -10,7 +10,9 @@ result carries a status:
   frequency or power outside the calibrated range, or reverse power above forward.
 - uncertain: a range, not a point. The coupler's finite directivity lets part of the
   forward wave leak into the reverse port, so the true |Gamma| lies within
-  measured +- 10^(-D/20). A reverse reading at the floor gives only an upper bound.
+  measured +- 10^(-D/20). A reverse reading at the floor gives only an upper bound,
+  and one between the floor and p_min_w lies below the calibrated range, so it too
+  gives a band, not a point.
   When the resulting SWR band is wider than the target tolerance, the result is
   uncertain and the band is the answer. A match of 1:1 is never claimed without
   evidence: at the lower end of the band SWR 1.0 is a bound, not a reading.
@@ -54,7 +56,7 @@ def check_calibration(cal) -> list[str]:
     """Problems of a calibration record; empty when it is well formed."""
     if not isinstance(cal, dict):
         return ["no calibration"]
-    p = [f"calibration: unknown field {k!r}" for k in sorted(set(cal) - _CAL_FIELDS)]
+    p = [f"calibration: unknown field {k!r}" for k in sorted(set(cal) - _CAL_FIELDS, key=repr)]
     p += [f"calibration: missing {k}" for k in sorted(_CAL_FIELDS - set(cal))]
     if p:
         return p
@@ -86,24 +88,34 @@ def _invalid(reasons, cal_id=None):
             "return_loss_db": None, "mismatch_loss_db": None}
 
 
-def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> dict:
-    """One SWR/power result from calibrated forward and reverse power."""
+def _cal_problems(cal, today, freq_hz) -> list[str]:
+    """Calibration record, date and frequency: the checks measure and envelope share."""
     reasons = check_calibration(cal)
     if reasons:
-        return _invalid(reasons)
-    cid = cal["id"]
+        return reasons
+    if not isinstance(today, date):
+        return ["today must be a date"]
     if today > date.fromisoformat(cal["valid_until"]):
-        reasons.append(f"calibration {cid} expired on {cal['valid_until']}")
+        reasons.append(f"calibration {cal['id']} expired on {cal['valid_until']}")
+    if not _finite(freq_hz) or freq_hz < 0:
+        reasons.append("freq_hz missing or not a finite non-negative number")
+    elif not cal["f_min_hz"] <= freq_hz <= cal["f_max_hz"]:
+        reasons.append(f"frequency {freq_hz:.0f} Hz outside calibration "
+                       f"{cal['f_min_hz']:.0f}..{cal['f_max_hz']:.0f} Hz")
+    return reasons
+
+
+def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> dict:
+    """One SWR/power result from calibrated forward and reverse power."""
+    reasons = _cal_problems(cal, today, freq_hz)
+    cid = cal.get("id") if isinstance(cal, dict) and not check_calibration(cal) else None
     if saturated:
         reasons.append("detector saturated")
-    for name, v in (("p_fwd_w", p_fwd_w), ("p_rev_w", p_rev_w), ("freq_hz", freq_hz)):
+    for name, v in (("p_fwd_w", p_fwd_w), ("p_rev_w", p_rev_w)):
         if not _finite(v) or v < 0:
             reasons.append(f"{name} missing or not a finite non-negative number")
     if reasons:
         return _invalid(reasons, cid)
-    if not cal["f_min_hz"] <= freq_hz <= cal["f_max_hz"]:
-        reasons.append(f"frequency {freq_hz:.0f} Hz outside calibration "
-                       f"{cal['f_min_hz']:.0f}..{cal['f_max_hz']:.0f} Hz")
     if p_fwd_w <= cal["floor_w"]:
         reasons.append("forward power at or below the detection floor")
     elif not cal["p_min_w"] <= p_fwd_w <= cal["p_max_w"]:
@@ -115,15 +127,19 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> 
 
     eps = 10.0 ** (-cal["directivity_db"] / 20.0)          # leakage in |Gamma|
     at_floor = p_rev_w <= cal["floor_w"]
+    below_cal = not at_floor and p_rev_w < cal["p_min_w"]
     g_meas = 0.0 if at_floor else math.sqrt(p_rev_w / p_fwd_w)
     if at_floor:                                             # only an upper bound
         g_lo, g_hi = 0.0, min(1.0, math.sqrt(cal["floor_w"] / p_fwd_w) + eps)
         reasons.append("reverse power at or below the detection floor: upper bound only")
+    elif below_cal:                                          # not calibrated there: a band
+        g_lo, g_hi = 0.0, min(1.0, math.sqrt(cal["p_min_w"] / p_fwd_w) + eps)
+        reasons.append("reverse power below the calibrated range: band only")
     else:
         g_lo, g_hi = max(0.0, g_meas - eps), min(1.0, g_meas + eps)
     s_lo, s_hi = vswr(g_lo), vswr(g_hi)
     status = "valid"
-    if at_floor or (s_hi - s_lo) > 2 * SWR_TOLERANCE:
+    if at_floor or below_cal or (s_hi - s_lo) > 2 * SWR_TOLERANCE:
         status = "uncertain"
         if (s_hi - s_lo) > 2 * SWR_TOLERANCE:
             reasons.append(f"directivity {cal['directivity_db']} dB limits the result: "
@@ -141,32 +157,39 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> 
                                  if point and g_meas < 1 else None)}
 
 
-def envelope(samples_w, *, cal, today: date, saturated=False, qualified=False) -> dict:
+def envelope(samples_w, *, freq_hz, cal, today: date, saturated=False, qualified=False) -> dict:
     """Peak (PEP) and mean of calibrated forward-power envelope samples (W).
 
-    invalid: bad or expired calibration, saturation, any sample above p_max_w (a
-    clipped envelope gives a false peak), no samples, non-finite values, or nothing
-    above the floor. Otherwise the result is at most uncertain: a maximum of samples
-    is a PEP only once the detector bandwidth and sampling are proven with defined
-    test envelopes (#191). The caller says so with qualified=True; this module never
-    decides it. A single sample above all others is also only uncertain."""
+    invalid: bad, expired or wrong-frequency calibration, saturation, any sample at or
+    above p_max_w (the detector may be clipping there, so the peak could be false), a
+    flat top of several samples at the maximum, no samples, non-finite values, or
+    nothing above the floor. Otherwise the result is at most uncertain: a maximum of
+    samples is a PEP only once the detector bandwidth and sampling are proven with
+    defined test envelopes (#191). The caller says so with qualified=True; this module
+    never decides it. A peak on a single sample, and samples below p_min_w (counted in
+    below_cal; mean and minimum then rest on uncalibrated values), keep it uncertain."""
     vals = list(samples_w)
-    empty = {"pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
-    reasons = check_calibration(cal)
-    if not reasons and today > date.fromisoformat(cal["valid_until"]):
-        reasons.append(f"calibration {cal['id']} expired on {cal['valid_until']}")
+    empty = {"pep_w": None, "mean_w": None, "min_w": None, "n": len(vals), "below_cal": None}
+    reasons = _cal_problems(cal, today, freq_hz)
     if saturated:
         reasons.append("detector saturated")
     if not vals or not all(_finite(v) and v >= 0 for v in vals):
         reasons.append("no samples or non-finite values")
     if reasons:
         return {"status": "invalid", "reasons": reasons, **empty}
-    if max(vals) > cal["p_max_w"]:
-        return {"status": "invalid", "reasons": [f"sample above calibration {cal['p_max_w']} W "
-                                                 "(clipped envelope)"], **empty}
+    peak = max(vals)
+    if peak >= cal["p_max_w"]:
+        return {"status": "invalid", "reasons": [f"sample at or above calibration {cal['p_max_w']} W "
+                                                 "(possible clipping)"], **empty}
     if not [v for v in vals if v > cal["floor_w"]]:
         return {"status": "invalid", "reasons": ["all samples at or below the floor"], **empty}
+    if sum(1 for v in vals if v >= peak * 0.999) >= 3 and peak > cal["floor_w"]:
+        return {"status": "invalid", "reasons": ["flat top at the maximum (possible clipping)"], **empty}
     status, reasons = "valid", []
+    below = sum(1 for v in vals if cal["floor_w"] < v < cal["p_min_w"])
+    if below:
+        status = "uncertain"
+        reasons.append(f"{below} samples below the calibrated range: mean and minimum uncertain")
     if not qualified:
         status = "uncertain"
         reasons.append("detector bandwidth/sampling not qualified: peak is not yet a PEP")
@@ -174,5 +197,5 @@ def envelope(samples_w, *, cal, today: date, saturated=False, qualified=False) -
     if len(vals) < 2 or top[0] < 0.5 * top[1]:
         status = "uncertain"
         reasons.append("peak rests on a single sample")
-    return {"status": status, "reasons": reasons, "pep_w": max(vals),
-            "mean_w": sum(vals) / len(vals), "min_w": min(vals), "n": len(vals)}
+    return {"status": status, "reasons": reasons, "pep_w": peak,
+            "mean_w": sum(vals) / len(vals), "min_w": min(vals), "n": len(vals), "below_cal": below}
