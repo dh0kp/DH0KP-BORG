@@ -100,3 +100,12 @@ The cut-off of 0.9 × the new Nyquist frequency is the −6 dB point, not where 
 
 ## Fanout and backpressure (#9)
 `borg.audio.fanout.Fanout` hands the same receive frames to several consumers (CW decoder, ASR, monitor), each with its own bounded queue (`add(name, maxlen, policy)`). `publish(t, frame)` never blocks, so a slow or hung consumer cannot stall the capture loop or the others. When a queue is full, the consumer's policy decides: `drop-oldest` (default, keeps the newest audio for live listening) or `drop-newest` (keeps a contiguous start). Every lost frame is counted, and the next item the consumer receives carries `gap_before`, the number of frames lost directly before it. `health()` reports per consumer the frames delivered and dropped, the queue depth, and `stale` when the consumer has not called `get()` for `stale_s` (default 5 s). A consumer blocked in `get()` waiting for audio is reported `waiting`, not `stale`. `get(timeout=None)` does not wait, unlike `queue.Queue`. Only immutable `bytes` can be published: a capture loop that reuses a `bytearray` must copy it with `bytes()` first. Frames are passed by reference and are not stored beyond the queue bound. Nothing is written (#20/#17 policy).
+
+## Receive chain (#9)
+`borg.audio.rxchain.RxChain` wires the parts above together: `push(t, frame)` takes one captured frame (PCM16 LE, `channels` interleaved, `in_rate`, default 48 kHz). The chain downmixes it to mono, decimates it to `out_rate` (default 16 kHz, an integer divisor of `in_rate`), runs it through the squelch and segmenter, and passes it to the fanout. By default only frames that arrive while the squelch is open are passed on (`publish="open"`); `publish="all"` passes every frame. Output frames are stamped with the time of the input sample they are aligned to, minus the filter delay, so segment times refer to the air. `health()` reports:
+- frames in and out, the last level, and whether the squelch is open;
+- segments and dropped short bursts;
+- `silent` when no frame was pushed for `silent_s` (the source stopped, not a quiet band);
+- the per-consumer fanout health.
+
+Only segment metadata is kept (at most `keep_segments`), never audio. The chain opens no device; the station wiring to `alsa_capture.Capture` and `rx_monitor` is a separate step.
