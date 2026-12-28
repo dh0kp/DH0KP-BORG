@@ -92,8 +92,9 @@ def main(argv=None) -> int:
     ap.add_argument("--period", type=int, default=1024)
     ap.add_argument("--json", action="store_true", help="print the result as JSON only")
     a = ap.parse_args(argv)
-    # The frames are generated before timing and kept in memory: about 1.6 MB per
-    # second at 48 kHz stereo, so the limits keep it small enough for a Pi.
+    # The frames are generated before timing and kept in memory: 2 bytes per sample,
+    # i.e. about 0.19 MB per second at 48 kHz stereo (23 MB for 120 s) and up to
+    # 0.77 MB per second at 192 kHz stereo (92 MB for 120 s, the largest case).
     if not (math.isfinite(a.seconds) and 0 < a.seconds <= 120):
         ap.error("--seconds must be in (0, 120]")
     if not 1 <= a.channels <= 2:
