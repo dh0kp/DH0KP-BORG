@@ -1,0 +1,309 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""CW (Morse) receive baseline (#20): audio tone -> marks and spaces -> characters.
+
+A small, dependency-free decoder for audio as it comes out of the RX chain
+(#9: PCM16 LE mono, 8 or 16 kHz). It is a baseline to test against, not a
+replacement for Fldigi, which stays the reference candidate.
+
+    dec = CwDecoder(16000)              # pitch estimated, or CwDecoder(16000, pitch_hz=700)
+    for t, frame in frames:
+        for ev in dec.feed(t, frame):   # events as they become certain
+            ...
+    events = dec.flush()
+
+Steps:
+1. Tone level every 5 ms over a 10 ms window with a Goertzel filter at the pitch;
+   a key change counts once it held for two blocks. Without a
+   given pitch, the strongest of 300..1200 Hz (50 Hz steps) over the first
+   frames with signal is taken.
+2. Key state from the level with an adaptive threshold (between the tracked
+   noise floor and peak) and hysteresis; marks and spaces as durations.
+3. Unit (dot length) from the marks seen so far: two clusters (dots, dashes)
+   if their ratio is >= 2, else the default unit for 20 WPM. Mark < 2 units:
+   dot, else dash. Space < 2 units: inside a character; longer spaces are
+   between characters or words (see below).
+4. Characters via the code table of borg.academy.morse; a code that is not in
+   it gives "*" with known=False. Nothing is guessed or completed.
+
+A mark longer than `carrier_s` (default 1 s) is no Morse element: it is
+reported as a `carrier` event (e.g. a 1750 Hz tone call, a carrier, a squelch
+tail with tone) and never turned into characters. A bare tone is not an
+identification.
+
+Events (dicts): {"kind": "char", "t", "text", "code", "known", "wpm", "snr_db"},
+{"kind": "word_gap", "t"}, {"kind": "pause", "t"},
+{"kind": "carrier", "t", "duration_s", "pitch_hz"}.
+`t` is the time of the start of the character in the caller's clock.
+Characters are emitted after a pause of `pause_s` (default 2 s), a carrier or
+flush(): only then are the unit and the gap clusters known well enough. Gaps
+between characters and between words are told apart by two clusters, so
+Farnsworth spacing works too; with one cluster the standard 5 units apply.
+A `{"kind": "pause", "t"}` event ends each such group.
+
+RX only. No device, no storage, no transmission.
+"""
+from __future__ import annotations
+
+import math
+import sys
+from array import array
+
+from borg.academy.morse import MorseError, decode as _decode_code
+
+RATES = (8000, 16000)
+BLOCK_S = 0.005
+DEFAULT_UNIT_S = 1.2 / 20          # 20 WPM until dots and dashes were both seen
+PITCH_RANGE = (300, 1200, 50)
+
+
+def _samples(frame) -> array:
+    if not isinstance(frame, (bytes, bytearray, memoryview)):
+        raise ValueError("frame must be PCM16 LE bytes")
+    b = bytes(frame)
+    if len(b) % 2:
+        raise ValueError("PCM16 frame with an odd number of bytes")
+    a = array("h")
+    a.frombytes(b)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a
+
+
+def goertzel_power(x, rate, freq) -> float:
+    """Normalised power of `freq` in the samples x (1.0 for a full-scale sine)."""
+    n = len(x)
+    if not n:
+        return 0.0
+    w = 2 * math.pi * freq / rate
+    c = 2 * math.cos(w)
+    s1 = s2 = 0.0
+    for v in x:
+        s0 = v + c * s1 - s2
+        s2, s1 = s1, s0
+    p = s1 * s1 + s2 * s2 - c * s1 * s2
+    return p / (n * n / 4) / (32768.0 ** 2)
+
+
+def _two_clusters(vals):
+    """Best split of sorted vals into two groups: (mean low, mean high) or None for < 2 values."""
+    m = sorted(vals)
+    if len(m) < 2:
+        return None
+    best = None
+    for i in range(1, len(m)):
+        a, b = m[:i], m[i:]
+        ma, mb = sum(a) / len(a), sum(b) / len(b)
+        cost = sum((v - ma) ** 2 for v in a) + sum((v - mb) ** 2 for v in b)
+        if best is None or cost < best[0]:
+            best = (cost, ma, mb)
+    return best[1], best[2]
+
+
+class CwDecoder:
+    def __init__(self, rate: int, pitch_hz: float | None = None, *, carrier_s: float = 1.0,
+                 pause_s: float = 2.0, min_snr_db: float = 14.0):
+        if rate not in RATES:
+            raise ValueError(f"rate must be one of {RATES}")
+        if pitch_hz is not None and (isinstance(pitch_hz, bool) or not isinstance(pitch_hz, (int, float))
+                                     or not math.isfinite(pitch_hz) or not 100 <= pitch_hz <= rate / 2 - 100):
+            raise ValueError("pitch_hz out of range")
+        for name, v, lo in (("carrier_s", carrier_s, 0.1), ("pause_s", pause_s, 0.5),
+                            ("min_snr_db", min_snr_db, 0)):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < lo:
+                raise ValueError(f"{name} out of range")
+        self.rate, self.pitch_hz = rate, pitch_hz
+        self.carrier_s, self.pause_s, self.min_snr = carrier_s, pause_s, 10 ** (min_snr_db / 10)
+        self.block = int(rate * BLOCK_S)
+        self._buf = array("h")
+        self._t = None                   # time of the first sample in _buf
+        self._prev = array("h")          # previous block: the level uses a 2-block window
+        self._pitch_probe = []           # blocks kept until the pitch is known
+        self._floor = None
+        self._peak = 0.0
+        self._on = False                 # debounced key state
+        self._cand = None                # (state, time) of a change not yet confirmed
+        self._run_start = None
+        self._marks = []                 # recent mark durations (for the unit)
+        self._pending = []               # [(t_start, on, duration)] since the last long pause
+        self._last_snr = None
+
+    # -- level and key state --------------------------------------------------
+    def _estimate_pitch(self, blocks):
+        best, best_p = None, 0.0
+        lo, hi, step = PITCH_RANGE
+        x = array("h")
+        for b in blocks:
+            x.extend(b)
+        for f in range(lo, min(hi, self.rate // 2 - 100) + 1, step):
+            p = goertzel_power(x, self.rate, f)
+            if p > best_p:
+                best, best_p = f, p
+        return best                      # None for pure silence: estimated again later
+
+    def _process_block(self, t, x, out):
+        p = goertzel_power(self._prev + x, self.rate, self.pitch_hz)   # 10 ms window, 5 ms hop
+        self._prev = x
+        if self._floor is None:
+            self._floor = p
+        # Noise floor: the mean level of blocks with the key up and below the middle,
+        # so neither the edges of a mark nor a long mark lift it. Peak: decays slowly
+        # (about 5 s to half).
+        mid = math.sqrt(max(self._floor, 1e-10) * max(self._peak, p))
+        if not self._on and p < mid:
+            self._floor += 0.05 * (p - self._floor)
+        self._peak = max(p, self._peak * 0.9993)
+        floor = max(self._floor, 1e-10)
+        mid = math.sqrt(floor * self._peak)                # geometric middle
+        strong = self._peak > floor * self.min_snr
+        raw = strong and p > (mid if not self._on else math.sqrt(floor * mid))
+        if raw and strong:
+            self._last_snr = 10 * math.log10(self._peak / floor)
+        if self._run_start is None:
+            self._run_start, self._on = t, raw
+            return
+        # debounce: a change counts once it held for two blocks; it starts at its first block
+        if raw == self._on:
+            self._cand = None
+        elif self._cand is None:
+            self._cand = t
+        elif t - self._cand >= BLOCK_S * 1.5:
+            self._end_run(self._cand, out)
+            self._on, self._run_start, self._cand = raw, self._cand, None
+        if not self._on and self._pending and t - self._run_start >= self.pause_s:
+            self._close(out)
+
+    def _end_run(self, t_end, out):
+        dur = t_end - self._run_start
+        if self._on:
+            if dur >= self.carrier_s:
+                self._close(out)
+                out.append({"kind": "carrier", "t": round(self._run_start, 3),
+                            "duration_s": round(dur, 3), "pitch_hz": self.pitch_hz})
+                return
+            self._marks = (self._marks + [dur])[-64:]
+            self._pending.append((self._run_start, True, dur))
+        elif self._pending:
+            self._pending.append((self._run_start, False, dur))
+
+    # -- timing --------------------------------------------------------------
+    def _timing(self):
+        """(unit, bias) from the marks seen so far.
+
+        The level window lengthens marks and shortens spaces by about the same
+        amount (bias). The difference dash - dot is 2 units whatever the bias,
+        so unit = (dash - dot) / 2 and bias = dot - unit."""
+        c = _two_clusters(self._marks)
+        if c and c[1] >= 2 * c[0]:
+            u = (c[1] - c[0]) / 2
+            return u, c[0] - u
+        return DEFAULT_UNIT_S, 0.0
+
+    @property
+    def unit_s(self) -> float:
+        return self._timing()[0]
+
+    def _close(self, out):
+        """Classify everything since the last long pause and emit it."""
+        items = self._pending
+        while items and not items[-1][1]:            # trailing space is the pause itself
+            items = items[:-1]
+        self._pending = []
+        if not items:
+            return
+        u, bias = self._timing()
+        wpm = round(1.2 / u, 1)
+        items = [(t, on, d - bias if on else d + bias) for t, on, d in items]
+        gaps = [d for _, on, d in items if not on and d >= 2 * u]
+        # char vs word gap: two clusters if they differ enough (also with Farnsworth spacing),
+        # else the standard 5 units
+        c = _two_clusters(gaps)
+        word_th = math.sqrt(c[0] * c[1]) if c and c[1] >= 1.6 * c[0] else 5 * u
+        words, chars, code, start = [], [], "", None
+        for t, on, dur in items:
+            if on:
+                start = t if start is None else start
+                code += "." if dur < 2 * u else "-"
+                continue
+            if dur < 2 * u:
+                continue
+            chars.append((start, code))
+            code, start = "", None
+            if dur >= word_th:
+                words.append((chars, t))
+                chars = []
+        if code:
+            chars.append((start, code))
+        words.append((chars, None))
+        snr = None if self._last_snr is None else round(self._last_snr, 1)
+        for chars, gap_t in words:
+            for t, cd in chars:
+                try:
+                    text, known = _decode_code(cd), True
+                except MorseError:
+                    text, known = "*", False
+                out.append({"kind": "char", "t": round(t, 3), "text": text, "code": cd,
+                            "known": known, "wpm": wpm, "snr_db": snr})
+            if gap_t is not None:
+                out.append({"kind": "word_gap", "t": round(gap_t, 3)})
+        out.append({"kind": "pause", "t": round(items[-1][0] + items[-1][2], 3)})
+
+    # -- input ---------------------------------------------------------------
+    def _blocks(self, out):
+        while len(self._buf) >= self.block:
+            blk, self._buf = self._buf[:self.block], self._buf[self.block:]
+            bt = self._t
+            self._t += self.block / self.rate
+            if self.pitch_hz is None:
+                self._pitch_probe.append((bt, blk))
+                if len(self._pitch_probe) * BLOCK_S >= 0.5:      # 0.5 s to look at
+                    self._pitch_from_probe(out)
+                continue
+            self._process_block(bt, blk, out)
+
+    def _pitch_from_probe(self, out):
+        self.pitch_hz = self._estimate_pitch([b for _, b in self._pitch_probe])
+        if self.pitch_hz is None:        # nothing but digital silence so far
+            self._pitch_probe = []
+            return
+        for pt, pb in self._pitch_probe:
+            self._process_block(pt, pb, out)
+        self._pitch_probe = []
+
+    def feed(self, t: float, frame) -> list[dict]:
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
+            raise ValueError("t must be a finite number")
+        x = _samples(frame)
+        if self._t is None or len(self._buf) == 0:
+            self._t = t
+        self._buf.extend(x)
+        out = []
+        self._blocks(out)
+        return out
+
+    def flush(self) -> list[dict]:
+        out = []
+        if self.pitch_hz is None and self._pitch_probe:
+            self._pitch_from_probe(out)
+        if self._run_start is not None and self._t is not None:
+            if self._cand is not None:
+                self._end_run(self._cand, out)
+                self._on, self._run_start, self._cand = not self._on, self._cand, None
+            self._end_run(self._t, out)
+            self._run_start = None
+        self._close(out)
+        return out
+
+
+def text_of(events) -> str:
+    """The decoded text of events: characters, words separated by one space."""
+    words, cur = [], ""
+    for ev in events:
+        if ev["kind"] == "char":
+            cur += ev["text"]
+        elif cur and ev["kind"] in ("word_gap", "pause", "carrier"):
+            words.append(cur)
+            cur = ""
+    if cur:
+        words.append(cur)
+    return " ".join(words)
