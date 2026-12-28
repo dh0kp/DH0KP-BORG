@@ -72,12 +72,13 @@ class Reconnecting:
             self._src = None
 
     def _fail(self, e: OSError):
-        if self._stop.is_set():
-            raise Stopped()
-        self.last_error = f"{type(e).__name__}: {e}"
-        if self._down_since is None:
-            self._down_since = self._clock()
-        self.state = "reconnecting"
+        with self._lock:                 # same lock as stop(): "stopped" is never overwritten
+            if self._stop.is_set():
+                raise Stopped()
+            self.last_error = f"{type(e).__name__}: {e}"
+            if self._down_since is None:
+                self._down_since = self._clock()
+            self.state = "reconnecting"
         if self._log:
             self._log(f"capture lost: {self.last_error}")
 
