@@ -1,0 +1,30 @@
+{
+  "format": "borg.rf-calibration",
+  "version": "1",
+  "device": "BORG RF METER prototype (example only)",
+  "created_on": "2026-12-28",
+  "evidence": "none: example values, not a measurement (#191)",
+  "note": "Shape only. Every number here is a placeholder; a real file names the bench measurement that produced it.",
+  "records": [
+    {
+      "id": "example-2m",
+      "valid_until": "2027-01-31",
+      "f_min_hz": 144000000,
+      "f_max_hz": 146000000,
+      "p_min_w": 0.1,
+      "p_max_w": 15.0,
+      "directivity_db": 30.0,
+      "floor_w": 0.01
+    },
+    {
+      "id": "example-70cm",
+      "valid_until": "2027-01-31",
+      "f_min_hz": 430000000,
+      "f_max_hz": 440000000,
+      "p_min_w": 0.1,
+      "p_max_w": 15.0,
+      "directivity_db": 25.0,
+      "floor_w": 0.01
+    }
+  ]
+}
