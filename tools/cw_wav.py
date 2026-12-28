@@ -77,22 +77,41 @@ def _open_new(p: pathlib.Path):
 
 
 def _write_wav(p: pathlib.Path, force: bool, rate: int, pcm: bytes) -> None:
-    """Write into a new temporary file next to p, then rename it over p: an existing
-    file is either kept or replaced whole, never lost when writing fails."""
+    """Write into a new temporary file next to p, then put it in place: an existing
+    file is either kept or replaced whole, never lost when writing fails.
+
+    Without force the file goes in with os.link, which fails if anything exists at p,
+    so nothing is ever overwritten, not even a file that appeared meanwhile. With force
+    os.replace swaps it in atomically. The temporary name has a random part, and only a
+    temporary file this call created is removed."""
     _check_target(p, force)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    tmp, made = None, False
     try:
-        with _open_new(tmp) as f, wave.open(f, "wb") as w:
+        for _ in range(8):
+            tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(6).hex()}.tmp")
+            try:
+                f = _open_new(tmp)
+            except PathRefused:
+                continue                     # that name exists: not ours, try another
+            made = True
+            break
+        if not made:
+            raise PathRefused(f"refused: no free temporary name next to {p}")
+        with f, wave.open(f, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(rate)
             w.writeframes(pcm)
-        _check_target(p, force)              # again: nothing appeared meanwhile
-        if not force and os.path.lexists(p):
-            raise PathRefused(f"refused: {p} appeared while writing")
-        os.replace(tmp, p)
+        if force:
+            _check_target(p, force)          # again: still a regular file or nothing
+            os.replace(tmp, p)
+        else:
+            try:
+                os.link(tmp, p)              # fails if p exists: never overwrites
+            except FileExistsError:
+                raise PathRefused(f"refused: {p} appeared while writing") from None
     finally:
-        if os.path.lexists(tmp):
+        if made and os.path.lexists(tmp):
             os.unlink(tmp)
 
 

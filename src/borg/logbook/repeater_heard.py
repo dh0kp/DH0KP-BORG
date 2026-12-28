@@ -53,6 +53,8 @@ def entry_from_match(match: dict, *, rx_mhz=None, rx_mhz_source=None, mode=None,
     missing = [k for k in _NEEDED if k not in match]
     if missing:
         raise ValueError("incomplete repeater id match: missing " + ", ".join(missing))
+    if not isinstance(match["event_id"], str) or not match["event_id"]:
+        raise ValueError("event_id must be a non-empty string")
     state = match.get("state")
     if state not in STATES:
         raise ValueError(f"unknown state {state!r}")

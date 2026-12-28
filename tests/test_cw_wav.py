@@ -116,6 +116,31 @@ class CwWavTests(unittest.TestCase):
         self.assertEqual(f.read_bytes(), before)                  # old file kept whole
         self.assertEqual(sorted(x.name for x in self.d.iterdir()), ["a.wav"])   # no temp file left
 
+    def test_no_force_never_overwrites_a_file_that_appears(self):
+        f = self.d / "race.wav"
+        orig = W.wave.open
+
+        def sneaky(fh, mode):                 # another writer creates f while we write
+            if mode == "wb" and not f.exists():
+                f.write_bytes(b"theirs")
+            return orig(fh, mode)
+        W.wave.open = sneaky
+        try:
+            with self.assertRaises(W.PathRefused):
+                W.encode("E", f)
+        finally:
+            W.wave.open = orig
+        self.assertEqual(f.read_bytes(), b"theirs")
+        self.assertEqual(sorted(x.name for x in self.d.iterdir()), ["race.wav"])
+
+    def test_a_foreign_temp_file_is_left_alone(self):
+        f = self.d / "b.wav"
+        foreign = self.d / f".b.wav.{os.getpid()}.tmp"           # the old fixed name
+        foreign.write_bytes(b"not mine")
+        W.encode("E", f)
+        self.assertEqual(foreign.read_bytes(), b"not mine")
+        self.assertEqual(W.decode(f)["text"], "E")
+
     def test_never_writes_through_a_symlink(self):
         target = self.d / "target.wav"
         target.write_bytes(b"keep")
