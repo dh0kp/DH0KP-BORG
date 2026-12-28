@@ -57,6 +57,7 @@ class RxChainTests(unittest.TestCase):
         self.assertEqual(len(got), s.frames)                       # only frames while open
         self.assertTrue(all(len(it.frame) == 2 * PERIOD // 3 for it in got))   # 16 kHz mono
         self.assertEqual(list(chain.segments), [s])
+        self.assertTrue(all(it.tag == s.id for it in got))
 
     def test_publish_all_and_quiet_band(self):
         chain = RxChain(channels=2, publish="all")
@@ -79,13 +80,21 @@ class RxChainTests(unittest.TestCase):
         clk.t = 3
         self.assertEqual(chain.health()["state"], "silent")
 
-    def test_short_burst_counted(self):
-        chain = RxChain(channels=2, squelch=SquelchConfig(min_s=0.2))
+    def test_short_burst_counted_and_reported(self):
+        dropped = []
+        chain = RxChain(channels=2, squelch=SquelchConfig(min_s=0.2), on_drop=dropped.append)
+        chain.fanout.add("asr", maxlen=1000)
         self.assertEqual(run(chain, [(3000, 5), (0, 40)]), [])
         self.assertEqual(chain.health()["dropped_short"], 1)
+        tags = set()
+        while (it := chain.fanout.get("asr")) is not None:
+            tags.add(it.tag)
+        self.assertEqual(tags, {dropped[0]})                       # consumer can discard them
+        self.assertEqual(list(chain.dropped_ids), dropped)
 
     def test_argument_checks(self):
         for kw in (dict(in_rate=44100), dict(out_rate=7000), dict(channels=0),
+                   dict(in_rate=192000, out_rate=8000),
                    dict(publish="x"), dict(silent_s=0), dict(keep_segments=-1), dict(in_rate=True)):
             with self.subTest(kw), self.assertRaises(ValueError):
                 RxChain(**kw)

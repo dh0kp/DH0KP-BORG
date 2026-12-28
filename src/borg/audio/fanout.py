@@ -42,6 +42,7 @@ class Item:
     t: float             # capture time given by the publisher
     frame: object        # PCM16 LE bytes as published (not copied)
     gap_before: int      # frames this consumer lost directly before this one
+    tag: object = None   # optional publisher tag, e.g. the squelch segment id
 
 
 class _Queue:
@@ -85,7 +86,7 @@ class Fanout:
             if c:
                 c.cond.notify_all()
 
-    def publish(self, t: float, frame) -> int:
+    def publish(self, t: float, frame, tag=None) -> int:
         """Offer one frame to every consumer; never blocks. Returns its seq."""
         if type(frame) is not bytes:
             raise ValueError("frame must be immutable bytes (copy a reused buffer with bytes())")
@@ -101,10 +102,10 @@ class Fanout:
                     old = c.q.popleft()          # drop-oldest: its loss is a gap before the next one
                     if c.q:
                         nxt = c.q[0]
-                        c.q[0] = Item(nxt.seq, nxt.t, nxt.frame, nxt.gap_before + old.gap_before + 1)
+                        c.q[0] = Item(nxt.seq, nxt.t, nxt.frame, nxt.gap_before + old.gap_before + 1, nxt.tag)
                     else:
                         c.pending_gap += old.gap_before + 1
-                c.q.append(Item(seq, t, frame, c.pending_gap))
+                c.q.append(Item(seq, t, frame, c.pending_gap, tag))
                 c.pending_gap = 0
                 c.cond.notify()
             return seq
