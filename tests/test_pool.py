@@ -35,10 +35,18 @@ class RegisterTests(unittest.TestCase):
                 if x["quantity"] == "unknown":           # piece count pending receipt: no counts at all
                     self.assertEqual(x["states"], {}, x["id"])
                     self.assertIn("ordered", x["notes"], x["id"])
-                else:
-                    self.assertEqual(set(x["states"]), {"ordered"}, x["id"])
+                else:                                    # nothing qualified or usable yet
+                    self.assertLessEqual(set(x["states"]), {"ordered", "arrived-unverified"}, x["id"])
                 self.assertTrue(all(c["provisional"] for c in x.get("claims", [])), x["id"])
-        self.assertEqual([c["by"] for c in lot(POOL, "ADC-AD7606")["claims"]], ["dh0kp/churchedge#13"])
+        # Binding operator reservation 2026-12-28 (#144): one board ChurchEdge, one BORG #191;
+        # both provisional until electrical QA, no free unit.
+        self.assertEqual([(c["by"], c["quantity"], c["provisional"]) for c in lot(POOL, "ADC-AD7606")["claims"]],
+                         [("dh0kp/churchedge#13", 1, True), ("dh0kp/DH0KP-BORG#191", 1, True)])
+        # Receipt 2026-12-28 (#144): two boards arrived unverified; a possible third is only a note.
+        adc = lot(POOL, "ADC-AD7606")
+        self.assertEqual((adc["quantity"], adc["states"]), (2, {"arrived-unverified": 2}))
+        self.assertIn("recount", adc["notes"])
+        self.assertTrue(adc["claims"][0]["provisional"])
         # Operator order 2026-12-28 (#144): one S3 + one DAC as kit CE775-KIT-1, provisional;
         # the ADC claim of CE #13 is shared, not doubled; second S3 and ADC unclaimed.
         for lid in ("MCU-S3-N16R8", "DAC-PCM5102"):
