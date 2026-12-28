@@ -14,7 +14,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from borg import fwlog  # noqa: E402
+from borg import build_profile, fwlog  # noqa: E402
 from borg.build_profile import _table_path, load_board  # noqa: E402
 
 DEFAULT = ROOT / "hardware" / "builds" / "borg-node-esp32-classic-ota.json"
@@ -36,13 +36,14 @@ def main(argv) -> int:
         if path is None:
             raise ValueError("partition_table must be a .csv path inside the repository")
         table = path.read_text()
+        ptt = build_profile.ptt_gpio(profile, ROOT) if "pins" in profile else 27
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     if problems or board is None:
         print("error: " + "; ".join(problems or ["board profile not found"]), file=sys.stderr)
         return 2
-    s = fwlog.summary(text, board, table)
+    s = fwlog.summary(text, board, table, ptt)
     print(json.dumps(s, indent=1))
     return 1 if s["problems"] else 0
 

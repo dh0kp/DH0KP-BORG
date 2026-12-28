@@ -2,6 +2,19 @@
 
 `borg-node/` is the firmware skeleton for ESP32 nodes, built with ESP-IDF (ADR-0012), no fork.
 
+## Boards and build profiles (#23)
+Since the operator's cutover of 2026-12-28 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8163679703)) BORG-01 is an **ESP32-S3 N16R8**; the former classic board went back to the pool (#144), its build profile stays. One source tree, one firmware; the build profile picks target, partition table and pins:
+
+| Build profile | Board profile | Target | PTT (open-drain) | Radio TXD (UART1 RX only) | Flash layout |
+|---|---|---|---|---|---|
+| `borg-node-esp32s3-n16r8-ota` (BORG-01 now) | `ESP32-S3-N16R8` | esp32s3 | GPIO17 | GPIO18 | bootloader **0x0**, table 0x8000, otadata 0xd000, app 0x10000; 16 MB |
+| `borg-node-esp32-classic-ota` (classic boards) | `ESP32-CLASSIC-4M-UFL` | esp32 | GPIO27 | GPIO35 | bootloader 0x1000, table 0x8000, otadata 0xd000, app 0x10000; 4 MB |
+
+- **Pins:** `main/Kconfig.projbuild` (`BORG_PTT_GPIO`, `BORG_RXD_GPIO`, defaults = classic); `sdkconfig.defaults.esp32s3`, which ESP-IDF reads after `sdkconfig.defaults` for that target, sets 17/18, 16 MB flash, the S3 partition table and octal PSRAM. The build profile names its pin assignment (`pins`); `borg.build_profile.sdkconfig_problems` and `tools/build_firmware.sh` refuse a build whose sdkconfig defaults disagree with the profile's partition table or pins, and `tools/check_fw_log.py LOG BUILD.json` expects `gpio_out=ptt_od:<the profile's PTT GPIO>` and the board's chip model.
+- **S3 console:** UART0 only (GPIO43/44, the USB-UART bridge "COM"); no secondary console on the native USB pins (GPIO19/20), which are reserved for the USB sound card as UAC host (not implemented yet).
+- **S3 pins that are forbidden:** GPIO26–32 (flash), GPIO33–37 (octal PSRAM; the classic RXD pin 35 is one of them), GPIO19/20 (native USB), GPIO43/44 (console).
+- **Not verified for the S3:** the reset state of GPIO17 and GPIO18 (pulls) and the levels on the K1 lines, the breakout labels, PSRAM mode, VBUS/5 V at the OTG port. The operator's wiring report is not an electrical acceptance; the radio stays off or K1 isolated until it is checked (#23).
+
 ## What it does
 **Wiring:** PTT and RXD assume the K1 Adapter V1.1 (`hardware/boards/examples/borg-01-k1-adapter-v1.1.pins.json`, ADR-0013, #123): BLAU directly on GPIO27, keyed by pulling LOW. **Do not use this firmware with the earlier driver proposal** (`borg-01-k1-proposal.pins.json`: a transistor or optocoupler driver with its own pull-down, active HIGH); there it would never key, and the polarity assumptions would be wrong.
 
@@ -32,10 +45,12 @@ The log line says this too: `radio=off` (unprovisioned) or `radio=wifi`, and `gp
 The build runs in the official ESP-IDF container, pinned by digest. The repository is mounted read-only. The container has no network and no devices, and nothing is flashed.
 
 ```
+BORG_BUILD_PROFILE=hardware/builds/borg-node-esp32s3-n16r8-ota.json \
 BORG_IDF_IMAGE=docker.io/espressif/idf@sha256:<digest> bahn-schwer tools/build_firmware.sh [OUT_DIR]
 ```
 
-- **Partition table:** comes from the build profile `hardware/builds/borg-node-esp32-classic-ota.json`, i.e. `hardware/boards/examples/esp32-classic-4m-ota.partitions.csv`.
+- **Build profile:** `BORG_BUILD_PROFILE` (a `hardware/builds/*.json` of this repository); without it the classic profile is built. The target is passed to `idf.py` from the profile.
+- **Partition table:** comes from the build profile, e.g. `hardware/boards/examples/esp32-s3-16m-ota.partitions.csv` for the S3.
 - **sdkconfig:** `sdkconfig` and the build files go to `OUT_DIR`, not into the repository.
 
 ## Check a captured UART log
@@ -56,7 +71,28 @@ Exit codes: 0 pass, 1 problems found, 2 unreadable input.
 **What a pass shows:** that the board boots and reports. It is **not** evidence for RF, PTT, the guard, Wi-Fi or any pin.
 
 ## Flashing
+For the S3 the flash layout starts at **0x0** (bootloader), not 0x1000; write exactly the four files of its build record with `esptool --chip esp32s3 … write_flash --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 … 0x8000 … 0xd000 … 0x10000 …`. Before writing, the board is identified by its stable local `/dev/serial/by-id` path from the lab allocation and by `esptool flash_id` (ESP32-S3, 16 MB); two S3 boards of the same type hang on the station computer, and the other one is not BORG's. Serial numbers and MACs stay local.
+
 Flashing is covered by the operator's general flash approval of 2026-12-26 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8100441686); before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
+
+## Build record, firmware 0.5.0 for the ESP32-S3 (2026-12-28, local, not CI)
+Build profile `borg-node-esp32s3-n16r8-ota`, same image and licence as below. `Project build complete`; `borg-node.bin` is 801 600 bytes, the smallest app slot 0x600000. A software build only, built once (reproducibility not repeated for this target). The sdkconfig of the build has `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_BORG_PTT_GPIO=17`, `CONFIG_BORG_RXD_GPIO=18`, `CONFIG_ESPTOOLPY_FLASHSIZE="16MB"`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`, and `CONFIG_ESP_WIFI_NVS_ENABLED` not set. **Not flashed yet.**
+
+`flash_args`: `--flash_mode dio --flash_freq 80m --flash_size 16MB`
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x0 | bootloader/bootloader.bin | c8bb2eeb52bacabb5e70783a722e0974465d5ea898054444047115053de23b7e |
+| 0x8000 | partition_table/partition-table.bin | 3c3d4c8858fe7f3c28514e5a378f818bfab3e8c46166500530d2ef3445b9b063 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | 1aee6538dfa935b48c384c8d8ffaa1f33f8715957e127e917cc54d51a5354236 |
+
+## Build record, firmware 0.5.0 for the classic ESP32 (2026-12-28, local, not CI)
+Default build profile `borg-node-esp32-classic-ota`, built from the same tree as the S3 record above to check that the classic path is unchanged. `Project build complete`; `borg-node.bin` is 792 704 bytes; sdkconfig `CONFIG_IDF_TARGET="esp32"`, `CONFIG_BORG_PTT_GPIO=27`, `CONFIG_BORG_RXD_GPIO=35`, 4 MB, classic partition table. Bootloader, partition table and otadata are byte-identical to 0.4.3/0.4.4; only the app differs (version). Not flashed; the former BORG-01 classic board is back in the pool (#144).
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x10000 | borg-node.bin | 72ce781cbe078a777d0fc6c9f774748124bebf011e3d5dede422f3184b65082f |
 
 ## Build record, firmware 0.3.1 (2026-12-26, local, not CI)
 

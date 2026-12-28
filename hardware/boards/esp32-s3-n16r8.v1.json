@@ -1,0 +1,195 @@
+{
+  "schema": "borg.board-profile",
+  "version": 1,
+  "id": "ESP32-S3-N16R8",
+  "status": "read-only-evidence",
+  "chip": {
+    "model": "ESP32-S3",
+    "package": "QFN56",
+    "revision": "v0.2",
+    "cores": 2,
+    "cpu_mhz": 240,
+    "crystal_mhz": 40
+  },
+  "flash": {
+    "size_mib": 16,
+    "mode": "quad"
+  },
+  "psram": "present",
+  "psram_detail": {
+    "size_mib": 8,
+    "mode": "octal (N16R8 module naming; not read from the chip)"
+  },
+  "evidence": {
+    "kind": "read-only",
+    "board": "BORG-01 (since 2026-12-28)",
+    "ref": "https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8163679703",
+    "tools": "esptool 4.7.0 --no-stub flash_id by the operator: ESP32-S3 QFN56 rev 0.2, 16 MB quad flash, 8 MB PSRAM, 40 MHz crystal; no write",
+    "not_proven": [
+      "breakout pinout",
+      "electrical levels of GPIO17/18 and the K1 lines",
+      "PSRAM mode (octal assumed from the N16R8 name)",
+      "VBUS/5 V at the native USB/OTG port",
+      "USB host operation",
+      "flash content",
+      "other boards of this family"
+    ]
+  },
+  "gpios": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48
+  ],
+  "pin_classes": {
+    "flash": {
+      "rule": "forbidden",
+      "pins": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "reason": "SPI flash/PSRAM bus of the module (ESP32-S3 datasheet)"
+    },
+    "octal_psram": {
+      "rule": "forbidden",
+      "pins": [
+        33,
+        34,
+        35,
+        36,
+        37
+      ],
+      "reason": "octal PSRAM data/strobe on N16R8 (datasheet: GPIO35-37 not available with octal PSRAM; 33/34 kept free too)"
+    },
+    "uart0": {
+      "rule": "forbidden",
+      "pins": [
+        43,
+        44
+      ],
+      "reason": "UART0 console on the USB-UART bridge (COM): diagnostics, flashing, recovery (#23)"
+    },
+    "native_usb": {
+      "rule": "forbidden",
+      "pins": [
+        19,
+        20
+      ],
+      "reason": "native USB D-/D+ (OTG port): reserved for the USB sound card as UAC host (#23)"
+    },
+    "strapping": {
+      "rule": "needs_check",
+      "pins": [
+        0,
+        3,
+        45,
+        46
+      ],
+      "reason": "strapping pin: its level at reset selects boot mode, JTAG source or flash voltage; only after an explicit check"
+    },
+    "board_led_jtag": {
+      "rule": "needs_check",
+      "pins": [
+        38,
+        39,
+        40,
+        41,
+        42,
+        48
+      ],
+      "reason": "RGB LED on DevKitC-1 (GPIO38 or GPIO48 depending on board revision) and JTAG pins 39-42; check the board before use"
+    },
+    "boot_activity": {
+      "rule": "no_safety_output",
+      "pins": [
+        0,
+        3,
+        19,
+        20,
+        43,
+        44,
+        45,
+        46
+      ],
+      "reason": "strapping, USB or console pins that the ROM uses or samples at boot; never PTT or actuator"
+    },
+    "adc1": {
+      "rule": "adc1",
+      "pins": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "reason": "ADC1: usable with Wi-Fi active"
+    },
+    "adc2": {
+      "rule": "adc2",
+      "pins": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "reason": "ADC2: not usable while Wi-Fi is active"
+    }
+  }
+}

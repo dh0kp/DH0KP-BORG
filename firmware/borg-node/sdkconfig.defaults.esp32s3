@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build profile borg-node-esp32s3-n16r8-ota (hardware/builds/), board ESP32-S3-N16R8 (#23).
+# ESP-IDF reads this file after sdkconfig.defaults when the target is esp32s3; values here win.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../hardware/boards/examples/esp32-s3-16m-ota.partitions.csv"
+# 8 MB octal PSRAM (N16R8). The node does not need it yet; enabled so the memory test at boot
+# shows whether it is there. A failed PSRAM init does not stop the boot.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Console only on UART0 (GPIO43/44, the USB-UART bridge "COM"); no secondary console on the
+# native USB pins, which are reserved for the USB sound card as UAC host.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# K1 wiring after the cutover (operator report 2026-12-28, #23): BLAU on GPIO17, BRAUN on GPIO18.
+CONFIG_BORG_PTT_GPIO=17
+CONFIG_BORG_RXD_GPIO=18

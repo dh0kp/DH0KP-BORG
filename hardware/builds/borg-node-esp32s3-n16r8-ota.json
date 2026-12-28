@@ -1,0 +1,11 @@
+{
+  "schema": "borg.build-profile",
+  "version": 1,
+  "id": "borg-node-esp32s3-n16r8-ota",
+  "status": "proposal",
+  "target": "esp32s3",
+  "board_profile": "ESP32-S3-N16R8",
+  "partition_table": "hardware/boards/examples/esp32-s3-16m-ota.partitions.csv",
+  "psram": "optional",
+  "pins": "hardware/boards/examples/borg-01-s3-k1.pins.json"
+}

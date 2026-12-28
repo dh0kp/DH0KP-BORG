@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Pins of the BORG node per build profile (hardware/builds/*.json, "pins"). The defaults are
+# the classic ESP32 on the K1 adapter V1.1; sdkconfig.defaults.esp32s3 sets the S3 (#23).
+menu "BORG node pins"
+    config BORG_PTT_GPIO
+        int "PTT GPIO (open-drain, low keys the radio)"
+        default 27
+    config BORG_RXD_GPIO
+        int "Radio TXD GPIO (UART1 receive only, never an output)"
+        default 35
+endmenu

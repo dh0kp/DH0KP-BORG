@@ -6,5 +6,6 @@
   "target": "esp32",
   "board_profile": "ESP32-CLASSIC-4M-UFL",
   "partition_table": "hardware/boards/examples/esp32-classic-4m-ota.partitions.csv",
-  "psram": "none"
+  "psram": "none",
+  "pins": "hardware/boards/examples/borg-01-k1-adapter-v1.1.pins.json"
 }

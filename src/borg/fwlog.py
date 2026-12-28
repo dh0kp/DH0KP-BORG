@@ -4,12 +4,12 @@
 
 The firmware (firmware/borg-node) prints, after each boot:
 
-  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off|wifi gpio_out=none|ptt_od:27
+  BORG BOOT fw=.. idf=.. model=N rev=N cores=N features=0x.. flash=BYTES reset=N radio=off|wifi gpio_out=none|ptt_od:N rxd=N@BAUD
   BORG PART name=.. type=N subtype=N offset=0x.. size=0x..     (one per partition)
   BORG HB n=N up_ms=N heap=N [rxd_bytes=N]                    (every 2 s)
   BORG PTT ... / BORG RXD ...                                  (0.3.x: PTT state, radio TXD bytes; not checked)
 
-`check(text, board, table)` never raises and returns problems for the **last**
+`check(text, board, table, ptt_gpio=27)` never raises and returns problems for the **last**
 boot in the log; empty means the boot matches the board profile and the
 partition table, and the heartbeat runs. That is evidence for "boots and
 reports" only: it says nothing about RF, whether PTT really releases, the guard, Wi-Fi or any pin.
@@ -19,11 +19,14 @@ from __future__ import annotations
 import re
 
 from borg import partitions
+from borg.build_profile import chip_target
 
 MAX_LOG_BYTES = 1024 * 1024
 HEARTBEAT_MS = 2000
 MIN_HEARTBEATS = 3
 CHIP_MODEL_ESP32 = 1                  # esp_chip_model_t CHIP_ESP32
+# esp_chip_model_t per ESP-IDF target (esp_chip_info.h); the board profile's chip gives the target.
+CHIP_MODELS = {"esp32": 1, "esp32s2": 2, "esp32s3": 9, "esp32c3": 5, "esp32c6": 13}
 _KV = re.compile(r"(\w+)=(\S+)")
 _LINE = re.compile(r"^BORG (BOOT|PART|HB) (.*)$")
 # esp_reset_reason_t values accepted for the last boot: power-on (also EN/RTS
@@ -77,18 +80,21 @@ def _revision(text) -> int | None:
     return int(m.group(1)) * 100 + int(m.group(2)) if m else None
 
 
-def check(text, board: dict, table: str) -> list[str]:
+def check(text, board: dict, table: str, ptt_gpio=27) -> list[str]:
+    """ptt_gpio: the PTT line of the build's pin assignment (build_profile.ptt_gpio);
+    27 is the classic K1 adapter V1.1, the default before builds named their pins."""
     try:
-        return _check(text, board, table)
+        return _check(text, board, table, ptt_gpio)
     except Exception as e:              # the docstring promises no exception
         return [f"log could not be checked: {type(e).__name__}"]
 
 
-# Outputs the firmware may report: none, or GPIO27 open-drain for PTT (#30, K1 adapter V1.1).
-GPIO_OUT = ("none", "ptt_od:27")
+# Outputs the firmware may report: none, or the build's PTT GPIO open-drain (#30):
+# GPIO27 on the classic K1 adapter V1.1, GPIO17 on the S3 (#23).
+GPIO_OUT = ("none", "ptt_od:27")     # classic default, kept for callers
 
 
-def _check(text, board: dict, table: str) -> list[str]:
+def _check(text, board: dict, table: str, ptt_gpio=27) -> list[str]:
     if not isinstance(text, str):
         return ["log must be text"]
     if len(text) > MAX_LOG_BYTES:                # characters; the CLI limits the bytes
@@ -100,8 +106,10 @@ def _check(text, board: dict, table: str) -> list[str]:
     out = []
     if b.get("radio") not in ("off", "wifi"):        # wifi: provisioned agent (#22), no BT
         out.append(f"radio must be off or wifi, log says {b.get('radio')!r}")
-    if b.get("gpio_out") not in GPIO_OUT:
-        out.append(f"gpio_out must be none or ptt_od:27, log says {b.get('gpio_out')!r}")
+    if type(ptt_gpio) is not int:
+        return out + ["ptt_gpio must be an integer"]
+    if b.get("gpio_out") not in ("none", f"ptt_od:{ptt_gpio}"):
+        out.append(f"gpio_out must be none or ptt_od:{ptt_gpio}, log says {b.get('gpio_out')!r}")
     reset = _int(b.get("reset"))
     if reset not in GOOD_RESET:
         out.append(f"reset reason {b.get('reset')!r} is not a clean start "
@@ -115,8 +123,11 @@ def _check(text, board: dict, table: str) -> list[str]:
                  ("flash.size_mib", flash.get("size_mib"))):
         if v is None:
             out.append(f"board profile has no {k}; it cannot be compared")
-    if _int(b.get("model")) != CHIP_MODEL_ESP32:
-        out.append(f"chip model {b.get('model')!r} is not ESP32 ({CHIP_MODEL_ESP32})")
+    want_model = CHIP_MODELS.get(chip_target(chip.get("model")))
+    if want_model is None:
+        out.append(f"board profile chip {chip.get('model')!r} has no known esp_chip_model_t")
+    elif _int(b.get("model")) != want_model:
+        out.append(f"chip model {b.get('model')!r} is not {chip.get('model')} ({want_model})")
     rev = _revision(chip.get("revision"))
     if rev is None and chip.get("revision") is not None:
         out.append(f"board profile revision {chip.get('revision')!r} is not in the form vN.M; "
@@ -172,9 +183,9 @@ def _check(text, board: dict, table: str) -> list[str]:
     return out
 
 
-def summary(text, board, table) -> dict:
+def summary(text, board, table, ptt_gpio=27) -> dict:
     log = parse(text) if isinstance(text, str) else {"boot": None, "beats": []}
     b = log["boot"] or {}
     return {"fw": b.get("fw"), "idf": b.get("idf"), "heartbeats": len(log["beats"]),
-            "problems": check(text, board, table),
+            "problems": check(text, board, table, ptt_gpio),
             "scope": "boot and UART report only; no RF, PTT, guard, Wi-Fi or pin evidence"}

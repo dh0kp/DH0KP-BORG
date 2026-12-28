@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build profile borg-node-esp32-classic-ota (hardware/builds/), board ESP32-CLASSIC-4M-UFL.
-CONFIG_IDF_TARGET="esp32"
+# The target comes from the build profile (idf.py -D IDF_TARGET, tools/build_firmware.sh); for the
+# ESP32-S3 sdkconfig.defaults.esp32s3 is read after this file (#23).
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../hardware/boards/examples/esp32-classic-4m-ota.partitions.csv"
