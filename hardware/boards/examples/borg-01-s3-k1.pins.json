@@ -1,0 +1,24 @@
+{
+  "profile": "ESP32-S3-N16R8",
+  "board": "BORG-01",
+  "status": "operator wiring report 2026-12-28 (#23), not measured: K1 BLAU on GPIO17, BRAUN on GPIO18, GND; levels, contacts and breakout labels unverified",
+  "wifi": true,
+  "signals": [
+    {
+      "name": "ptt_uart_tx",
+      "gpio": 17,
+      "direction": "out",
+      "function": "uart",
+      "safety_class": "tx",
+      "inactive_level": "high",
+      "note": "NOT FAIL-SAFE, as on the classic board (ADR-0013): BLAU (PTT / radio RXD) direct; low keys the radio. Open-drain, released (high impedance) from reset; the radio's own pull-up holds the line high only while the ESP32 has power. The reset state of GPIO17 (pulls) and the level at the radio side must be measured before the radio is switched on (#23). UART TX here only with an operator GO"
+    },
+    {
+      "name": "radio_txd",
+      "gpio": 18,
+      "direction": "in",
+      "function": "uart",
+      "note": "BRAUN (radio TXD) direct; UART1 is configured receive-only, no TX pin. GPIO18 is not input-only on the S3: the firmware never configures it as an output. Level must be measured at most 3.3 V first"
+    }
+  ]
+}

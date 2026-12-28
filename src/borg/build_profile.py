@@ -9,7 +9,11 @@ fit the board it names? Text and JSON only: no build, no device.
   `present`; `unknown` is not enough (no PSRAM assumption, #22);
 - the partition table, a relative path inside the repository, passes
   `borg.partitions.check` for that board, including the app image size with
-  reserve when `app_image_bytes` is known.
+  reserve when `app_image_bytes` is known;
+- `pins`, when given, is a relative .json pin assignment inside the repository
+  for the same board profile that `borg.board.check` passes without errors and
+  that names exactly one transmit-class signal (the PTT line). `ptt_gpio()`
+  gives its GPIO, which the firmware log must report (`borg.fwlog`).
 A build without `app_image_bytes` passes with budget `unknown`: nothing was built.
 Passing is never a hardware acceptance (AGENTS.md).
 """
@@ -20,12 +24,13 @@ import re
 from pathlib import Path, PurePosixPath
 
 from borg import partitions
+from borg import board as board_mod
 from borg.board import validate_profile
 
 SCHEMA, VERSION = "borg.build-profile", 1
 KEYS = {"schema", "version", "id", "status", "target", "board_profile", "partition_table",
-        "psram", "app_image_bytes"}
-REQUIRED = KEYS - {"app_image_bytes"}
+        "psram", "app_image_bytes", "pins"}
+REQUIRED = KEYS - {"app_image_bytes", "pins"}
 TARGETS = {"esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"}
 PSRAM_NEEDS = {"none", "optional", "required"}
 STATUSES = {"proposal", "draft"}
@@ -83,8 +88,8 @@ def load_board(board_id, root: Path):
     return doc, []
 
 
-def _table_path(value, root: Path):
-    if not (isinstance(value, str) and value.endswith(".csv") and len(value) <= 200):
+def _table_path(value, root: Path, suffix=".csv"):
+    if not (isinstance(value, str) and value.endswith(suffix) and len(value) <= 200):
         return None
     p = PurePosixPath(value)
     if p.is_absolute() or ".." in p.parts or "\\" in value:
@@ -149,7 +154,52 @@ def _check(b, root: Path) -> list[str]:
         out.append("partition_table cannot be read")
         return out
     out += [f"partition_table: {p}" for p in partitions.check(text, board, app_size=size)]
+    if "pins" in b:
+        out += [f"pins: {p}" for p in _pins_problems(b["pins"], b.get("board_profile"), board, root)]
     return out
+
+
+def _load_pins(value, root: Path):
+    path = _table_path(value, root, suffix=".json")
+    if path is None:
+        raise ValueError("must be a relative .json path inside the repository")
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        raise ValueError("cannot be read or parsed") from None
+    if not isinstance(doc, dict) or not isinstance(doc.get("signals"), list):
+        raise ValueError("must be a pin assignment with a signals list")
+    return doc
+
+
+def _tx_signals(doc) -> list:
+    return [s for s in doc["signals"] if isinstance(s, dict) and s.get("safety_class") == "tx"]
+
+
+def _pins_problems(value, board_id, board, root: Path) -> list[str]:
+    try:
+        doc = _load_pins(value, root)
+    except ValueError as e:
+        return [str(e)]
+    out = []
+    if doc.get("profile") != board_id:
+        out.append(f"assignment is for {doc.get('profile')!r}, the build names {board_id!r}")
+    out += [f"{f.code}: {f.message}" for f in board_mod.check(board, doc) if f.level == "error"]
+    tx = _tx_signals(doc)
+    if len(tx) != 1 or not isinstance(tx[0].get("gpio"), int) or isinstance(tx[0].get("gpio"), bool):
+        out.append(f"needs exactly one transmit-class signal with a GPIO, found {len(tx)}")
+    return out
+
+
+def ptt_gpio(build, root=None) -> int | None:
+    """GPIO of the PTT line of a passing build with `pins`; None without pins.
+    Raises ValueError when the build does not pass `check`."""
+    problems = check(build, root)
+    if problems:
+        raise ValueError("build does not pass check: " + "; ".join(problems))
+    if "pins" not in build:
+        return None
+    return _tx_signals(_load_pins(build["pins"], Path(root) if root else ROOT))[0]["gpio"]
 
 
 def summary(build, root=None) -> dict:
@@ -164,3 +214,51 @@ def summary(build, root=None) -> dict:
     return {"smallest_app_slot": min(slots.values()),
             "budget": "unknown" if size is None else "fits",
             "verified_on_hardware": False}
+
+
+FW_DIR = Path("firmware") / "borg-node"
+KCONFIG_DEFAULTS = {"BORG_PTT_GPIO": 27, "BORG_RXD_GPIO": 35}     # main/Kconfig.projbuild
+
+
+def _defaults(text) -> dict:
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("CONFIG_") and "=" in line:
+            k, v = line[7:].split("=", 1)
+            out[k] = v.strip().strip('"')
+    return out
+
+
+def sdkconfig_problems(build, root=None) -> list[str]:
+    """Does firmware/borg-node configure exactly this build? sdkconfig.defaults, then
+    sdkconfig.defaults.<target> (ESP-IDF reads it after the first for that target):
+    the partition table and, with `pins`, the PTT and radio TXD GPIOs. Never raises."""
+    root = Path(root) if root else ROOT
+    try:
+        problems = check(build, root)
+        if problems:
+            return problems
+        cfg = dict(KCONFIG_DEFAULTS)
+        cfg.update(_defaults((root / FW_DIR / "sdkconfig.defaults").read_text(encoding="utf-8")))
+        extra = root / FW_DIR / f"sdkconfig.defaults.{build['target']}"
+        if extra.is_file():
+            cfg.update(_defaults(extra.read_text(encoding="utf-8")))
+        out = []
+        if cfg.get("PARTITION_TABLE_CUSTOM_FILENAME") != f"../../{build['partition_table']}":
+            out.append(f"sdkconfig uses partition table {cfg.get('PARTITION_TABLE_CUSTOM_FILENAME')!r}, "
+                       f"the build profile {build['partition_table']!r}")
+        if "pins" in build:
+            doc = _load_pins(build["pins"], root)
+            rxd = [x["gpio"] for x in doc["signals"] if isinstance(x, dict)
+                   and x.get("name") == "radio_txd" and x.get("direction") == "in"]
+            want = {"BORG_PTT_GPIO": str(ptt_gpio(build, root)),
+                    "BORG_RXD_GPIO": str(rxd[0]) if len(rxd) == 1 else None}
+            for k, v in want.items():
+                if v is None:
+                    out.append(f"pins: needs exactly one radio_txd input for {k}")
+                elif str(cfg.get(k)) != v:
+                    out.append(f"sdkconfig {k}={cfg.get(k)}, the pin assignment says {v}")
+        return out
+    except Exception as e:  # noqa: BLE001 - a gate must not crash
+        return [f"sdkconfig could not be checked: {type(e).__name__}"]

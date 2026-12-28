@@ -5,24 +5,27 @@
 //
 // What it does: reports chip, flash, app and partition table once on the UART
 // console, then prints one heartbeat line every 2 s. It also listens, receive
-// only, on GPIO35 (UART1 RX, 9600 8N1: the radio's TXD on the K1 adapter,
+// only, on RXD_GPIO (UART1 RX, 9600 8N1: the radio's TXD on the K1 adapter,
 // #6/#23) and prints every received byte as hex in BORG RXD lines.
 //
-// PTT (#30, operator decision 2026-12-26, "every press = GO"): GPIO27 is
+// Pins come from the build profile (Kconfig BORG_PTT_GPIO / BORG_RXD_GPIO): classic
+// ESP32 PTT GPIO27, RXD GPIO35; ESP32-S3 (#23) PTT GPIO17, RXD GPIO18.
+//
+// PTT (#30, operator decision 2026-12-26, "every press = GO"): PTT_GPIO is
 // open-drain and only ever pulled LOW (keyed) or released (high-impedance).
 // The host keys by sending "PTT K" lines on the console UART at least every
 // PTT_WATCHDOG_MS; without one the firmware releases (host crash, cable
 // pulled, process killed). "PTT U" releases at once. A key-up lasts at most
 // PTT_MAX_MS; after that the PTT stays released until the host sends "PTT U".
-// Boot, reset and every restart leave GPIO27 released.
+// Boot, reset and every restart leave PTT_GPIO released.
 //
 // Wi-Fi (#22, stage 1, wifi.c): only when provisioned on the USB console;
 // station mode, signed UDP telemetry out, nothing controlled over the network.
 //
 // What it never does: it initialises no Bluetooth, no Wi-Fi unless
 // provisioned, reads no network socket, configures no GPIO as a push-pull
-// output (GPIO27 open-drain only, for PTT as above; UART1 gets no TX pin,
-// GPIO35 is input-only), writes no flash or eFuse. NVS is written by a PROV
+// output (PTT_GPIO open-drain only, for PTT as above; UART1 gets no TX pin,
+// so RXD_GPIO is never driven), writes no flash or eFuse. NVS is written by a PROV
 // line on the USB console, and erased (whole partition) by PROV CLEAR or at
 // boot when nvs_flash_init reports a full or newer-format partition. Integers only in the output, so a host-side
 // parser needs no float handling.
@@ -46,10 +49,10 @@
 
 #define HEARTBEAT_MS 2000
 #define RXD_UART UART_NUM_1
-#define RXD_GPIO 35          /* input-only pin: this UART can never drive it */
+#define RXD_GPIO CONFIG_BORG_RXD_GPIO  /* 35 classic (input-only), 18 on the S3: UART1 gets no TX pin */
 #define RXD_BAUD 9600
 #define RXD_CHUNK 32
-#define PTT_GPIO 27
+#define PTT_GPIO CONFIG_BORG_PTT_GPIO  /* 27 classic, 17 on the S3 (#23) */
 #define PTT_WATCHDOG_MS 1000
 #define PTT_MAX_MS 16000
 #define PTT_TICK_MS 20
@@ -170,7 +173,7 @@ static void ptt_task(void *arg)
 
 static bool ptt_start(void)
 {
-    /* Level first, then the mode: GPIO27 never drives, it is released from the start. */
+    /* Level first, then the mode: the PTT pin never drives, it is released from the start. */
     gpio_set_level(PTT_GPIO, 1);
     const gpio_config_t io = {
         .pin_bit_mask = 1ULL << PTT_GPIO, .mode = GPIO_MODE_OUTPUT_OD,
