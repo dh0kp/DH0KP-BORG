@@ -50,7 +50,7 @@ class BenchTests(unittest.TestCase):
         r = json.loads(out.getvalue())
         self.assertIn("realtime_factor", r)
         self.assertIn("valid for this machine", r["note"])
-        for bad in (["--seconds", "0"], ["--seconds", "nan"], ["--out-rate", "7000"], ["--period", "8"]):
+        for bad in (["--seconds", "0"], ["--seconds", "nan"], ["--seconds", "121"], ["--channels", "8"], ["--out-rate", "7000"], ["--period", "8"]):
             with self.subTest(bad), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 B.main(bad)
 
