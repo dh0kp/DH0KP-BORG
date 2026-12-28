@@ -32,7 +32,11 @@ class RegisterTests(unittest.TestCase):
                          ["dh0kp/DH0KP-BORG#23", "dh0kp/JAR-JAR#15"])
         for x in POOL["lots"]:
             if x["source"].startswith("#144 B"):       # ordered only: nothing usable, no firm claim
-                self.assertEqual(set(x["states"]), {"ordered"}, x["id"])
+                if x["quantity"] == "unknown":           # piece count pending receipt: no counts at all
+                    self.assertEqual(x["states"], {}, x["id"])
+                    self.assertIn("ordered", x["notes"], x["id"])
+                else:
+                    self.assertEqual(set(x["states"]), {"ordered"}, x["id"])
                 self.assertTrue(all(c["provisional"] for c in x.get("claims", [])), x["id"])
         self.assertEqual([c["by"] for c in lot(POOL, "ADC-AD7606")["claims"]], ["dh0kp/churchedge#13"])
         # Operator order 2026-12-28 (#144): one S3 + one DAC as kit CE775-KIT-1, provisional;
