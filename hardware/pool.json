@@ -1,7 +1,7 @@
 {
   "format": "borg.hardware-pool",
   "version": "0.1",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "entry_point": "dh0kp/DH0KP-BORG#144",
   "note": "Public register: no MAC, serial numbers, device paths, private locations or keys. Ordered material is plannable, not usable. A request is not a reservation.",
   "lots": [
@@ -99,7 +99,7 @@
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release."
+          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release. Shared with dh0kp/churchedge#775 as the same single unit; see #144 operator instruction 2026-12-28."
         }
       ]
     },
@@ -111,7 +111,16 @@
         "ordered": 2
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Candidates in #144 D, no allocation. ChurchEdge #13 asked for 1 unit as secondary (2026-12-27); not allocated while BORG and JAR-JAR candidates are open: conflict goes to the operator."
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. One provisional ChurchEdge lab-kit claim; remaining board prioritized for BORG bench needs after QA, no additional claim yet. JAR-JAR retains its existing classic-board claim.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#775",
+          "quantity": 1,
+          "provisional": true,
+          "until": "2027-01-22",
+          "notes": "Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release."
+        }
+      ]
     },
     {
       "id": "DAC-PCM5102",
@@ -121,7 +130,16 @@
         "ordered": 3
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Exact variant, straps and supply to be checked. Not an ADC."
+      "notes": "Exact variant, straps and supply to be checked. Not an ADC. One provisional ChurchEdge lab-kit claim; remaining two units stay in pool.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#775",
+          "quantity": 1,
+          "provisional": true,
+          "until": "2027-01-22",
+          "notes": "Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release."
+        }
+      ]
     },
     {
       "id": "ISO-PC817-MOD",
