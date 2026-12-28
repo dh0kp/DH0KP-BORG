@@ -75,6 +75,22 @@ For the S3 the flash layout starts at **0x0** (bootloader), not 0x1000; write ex
 
 Flashing is covered by the operator's general flash approval of 2026-12-26 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8100441686); before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
 
+## Build record and bench, firmware 0.5.1 for the ESP32-S3 (2026-12-28)
+Like 0.5.0 below, but **PSRAM off** (`CONFIG_SPIRAM=n`) and version 0.5.1. `Project build complete`; `borg-node.bin` is 791 344 bytes. Bootloader, partition table and otadata are identical to 0.5.0.
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x0 | bootloader/bootloader.bin | c8bb2eeb52bacabb5e70783a722e0974465d5ea898054444047115053de23b7e |
+| 0x8000 | partition_table/partition-table.bin | 3c3d4c8858fe7f3c28514e5a378f818bfab3e8c46166500530d2ef3445b9b063 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | d20dd3deff97798e09c153b262ab768ca4426918be9f2a55309fc69e9aaf7c6f |
+
+**Bench, BORG-01 (ESP32-S3), 2026-12-28 23:20–23:40, lab allocation Nr. 8 (port of the BORG board, purpose flashing):**
+- **Before writing:** `esptool --no-stub flash_id` gives ESP32-S3 (QFN56) rev v0.2, embedded PSRAM 8 MB, 40 MHz crystal, flash 1c/7118, 16 MB, quad. `sha256sum -c` of the files is OK. The distribution esptool 4.7.0 has no S3 stub, so it was written with `--no-stub` (each region is erased on its own; no full erase). eFuses untouched.
+- **0.5.0** (four files from 0x0): each write `Hash of data verified`. The boot fails: the octal PSRAM is found (vendor AP, 64 Mbit, good-die pass), but `esp_psram: SPI SRAM memory test fail. 220807/262144 writes failed`, `cpu_start: External RAM failed memory test!`, then `rst:0xc (RTC_SW_CPU_RST)` in a loop. The app never started, so the PTT pin stayed in its reset state.
+- **0.5.1** (app only at 0x10000, `Hash of data verified`): passive boot log, read only, nothing sent: `BORG WIFI state=unprovisioned`, `BORG BOOT fw=0.5.1 … model=9 rev=2 cores=2 … flash=16777216 reset=1 radio=off gpio_out=ptt_od:17 rxd=18@9600`, six partitions as in the table, `BORG PTT state=released`, `BORG RXD state=listening`, seven heartbeats 2 s apart. `tools/check_fw_log.py LOG hardware/builds/borg-node-esp32s3-n16r8-ota.json`: no problems.
+- **Open:** the cause of the PSRAM failure (board QA; the second S3 of the lot was not touched), Wi-Fi, PTT and RXD on the S3, USB host. This is boot evidence only, no acceptance.
+
 ## Build record, firmware 0.5.0 for the ESP32-S3 (2026-12-28, local, not CI)
 Build profile `borg-node-esp32s3-n16r8-ota`, same image and licence as below. `Project build complete`; `borg-node.bin` is 801 600 bytes, the smallest app slot 0x600000. A software build only, built once (reproducibility not repeated for this target). The sdkconfig of the build has `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_BORG_PTT_GPIO=17`, `CONFIG_BORG_RXD_GPIO=18`, `CONFIG_ESPTOOLPY_FLASHSIZE="16MB"`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`, and `CONFIG_ESP_WIFI_NVS_ENABLED` not set. **Not flashed yet.**
 
