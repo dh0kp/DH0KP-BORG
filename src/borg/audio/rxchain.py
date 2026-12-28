@@ -14,7 +14,14 @@ sample they are aligned to, minus the decimator's filter delay, so segment
 start/end times refer to the air, not to the filter output.
 
 publish: "open" (default) passes only frames while the squelch is open to the
-fanout, "all" passes every frame (e.g. for a level meter). Nothing is stored;
+fanout, each tagged with its segment id (`Item.tag`); "all" passes every frame
+untagged (e.g. for a level meter). A short burst is only known to be too short
+after its frames went out: its id is then reported to `on_drop(segment_id)`
+and kept in `dropped_ids` (bounded), so a consumer (ASR, CW) can discard the
+frames with that tag.
+
+Rates: out_rate must divide in_rate with a factor of at most
+resample.MAX_FACTOR (12), e.g. 48 kHz -> 16 or 8 kHz, 96 kHz -> 8 kHz. Nothing is stored;
 recent segment metadata (not audio) is kept, at most `keep_segments`.
 
 Health: frames in/out, last level, squelch state, segments, dropped short
@@ -30,7 +37,7 @@ import time
 from typing import Callable, Optional
 
 from .fanout import Fanout
-from .resample import Decimator, downmix
+from .resample import MAX_FACTOR, Decimator, downmix
 from .segment import Segment, Segmenter, SquelchConfig, rms_dbfs
 
 PUBLISH = ("open", "all")
@@ -41,12 +48,14 @@ class RxChain:
                  squelch: SquelchConfig | None = None, fanout: Fanout | None = None,
                  publish: str = "open", keep_segments: int = 100, silent_s: float = 2.0,
                  on_segment: Optional[Callable[[Segment], None]] = None,
+                 on_drop: Optional[Callable[[int], None]] = None,
                  clock: Callable[[], float] = time.monotonic):
         for name, v in (("in_rate", in_rate), ("out_rate", out_rate)):
             if isinstance(v, bool) or not isinstance(v, int) or not 8000 <= v <= 192000:
                 raise ValueError(f"{name} must be an int 8000..192000")
-        if in_rate % out_rate:
-            raise ValueError("in_rate must be an integer multiple of out_rate")
+        if in_rate % out_rate or not 1 <= in_rate // out_rate <= MAX_FACTOR:
+            raise ValueError(f"in_rate {in_rate} must be out_rate {out_rate} times an integer "
+                             f"factor 1..{MAX_FACTOR}")
         if publish not in PUBLISH:
             raise ValueError(f"publish must be one of {PUBLISH}")
         if isinstance(keep_segments, bool) or not isinstance(keep_segments, int) or not 0 <= keep_segments <= 10000:
@@ -59,8 +68,9 @@ class RxChain:
         self.decimator = Decimator(in_rate // out_rate)
         self.fanout = fanout if fanout is not None else Fanout(clock=clock)
         self.publish_mode, self.silent_s, self._clock = publish, silent_s, clock
-        self.on_segment = on_segment
+        self.on_segment, self.on_drop = on_segment, on_drop
         self.segments = collections.deque(maxlen=keep_segments)
+        self.dropped_ids = collections.deque(maxlen=max(keep_segments, 1))
         self.segmenter = Segmenter(squelch, sink=self._sink, on_drop=self._drop)
         self.frames_in = self.frames_out = self.segment_count = 0
         self.last_level = None
@@ -69,10 +79,12 @@ class RxChain:
 
     def _sink(self, seg_id, t, frame):
         if self.publish_mode == "open":
-            self.fanout.publish(t, frame)
+            self.fanout.publish(t, frame, tag=seg_id)
 
     def _drop(self, seg_id):
-        pass                                          # counted by the segmenter
+        self.dropped_ids.append(seg_id)               # also counted by the segmenter
+        if self.on_drop:
+            self.on_drop(seg_id)
 
     def _ended(self, segs):
         for s in segs:

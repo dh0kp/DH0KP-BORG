@@ -105,7 +105,7 @@ The cut-off of 0.9 × the new Nyquist frequency is the −6 dB point, not where 
 `borg.audio.rxchain.RxChain` wires the parts above together: `push(t, frame)` takes one captured frame (PCM16 LE, `channels` interleaved, `in_rate`, default 48 kHz). The chain downmixes it to mono, decimates it to `out_rate` (default 16 kHz, an integer divisor of `in_rate`), runs it through the squelch and segmenter, and passes it to the fanout. By default only frames that arrive while the squelch is open are passed on (`publish="open"`); `publish="all"` passes every frame. Output frames are stamped with the time of the input sample they are aligned to, minus the filter delay, so segment times refer to the air. `health()` reports:
 - frames in and out, the last level, and whether the squelch is open;
 - segments and dropped short bursts;
-- `silent` when no frame was pushed for `silent_s` (the source stopped, not a quiet band);
+- `state`: `no-input` before the first frame, `ok` while frames arrive, `silent` when no frame was pushed for `silent_s` (the source stopped, not a quiet band);
 - the per-consumer fanout health.
 
-Only segment metadata is kept (at most `keep_segments`), never audio. The chain opens no device; the station wiring to `alsa_capture.Capture` and `rx_monitor` is a separate step.
+With `publish="open"` every frame carries its segment id (`Item.tag`). A short burst is only known to be too short after its frames went out; its id is then reported to `on_drop` and kept in `dropped_ids`, so consumers can discard those frames. `out_rate` must divide `in_rate` by a factor of at most 12. Only segment metadata is kept (at most `keep_segments`), never audio. The chain opens no device; the station wiring to `alsa_capture.Capture` and `rx_monitor` is a separate step.
