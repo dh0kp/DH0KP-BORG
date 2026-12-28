@@ -38,7 +38,10 @@ class RegisterTests(unittest.TestCase):
                 else:                                    # nothing qualified or usable yet
                     self.assertLessEqual(set(x["states"]), {"ordered", "arrived-unverified"}, x["id"])
                 self.assertTrue(all(c["provisional"] for c in x.get("claims", [])), x["id"])
-        self.assertEqual([c["by"] for c in lot(POOL, "ADC-AD7606")["claims"]], ["dh0kp/churchedge#13"])
+        # Binding operator reservation 2026-12-28 (#144): one board ChurchEdge, one BORG #191;
+        # both provisional until electrical QA, no free unit.
+        self.assertEqual([(c["by"], c["quantity"], c["provisional"]) for c in lot(POOL, "ADC-AD7606")["claims"]],
+                         [("dh0kp/churchedge#13", 1, True), ("dh0kp/DH0KP-BORG#191", 1, True)])
         # Receipt 2026-12-28 (#144): two boards arrived unverified; a possible third is only a note.
         adc = lot(POOL, "ADC-AD7606")
         self.assertEqual((adc["quantity"], adc["states"]), (2, {"arrived-unverified": 2}))

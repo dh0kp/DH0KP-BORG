@@ -92,14 +92,20 @@
         "arrived-unverified": 2
       },
       "source": "#144 B (operator order list 2026-12-27); receipt 2026-12-28 reported by the operator in #144, not yet counted or type-checked",
-      "notes": "Arrived 2026-12-28, unverified: board QA open (board revision, interface, logic levels, supply and range jumpers). Operator's first look may show 3 boards instead of 2; recount and type check pending, so a third unit is neither counted nor free. Operator suggestion without reservation: one board ChurchEdge 8-channel insert capture, one BORG measurement (#127/#191), one reserve; nominal 24 channels says nothing about multi-board sync or audio quality.",
+      "notes": "Arrived 2026-12-28, unverified: board QA open (board revision, interface, logic levels, supply and range jumpers). Operator's first look may show 3 boards instead of 2; recount and type check pending, so a third unit is neither counted, free nor reserved. Binding operator reservation 2026-12-28 (#144): one board ChurchEdge, one BORG RF measurement; free confirmed quantity 0. The ADC samples conditioned detector voltages, not RF.",
       "claims": [
         {
           "by": "dh0kp/churchedge#13",
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release. Shared with dh0kp/churchedge#775 as the same single unit; see #144 operator instruction 2026-12-28."
+          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release. Shared with dh0kp/churchedge#775 as the same single unit; see #144 operator instruction 2026-12-28. Binding operator reservation 2026-12-28 (#144): this is ChurchEdge's one board; becomes firm after QA."
+        },
+        {
+          "by": "dh0kp/DH0KP-BORG#191",
+          "quantity": 1,
+          "provisional": true,
+          "notes": "Binding operator reservation 2026-12-28 (#144) for BORG RF METER detector sampling (#191, #127). Provisional only because electrical QA is open; becomes firm after QA. No hardware test, flashing or TX release."
         }
       ]
     },
