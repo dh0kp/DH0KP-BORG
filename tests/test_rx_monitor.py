@@ -162,6 +162,7 @@ class LevelTests(unittest.TestCase):
         snap = hub.snapshot()["source"]
         self.assertEqual((frames, snap["state"], snap["reconnects"]), (10, "reconnecting", 1))
         self.assertIsNone(hub.status["error"])           # an outage is not the end of the monitor
+        self.assertIsNone(hub.snapshot()["peak_dbfs"])  # no stale level during the outage
         src.stop()
         th.join(2)
         self.assertFalse(th.is_alive())

@@ -99,6 +99,37 @@ class ReconnectTests(unittest.TestCase):
         except Stopped:
             return "stopped"
 
+    def test_stop_during_read_is_stopped_not_an_error(self):
+        r = None
+
+        class Src:
+            def read(self):
+                r.stop()                                       # another thread closes it mid-read
+                raise OSError(errno.EBADF, "Bad file descriptor")
+        r = Reconnecting(lambda: Src())
+        with self.assertRaises(Stopped):
+            r.read()
+        self.assertEqual(r.health()["state"], "stopped")
+        self.assertIsNone(r.last_error)
+
+    def test_backoff_not_reset_by_an_open_that_fails_at_once(self):
+        waits = []
+
+        class Ev(threading.Event):
+            def wait(self, t=None):
+                waits.append(t)
+                return False
+
+        class Dead:
+            def read(self):
+                raise OSError(errno.EIO, "I/O error")
+        plan = [Src([b"a"], "a"), Dead(), Dead(), Dead(), Src([b"b", b"c"], "b")]
+        r = Reconnecting(lambda: plan.pop(0), min_delay_s=0.5, max_delay_s=8)
+        r._stop = Ev()
+        self.assertEqual([r.read(), r.read()], [b"a", b"b"])
+        self.assertEqual(waits, [0.5, 1, 2, 4])
+        self.assertEqual(r._delay, 0.5)                        # reset after a good read
+
     def test_bugs_are_not_retried(self):
         class Bad:
             def read(self):
