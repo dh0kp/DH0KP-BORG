@@ -244,10 +244,16 @@ class CwDecoder:
             start = self._end_run(self._cand, out)
             self._on, self._run_start, self._cand = raw, start, None
             if raw:
-                self._pre_ms = max([ms for tu, ms in self._recent_up
-                                    if start - tu <= MASK_GAP_S] or [0.0])
+                self._mark_begins(start)
         if not self._on and self._pending and t - self._run_start >= self.pause_s:
             self._close(out)
+
+    def _mark_begins(self, start):
+        # The steady key-up level belongs to this group: a group starts with its first
+        # mark, so the silence between two transmissions does not count.
+        if not self._pending:
+            self._up_ms = []
+        self._pre_ms = max([ms for tu, ms in self._recent_up if start - tu <= MASK_GAP_S] or [0.0])
 
     def _end_run(self, t_end, out):
         """End the current run at t_end; returns the start time of the next run."""
@@ -425,6 +431,8 @@ class CwDecoder:
             if self._cand is not None:
                 start = self._end_run(self._cand, out)
                 self._on, self._run_start, self._cand = not self._on, start, None
+                if self._on:
+                    self._mark_begins(start)
             self._end_run(self._t, out)
             self._run_start = None
         self._close(out)

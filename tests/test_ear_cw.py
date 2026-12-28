@@ -156,6 +156,11 @@ class CwTests(unittest.TestCase):
                 chars = [e for e in ev if e["kind"] == "char"]
                 self.assertEqual([e for e in chars if e.get("masked_start")], [], (sigma, wpm))
                 self.assertAlmostEqual(chars[-1]["wpm"], wpm, delta=wpm * 0.15)
+        # One decoder fed long silence first: the silence does not set the steady level.
+        d = CwDecoder(8000, 700)
+        ev = d.feed(0, bytes(8000 * 2 * 25)) + d.feed(25.0, audio(MSG, 12, 8000, 700, noise=0.35, seed=21))
+        ev += d.flush()
+        self.assertEqual([e for e in ev if e.get("masked_start")], [])
         # Text is exact only at 0 dB and 12 WPM; lower SNR gives character errors (limit).
         _, ev = run(audio(MSG, 12, 8000, 700, noise=0.35, seed=21), 8000)
         self.assertEqual(text_of(ev), MSG)
