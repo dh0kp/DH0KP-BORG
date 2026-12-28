@@ -64,7 +64,7 @@ RX only: no device, no storage, no TX path.
 ## In the RX monitor
 `tools/rx_monitor.py --squelch --cw` feeds the frames of each squelch segment into its own decoder, so the pitch is estimated per segment. The input is 16 kHz from the RX chain, taken from a fanout consumer named `cw`. `/status` and the page show the last 5 decoded segments with their text, WPM, pitch and the count of unknown characters, marked as **unconfirmed candidates**. Speech can give characters too.
 
-Each result also gives `uncertain_start` (its first character came right after a crash and may miss elements; the page puts a `?` before the text) and `frames_lost`: frames that the `cw` consumer lost in that segment, so a text with gaps is marked. A burst that the chain drops as too short (`dropped_ids`) gives no candidate. The decoder runs in the RX chain's thread. On the station computer (x86_64, Celeron N3050) it took 0.55 s of CPU for 11.4 s of 16 kHz audio with a tone (load 0.05). Next to the chain's own p99 load of 0.26 from `tools/rx_bench.py` this leaves room. An error in it stops CW only: squelch and segments go on, and `/status` shows it under `cw.error`.
+Each result also gives `first_char_uncertain` (its first character came right after a crash and may miss elements; the page puts a `?` before the text) and `frames_lost`: frames that the `cw` consumer lost in that segment, so a text with gaps is marked. A burst that the chain drops as too short (`dropped_ids`) gives no candidate. The decoder runs in the RX chain's thread. On the station computer (x86_64, Celeron N3050) it took 0.55 s of CPU for 11.4 s of 16 kHz audio with a tone (load 0.05). Next to the chain's own p99 load of 0.26 from `tools/rx_bench.py` this leaves room. An error in it stops CW only: squelch and segments go on, and `/status` shows it under `cw.error`.
 
 The text stays in memory only. It is not written to the `--log` level log and not stored anywhere, following the #17/#20 policy.
 
@@ -74,3 +74,15 @@ A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a
 
 ## RX decode event
 `borg.ear.events.cw_event` turns the events of one segment into one RX decode event v1 (`contracts/rx-decode-event.v1.schema.json`, ADR-0018). Its status is always `candidate`, and radio, channel, frequency and mode stay `null` unless a named configuration gives them. `rx_monitor --cw` adds one to each result as `cw.decoded[].event`, in memory only and never in the level log; decoder times there run from the segment start.
+
+## Repeater id match
+`borg.ear.ident.match(event, expected, expected_source)` compares one RX decode event with the repeater ids of a profile (`expected_from_profile("contracts/station/repeaters.v1.json")`). It returns evidence, not a decision:
+
+| state | when |
+|---|---|
+| `observed` | the text holds an expected id exactly, every character known |
+| `candidate` | a suffix of at least 3 characters as first word after an uncertain start (B0SE for DB0SE, as live on 2026-12-28), or the id with exactly one unknown character |
+| `conflict` | a callsign-like word (letters and digits, at least one digit) that fits none |
+| `unknown` | nothing callsign-like |
+
+`confirmed` is never set by code; only the operator confirms (#31). The result reports the word that was read (`observed_token`), never the expected id in its place, and the frequency plays no part. IB0SE (11:20) is a `conflict`: a wrong first letter is not a suffix.

@@ -22,6 +22,7 @@ Status: proposed (#20). Stage A software. It releases no live processing: decodi
 - `rx_monitor --cw` builds one event per result (`cw.decoded[].event`, in memory only, never in the level log). Not yet wired into the logbook or #31.
 - The schema says nothing about retention. Events are in memory only until #17 decides otherwise.
 - `segment_id` is local to one monitor run.
+- In `rx_monitor`, `utc_start` is the first frame the CW consumer received. If frames were lost before it (`frames_lost` > 0 at the start), it lies after the real segment start and the event id differs; the loss is visible in `frames_lost`.
 - `wpm` and `snr_db` are those of the last character. A segment with several groups at different speeds keeps only the last value; per-group values need a later version.
 - `wpm` has no upper bound: it is a measurement, and speech or noise can give very short marks (over 100 WPM). Such values are kept, not refused.
 - Integers must be JSON integers. JSON Schema accepts `145650000.0` as an integer, the validator does not.
