@@ -28,8 +28,8 @@ class RegisterTests(unittest.TestCase):
 
     def test_existing_claims_are_kept(self):
         esp = lot(POOL, "ESP32-CLASSIC-4M-UFL")
-        self.assertEqual(sorted(c["by"] for c in esp["claims"]),
-                         ["dh0kp/DH0KP-BORG#23", "dh0kp/JAR-JAR#15"])
+        self.assertEqual(sorted(c["by"] for c in esp["claims"]),          # #23 returned its board (#144)
+                         ["dh0kp/JAR-JAR#15"])
         for x in POOL["lots"]:
             if x["source"].startswith("#144 B"):       # ordered only: nothing usable, no firm claim
                 if x["quantity"] == "unknown":           # piece count pending receipt: no counts at all
