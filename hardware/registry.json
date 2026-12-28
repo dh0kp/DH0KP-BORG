@@ -15,7 +15,7 @@
     },
     {
       "id": "BORG-01",
-      "model": "ESP32U + breakout (radio interface); ESP32-D0WD-V3 v3.1, 4 MB flash read-only (#23), profile ESP32-CLASSIC-4M-UFL; pinout unverified",
+      "model": "ESP32-S3 N16R8 DevKitC-1 + 44-pin screw-terminal breakout (radio interface since 2026-12-28, #23); read-only identity by the operator: ESP32-S3 rev 0.2, 16 MB quad flash, 8 MB PSRAM; profile ESP32-S3-N16R8; wiring operator report, not electrically accepted. Rollback: ESP32-D0WD-V3 v3.1 (profile ESP32-CLASSIC-4M-UFL)",
       "status": "available-unverified",
       "role": "node"
     },

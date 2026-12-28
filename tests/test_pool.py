@@ -51,13 +51,22 @@ class RegisterTests(unittest.TestCase):
         # the ADC claim of CE #13 is shared, not doubled; second S3 and ADC unclaimed.
         for lid in ("MCU-S3-N16R8", "DAC-PCM5102"):
             cl = lot(POOL, lid)["claims"]
-            self.assertEqual([(c["by"], c["quantity"], c["provisional"], c["until"]) for c in cl],
-                             [("dh0kp/churchedge#775", 1, True, "2027-01-22")], lid)
+            self.assertEqual((cl[0]["by"], cl[0]["quantity"], cl[0]["provisional"], cl[0]["until"]),
+                             ("dh0kp/churchedge#775", 1, True, "2027-01-22"), lid)
             self.assertIn("CE775-KIT-1", cl[0]["notes"])
-        # Receipt 2026-12-28 (#144): both S3 arrived unverified; still one claim, second unclaimed.
+        self.assertEqual(len(lot(POOL, "DAC-PCM5102")["claims"]), 1)
+        # Receipt 2026-12-28 (#144): both S3 arrived unverified; one in the ChurchEdge lab prototype.
         s3 = lot(POOL, "MCU-S3-N16R8")
-        self.assertEqual((s3["quantity"], s3["states"], len(s3["claims"])), (2, {"arrived-unverified": 2}, 1))
+        self.assertEqual((s3["quantity"], s3["states"]), (2, {"arrived-unverified": 2}))
         self.assertIn("lab prototype", s3["claims"][0]["notes"])
+        # Cutover 2026-12-28 (#23): the second S3 is BORG-01, provisional; the classic board
+        # keeps its #23 claim as rollback.
+        self.assertEqual([(c["by"], c["quantity"], c["provisional"]) for c in s3["claims"]],
+                         [("dh0kp/churchedge#775", 1, True), ("dh0kp/DH0KP-BORG#23", 1, True)])
+        self.assertEqual(s3["assets"], ["BORG-01"])
+        classic = lot(POOL, "ESP32-CLASSIC-4M-UFL")
+        self.assertIn(("dh0kp/DH0KP-BORG#23", 1), [(c["by"], c["quantity"]) for c in classic["claims"]])
+        self.assertIn("rollback", classic["notes"])
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()
