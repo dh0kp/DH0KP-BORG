@@ -16,8 +16,10 @@ Receive only, stdlib only, no side effects. The result is evidence, not a decisi
 
 `confirmed` is never set here: only the operator confirms (#31). The expected id is
 never written into the observed text, and nothing is derived from the frequency.
-Other callsign-like words of the same event are always listed (`other_tokens`), so a
-candidate never hides a second station.
+Other callsign-like words of the same event, also with a / part (DL1ABC/P), are always
+listed (`other_tokens`), so a candidate never hides a second station. Words with an
+unknown character that fit no expected id (DL*ABC) are listed in `uncertain_words`;
+they are not judged.
 
 Limits: only the first word of the event is read with the uncertain start in mind.
 A later group that begins after a crash (quality.uncertain_start) gets no such
@@ -66,7 +68,16 @@ def _lost_elements(read: str, ident_first: str) -> bool:
 
 
 def _callsign_like(tok: str) -> bool:
-    return "*" not in tok and bool(_CALL.match(tok)) and not _REPORT.match(tok)
+    """Callsign-like, also with a / part (DL1ABC/P, PA/DL1ABC): some part between the
+    slashes is callsign-like."""
+    if "*" in tok or _REPORT.match(tok):
+        return False
+    return any(_CALL.match(part) for part in tok.split("/"))
+
+
+def _uncertain_words(tokens, ids) -> list[str]:
+    """Words with an unknown character that fit no expected id: reported, not judged."""
+    return [t for t in tokens if "*" in t and not any(_one_unknown(t, i) for i in ids)]
 
 
 def match(event: dict, expected: list[str], expected_source: str) -> dict:
@@ -92,7 +103,7 @@ def match(event: dict, expected: list[str], expected_source: str) -> dict:
     for k, tok in enumerate(tokens):
         for ident in ids:
             if (k == 0 and first_uncertain and len(tok) >= MIN_SUFFIX and len(tok) < len(ident)
-                    and ident.endswith(tok)):
+                    and ident.endswith(tok) and state != "candidate"):
                 state, matched, token_seen, basis = "candidate", ident, tok, "suffix_after_uncertain_start"
             elif (k == 0 and first_uncertain and len(tok) == len(ident) and len(tok) >= 2
                     and tok[1:] == ident[1:] and _lost_elements(tok[0], ident[0])
@@ -110,7 +121,9 @@ def match(event: dict, expected: list[str], expected_source: str) -> dict:
 
 
 def _result(event, ids, source, state, matched, token, basis, other):
+    tokens = event["result"]["text"].split()
     return {"format": FORMAT, "version": VERSION, "event_id": event["event_id"],
             "utc_start": event["utc_start"], "state": state, "expected": ids,
             "expected_source": source, "matched_id": matched, "observed_token": token,
-            "basis": basis, "other_tokens": other}
+            "basis": basis, "other_tokens": other,
+            "uncertain_words": _uncertain_words(tokens, ids)}

@@ -75,6 +75,20 @@ class IdentTests(unittest.TestCase):
         r = self.check("DB0SE DE DL1ABC")
         self.assertEqual((r["state"], r["other_tokens"]), ("observed", ["DL1ABC"]))
 
+    def test_portable_and_mobile_calls_are_never_hidden(self):
+        r = self.check("B0SE DL1ABC/P", uncertain_first=True)
+        self.assertEqual((r["state"], r["other_tokens"]), ("candidate", ["DL1ABC/P"]))
+        r = self.check("DB0SE DE DL1ABC/M")
+        self.assertEqual((r["state"], r["other_tokens"]), ("observed", ["DL1ABC/M"]))
+        r = self.check("DL1ABC/P")
+        self.assertEqual((r["state"], r["observed_token"]), ("conflict", "DL1ABC/P"))
+        self.assertEqual(self.check("PA/DL1ABC")["state"], "conflict")
+
+    def test_unknown_character_words_are_listed(self):
+        r = self.check("DB0SE DL*ABC")
+        self.assertEqual((r["state"], r["other_tokens"], r["uncertain_words"]), ("observed", [], ["DL*ABC"]))
+        self.assertEqual(self.check("DB*SE")["uncertain_words"], [])     # that one fits DB0SE
+
     def test_a_report_is_not_a_callsign(self):
         self.assertEqual(self.check("5NN 599")["state"], "unknown")
 
