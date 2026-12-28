@@ -9,4 +9,11 @@ menu "BORG node pins"
     config BORG_RXD_GPIO
         int "Radio TXD GPIO (UART1 receive only, never an output)"
         default 35
+    config BORG_USB_HOST
+        bool "USB host enumeration on the native USB port (descriptors only)"
+        depends on SOC_USB_OTG_SUPPORTED
+        default n
+        help
+            Prints the descriptors of a device on the native USB port; claims no
+            interface and streams nothing (#23). Set for the ESP32-S3 build.
 endmenu

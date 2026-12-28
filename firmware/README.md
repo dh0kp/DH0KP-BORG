@@ -33,6 +33,12 @@ Since the operator's cutover of 2026-12-28 ([#23](https://github.com/dh0kp/DH0KP
 - **Core registry:** on the host, `tools/node_bridge.py` turns the accepted telemetry into register and heartbeat for a telemetry-only module in the core (ADR-0017); the node itself is unchanged.
 - **Not yet:** commands and PTT over Wi-Fi (that needs an ADR, the guard #5 and the operator's decision #30), and audio over Wi-Fi (I2S/ADC/DAC, which needs new wiring).
 
+## USB host enumeration (#23, firmware 0.5.1, ESP32-S3 only)
+- **What it does:** `main/usb.c` installs the ESP-IDF USB Host Library on the native USB port (GPIO19/20) and prints, for each enumerated device, `BORG USB dev …` (address, speed, VID/PID, bcdUSB, class), `BORG USB cfg …` (interfaces, attributes, declared current `max_ma`) and one `BORG USB if …` / `BORG USB ep …` line per interface and endpoint. The boot prints `BORG USB state=host mode=enumerate_only` (classic: `state=off`).
+- **What it does not do:** it claims no interface, submits no transfer, runs no audio class driver and streams nothing; serial number strings are never printed. RX streaming (UAC capture, 48 kHz mono) comes later, and duplex only after RX-only and loopback are qualified (#23).
+- **Power is a hardware gate:** the S3 does not switch VBUS. Whether the sound card gets 5 V depends on the board's solder bridges and the supply, which stay open until the operator decides (#23); without VBUS nothing enumerates and only the state line appears. The firmware never calls `usb_host_lib_set_root_port_power`.
+- **Config:** `CONFIG_BORG_USB_HOST` (Kconfig, default off, only on targets with USB OTG); `sdkconfig.defaults.esp32s3` sets it.
+
 ## What it never does
 - **No Bluetooth** (`CONFIG_BT_ENABLED=n`). **Wi-Fi only after provisioning** (see above); unprovisioned the ESP32 itself emits no radio signal. (It still keys the connected transmitter over GPIO27 on `PTT K`, see above.)
 - **No other outputs:** apart from GPIO27 open-drain for PTT, no GPIO is an output; no actuator.
@@ -74,6 +80,18 @@ Exit codes: 0 pass, 1 problems found, 2 unreadable input.
 For the S3 the flash layout starts at **0x0** (bootloader), not 0x1000; write exactly the four files of its build record with `esptool --chip esp32s3 … write_flash --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 … 0x8000 … 0xd000 … 0x10000 …`. Before writing, the board is identified by its stable local `/dev/serial/by-id` path from the lab allocation and by `esptool flash_id` (ESP32-S3, 16 MB); two S3 boards of the same type hang on the station computer, and the other one is not BORG's. Serial numbers and MACs stay local.
 
 Flashing is covered by the operator's general flash approval of 2026-12-26 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8100441686); before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
+
+## Build record, firmware 0.5.1 for the ESP32-S3 (2026-12-28, local, not CI)
+Like 0.5.0 below plus USB host enumeration (`CONFIG_BORG_USB_HOST=y`). `Project build complete`; `borg-node.bin` is 846 752 bytes; no compiler warning in `main/`. Bootloader, partition table and otadata are identical to 0.5.0. Built once. **Not flashed.**
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x0 | bootloader/bootloader.bin | c8bb2eeb52bacabb5e70783a722e0974465d5ea898054444047115053de23b7e |
+| 0x8000 | partition_table/partition-table.bin | 3c3d4c8858fe7f3c28514e5a378f818bfab3e8c46166500530d2ef3445b9b063 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | e1df622268e12b65fcfaf12230d05fc59559941bb11ee05dab3a922def3bc9a9 |
+
+Classic build of 0.5.1 from the same tree (`CONFIG_BORG_USB_HOST` absent, `usb.c` compiles to a stub, no `usb` component): `Project build complete`, `borg-node.bin` 792 736 bytes, SHA-256 `2de1ddf2b78742422a4edec7cd12a2a42985f32e54ddc6684f0cda1174567350`; bootloader, partition table and otadata unchanged from 0.4.x.
 
 ## Build record, firmware 0.5.0 for the ESP32-S3 (2026-12-28, local, not CI)
 Build profile `borg-node-esp32s3-n16r8-ota`, same image and licence as below. `Project build complete`; `borg-node.bin` is 801 600 bytes, the smallest app slot 0x600000. A software build only, built once (reproducibility not repeated for this target). The sdkconfig of the build has `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_BORG_PTT_GPIO=17`, `CONFIG_BORG_RXD_GPIO=18`, `CONFIG_ESPTOOLPY_FLASHSIZE="16MB"`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`, and `CONFIG_ESP_WIFI_NVS_ENABLED` not set. **Not flashed yet.**
