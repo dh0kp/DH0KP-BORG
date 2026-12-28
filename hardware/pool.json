@@ -89,10 +89,10 @@
       "name": "Lobamop AD7606, 8 simultaneous inputs, 16 bit",
       "quantity": 2,
       "states": {
-        "ordered": 2
+        "arrived-unverified": 2
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked.",
+      "source": "#144 B (operator order list 2026-12-27); receipt 2026-12-28 reported by the operator in #144, not yet counted or type-checked",
+      "notes": "Arrived 2026-12-28, unverified: board QA open (board revision, interface, logic levels, supply and range jumpers). Operator's first look may show 3 boards instead of 2; recount and type check pending, so a third unit is neither counted nor free. Operator suggestion without reservation: one board ChurchEdge 8-channel insert capture, one BORG measurement (#127/#191), one reserve; nominal 24 channels says nothing about multi-board sync or audio quality.",
       "claims": [
         {
           "by": "dh0kp/churchedge#13",
