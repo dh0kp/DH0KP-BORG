@@ -27,12 +27,12 @@ M = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(M)
 
 
-
 def open_policy(until="2099-01-01T00:00:00Z"):
     from borg.ear.policy import Policy
     return Policy({"format": "borg.rx-policy", "version": "1", "decided_by": "test",
                    "decided_on": "2026-12-28",
                    "gates": {"live_processing": {"allow": True, "until": until}}})
+
 
 class CaptureTests(unittest.TestCase):
     def test_only_capture_devices(self):
@@ -303,6 +303,7 @@ class LevelTests(unittest.TestCase):
         snap = hub.snapshot()["cw"]
         self.assertEqual(snap["decoded"], [])
         self.assertIn("ended", snap["error"])
+        self.assertNotIn("cw", hub.chain.fanout.health())       # no frames kept for a stopped decoder
 
     def test_cli_cw_needs_an_open_policy(self):
         with tempfile.TemporaryDirectory() as d:

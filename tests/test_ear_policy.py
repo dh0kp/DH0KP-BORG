@@ -63,6 +63,31 @@ class PolicyTests(unittest.TestCase):
             bad.append(p.why_not("live_processing", NOW))
         self.assertTrue(all(w.startswith("policy denied") for w in bad))
 
+    def test_impossible_dates_deny_cleanly(self):
+        for change in (lambda d: d["gates"]["live_processing"].update(until="2026-13-45T99:99:99Z"),
+                       lambda d: d["gates"]["live_processing"].update(until="2026-12-29T00:00:00Z\n"),
+                       lambda d: d.update(decided_on="2026-12-28\n"),
+                       lambda d: d.update(decided_on="2026-02-30")):
+            d = copy.deepcopy(DOC)
+            change(d)
+            p = P.Policy(d)                       # no exception: a clean denial
+            self.assertTrue(p.problems, d)
+            self.assertFalse(p.allows("live_processing", NOW))
+        with tempfile.TemporaryDirectory() as td:
+            f = pathlib.Path(td) / "p.json"
+            d = copy.deepcopy(DOC)
+            d["gates"]["live_processing"]["until"] = "2026-13-45T99:99:99Z"
+            f.write_text(json.dumps(d))
+            self.assertIn("until", P.load(f).why_not("live_processing", NOW))
+
+    def test_schema_matches_the_gates(self):
+        sch = json.loads((ROOT / "contracts/rx-policy.v1.schema.json").read_text())
+        self.assertEqual(sorted(sch["properties"]["gates"]["properties"]), sorted(P.GATES))
+        self.assertEqual(sorted(sch["properties"]), sorted(P._TOP))
+        self.assertEqual(sorted(sch["$defs"]["gate"]["properties"]), sorted(P._GATE))
+        self.assertEqual(sch["properties"]["format"]["const"], P.FORMAT)
+        self.assertEqual(sch["properties"]["version"]["const"], P.VERSION)
+
     def test_missing_or_broken_file_denies(self):
         self.assertFalse(P.load(None).allows("live_processing", NOW))
         with tempfile.TemporaryDirectory() as d:
@@ -83,8 +108,12 @@ class PolicyTests(unittest.TestCase):
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         self.assertEqual(mods, {"__future__", "json", "re", "datetime"})
-        self.assertNotIn('"w"', src)
         self.assertNotIn("dump(", src)
+        opens = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", None) == "open"]
+        self.assertEqual(len(opens), 1)                        # only load() opens a file
+        self.assertEqual([k.value.value for k in opens[0].keywords if k.arg == "encoding"], ["utf-8"])
+        self.assertEqual(len(opens[0].args), 1)                # no mode argument: read only
 
 
 if __name__ == "__main__":
