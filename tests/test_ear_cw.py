@@ -146,6 +146,20 @@ class CwTests(unittest.TestCase):
             _, ev = run(pcm, r)
             self.assertEqual([e["text"] for e in ev if e.get("masked_start")], [])
 
+    def test_loud_steady_noise_keeps_adaptive_timing(self):
+        # Broadband SNR about 0 and -3 dB at 8 kHz (tone 0.5 FS, mean square 0.125; noise
+        # sigma 0.35 and 0.5): no masked_start, and the speed is still measured adaptively
+        # at 12 and 35 WPM.
+        for sigma in (0.35, 0.5):
+            for wpm in (12, 35):
+                _, ev = run(audio(MSG, wpm, 8000, 700, noise=sigma, seed=21), 8000)
+                chars = [e for e in ev if e["kind"] == "char"]
+                self.assertEqual([e for e in chars if e.get("masked_start")], [], (sigma, wpm))
+                self.assertAlmostEqual(chars[-1]["wpm"], wpm, delta=wpm * 0.15)
+        # Text is exact only at 0 dB and 12 WPM; lower SNR gives character errors (limit).
+        _, ev = run(audio(MSG, 12, 8000, 700, noise=0.35, seed=21), 8000)
+        self.assertEqual(text_of(ev), MSG)
+
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
         self.assertEqual(text_of(ev), MSG)

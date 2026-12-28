@@ -86,6 +86,7 @@ NARROW_HOLD = 2.0                  # ... and to stay down
 SIDE_HZ = (-400, -200, 200, 400)
 MIN_MARK_S = 0.012                 # shorter marks are glitches, not elements
 MASK_GAP_S = 0.04                  # a mark this soon after masking sound may be cut
+MASK_JUMP = 10.0                   # masking sound: 10 dB above the steady key-up level
 MIN_TONE = 1e-5          # a tone for the pitch is at least -50 dB re a full-scale sine
 TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
 MAX_GROUP = 600                    # marks and spaces after which a group is closed at the next gap
@@ -160,8 +161,9 @@ class CwDecoder:
         self._run_start = None
         self._marks = []                 # recent mark durations (for the unit)
         self._recent_up = []             # [(t, mean square)] of the last key-up windows
+        self._up_ms = []                 # mean squares of key-up windows since the last close
         self._pre_ms = 0.0               # loudest key-up window just before the current mark
-        self._masked = set()             # starts of marks whose beginning was masked
+        self._pre = {}                   # mark start -> (that loudness, tone peak after it)
         self._pending = []               # [(t_start, on, duration)] since the last long pause
         self._last_snr = None
         self._prev_space_start = None
@@ -228,6 +230,8 @@ class CwDecoder:
             # next mark is decided once that mark's own tone level is known.
             ms = sum(v * v for v in w) / (len(w) * 1073741824.0)
             self._recent_up = (self._recent_up + [(t, ms)])[-int(MASK_GAP_S / BLOCK_S) - 2:]
+            if len(self._up_ms) < 4000:
+                self._up_ms.append(ms)
         if self._run_start is None:
             self._run_start, self._on = t, raw
             return
@@ -262,14 +266,11 @@ class CwDecoder:
                 out.append({"kind": "carrier", "t": round(self._run_start, 3),
                             "duration_s": round(dur, 3), "pitch_hz": self.pitch_hz})
                 return t_end
-            # Masked start: just before the mark, a key-up window was at least as loud as
-            # this tone (a sine of power p has a mean square of p / 2), e.g. a squelch
-            # crash. The tone's peak is known here, so noise before the first tone does not
-            # count: steady noise or a whine is quieter than the tone that keys through it.
-            if self._pre_ms >= self._peak / 2:
-                self._masked.add(self._run_start)
-            else:                                            # a cut mark gives no timing
-                self._marks = (self._marks + [dur])[-64:]
+            # Whether its start was masked is decided in _close, against the group's
+            # steady key-up level; the tone's peak is known now.
+            if len(self._pre) < 2 * MAX_GROUP:
+                self._pre[self._run_start] = (self._pre_ms, self._peak)
+            self._marks = (self._marks + [dur])[-64:]          # live, for the unit
             self._pending.append((self._run_start, True, dur))
         elif self._pending:
             self._pending.append((self._run_start, False, dur))
@@ -313,9 +314,22 @@ class CwDecoder:
             items = items[:-1]
         self._pending = []
         if not items:
+            self._pre, self._up_ms = {}, []
             return
-        masked, self._masked = self._masked, set()
-        u, bias = self._timing([d for t, on, d in items if on and t not in masked])
+        # Masked start (a squelch crash): just before the mark, a key-up window was at
+        # least as loud as this tone (a sine of power p has a mean square of p / 2) and
+        # MASK_JUMP above the group's steady key-up level (the median, which a short crash
+        # does not move). Steady noise, even as loud as the tone, is no jump; a whine
+        # before the first tone is quieter than the tone. If every mark would count as
+        # masked, none does: the timing is never lost.
+        steady = sorted(self._up_ms)[len(self._up_ms) // 2] if self._up_ms else 0.0
+        masked = {t for t, (pre, peak) in self._pre.items()
+                  if pre >= peak / 2 and pre >= MASK_JUMP * steady}
+        marks = [(t, d) for t, on, d in items if on]
+        if len(marks) > 1 and all(t in masked for t, _ in marks):
+            masked = set()
+        self._pre, self._up_ms = {}, []
+        u, bias = self._timing([d for t, d in marks if t not in masked])  # a cut mark: no timing
         wpm = round(1.2 / u, 1)
         items = [(t, on, d - bias if on else d + bias) for t, on, d in items]
         gaps = [d for _, on, d in items if not on and d >= 2 * u]
