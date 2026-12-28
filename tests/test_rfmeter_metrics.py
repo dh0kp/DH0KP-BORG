@@ -19,7 +19,7 @@ CAL = {"id": "sim-2m-1", "valid_until": "2027-01-31", "f_min_hz": 144e6, "f_max_
 
 
 def m(fwd, rev, **kw):
-    args = dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY)
+    args = dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY, saturated=False)
     args.update(kw)
     return M.measure(fwd, rev, **args)
 
@@ -83,6 +83,9 @@ class MetricsTests(unittest.TestCase):
         self.assertIsNone(r["vswr"])
         self.assertEqual(r["vswr_range"][0], 1.0)
         self.assertTrue(any("below the calibrated range" in x for x in r["reasons"]))
+        self.assertIsNone(r["p_rev_w"])                 # outside the calibration: no number
+        self.assertIsNone(r["p_net_w"])
+        self.assertEqual(r["p_fwd_w"], 10.0)
 
     def test_invalid_states(self):
         cases = {
@@ -102,6 +105,8 @@ class MetricsTests(unittest.TestCase):
             "today not a date": m(9.0, 1.0, today="2026-12-28"),
             "today a datetime": m(9.0, 1.0, today=datetime(2026, 12, 28, 12, 0)),
             "forward at p_max_w": m(15.0, 1.0),
+            "saturation unknown": m(9.0, 1.0, saturated=None),
+            "saturation not a bool": m(9.0, 1.0, saturated=0),
         }
         for name, r in cases.items():
             with self.subTest(name):
@@ -125,7 +130,7 @@ class MetricsTests(unittest.TestCase):
 
     def test_envelope(self):
         two_tone = [0.2 + 9.8 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]
-        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY), **kw))
+        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY, saturated=False), **kw))
         r = env(two_tone)
         self.assertEqual(r["status"], "uncertain")                 # not qualified: no PEP claim
         self.assertTrue(any("not qualified" in x for x in r["reasons"]))
@@ -142,7 +147,7 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual((r["status"], r["below_cal"]), ("uncertain", 10))
 
     def test_envelope_of_real_signals_can_be_valid(self):
-        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY,
+        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY, saturated=False,
                                                          qualified=True), **kw))
         carrier = [10.0] * 200                                               # CW / FM: a flat top is no fault
         r = env(carrier)
@@ -156,7 +161,7 @@ class MetricsTests(unittest.TestCase):
             self.assertEqual(env(bad)["status"], "invalid")
 
     def test_envelope_refuses_clipping_saturation_and_bad_calibration(self):
-        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY,
+        env = lambda v, **kw: M.envelope(v, **dict(dict(freq_hz=144.3e6, cal=dict(CAL), today=TODAY, saturated=False,
                                                          qualified=True), **kw))
         clipped = [min(15.0, 0.2 + 30.0 * math.sin(math.pi * k / 50) ** 2) for k in range(100)]
         self.assertEqual(env(clipped, saturated=True)["status"], "invalid")
@@ -165,12 +170,24 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(env(flat, saturated=True)["status"], "invalid")      # below p_max_w: the flag says it
         self.assertEqual(env([1.0, 2.0], freq_hz=432e6)["status"], "invalid")    # 2 m calibration, 70 cm
         self.assertEqual(env([1.0, 2.0], today="x")["status"], "invalid")
+        self.assertEqual(env(None)["status"], "invalid")                         # not a sequence
+        for unknown in (None, 0, "no"):                                          # only exactly False is "not saturated"
+            r = env([5.0, 6.0, 5.5], saturated=unknown)
+            self.assertEqual(r["status"], "invalid", unknown)
+            self.assertIsNone(r["pep_w"])
+
         self.assertEqual(env([1.0, 20.0, 2.0])["status"], "invalid")          # above p_max_w
         self.assertEqual(env([1.0, 2.0], today=date(2027, 2, 1))["status"], "invalid")
         self.assertEqual(env([1.0, 2.0], cal=None)["status"], "invalid")
         r = env([1.0, 12.0, 2.0])                                             # one outlier
         self.assertEqual(r["status"], "uncertain")
         self.assertTrue(any("single sample" in x for x in r["reasons"]))
+
+    def test_saturation_is_a_required_argument(self):
+        with self.assertRaises(TypeError):
+            M.envelope([5.0, 6.0], freq_hz=144.3e6, cal=dict(CAL), today=TODAY, qualified=True)
+        with self.assertRaises(TypeError):
+            M.measure(9.0, 1.0, freq_hz=144.3e6, cal=dict(CAL), today=TODAY)
 
     def test_stdlib_only_no_io(self):
         src = (ROOT / "src/borg/rfmeter/metrics.py").read_text()

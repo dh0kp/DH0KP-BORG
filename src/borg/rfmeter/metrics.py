@@ -110,12 +110,19 @@ def _cal_problems(cal, today, freq_hz) -> list[str]:
     return reasons
 
 
-def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> dict:
-    """One SWR/power result from calibrated forward and reverse power."""
+def _saturation(saturated) -> list[str]:
+    """Only exactly False means "not saturated"; True, None or anything else does not."""
+    if saturated is False:
+        return []
+    return ["detector saturated" if saturated is True else "detector saturation unknown"]
+
+
+def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated) -> dict:
+    """One SWR/power result from calibrated forward and reverse power. saturated is
+    required: the detector's saturation state, exactly False when not saturated."""
     reasons = _cal_problems(cal, today, freq_hz)
     cid = cal.get("id") if isinstance(cal, dict) and not check_calibration(cal) else None
-    if saturated:
-        reasons.append("detector saturated")
+    reasons += _saturation(saturated)
     for name, v in (("p_fwd_w", p_fwd_w), ("p_rev_w", p_rev_w)):
         if not _finite(v) or v < 0:
             reasons.append(f"{name} missing or not a finite non-negative number")
@@ -151,8 +158,10 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> 
             reasons.append(f"directivity {cal['directivity_db']} dB limits the result: "
                            f"SWR {s_lo:.2f}..{s_hi:.2f}")
     point = status == "valid"
+    rev_cal = not (at_floor or below_cal)            # reverse reading inside the calibration
     return {"status": status, "reasons": reasons, "calibration": cid,
-            "p_fwd_w": p_fwd_w, "p_rev_w": p_rev_w, "p_net_w": p_fwd_w - p_rev_w,
+            "p_fwd_w": p_fwd_w, "p_rev_w": p_rev_w if rev_cal else None,
+            "p_net_w": p_fwd_w - p_rev_w if rev_cal else None,
             "gamma": round(g_meas, 6) if point else None,
             "gamma_range": (round(g_lo, 6), round(g_hi, 6)),
             "vswr": round(vswr(g_meas), 3) if point else None,
@@ -163,24 +172,29 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> 
                                  if point and g_meas < 1 else None)}
 
 
-def envelope(samples_w, *, freq_hz, cal, today: date, saturated=False, qualified=False) -> dict:
+def envelope(samples_w, *, freq_hz, cal, today: date, saturated, qualified=False) -> dict:
     """Peak (PEP) and mean of calibrated forward-power envelope samples (W).
 
     invalid: bad, expired or wrong-frequency calibration, saturation, any sample at or
     above p_max_w (the detector may be clipping there, so the peak could be false), no
     samples, non-finite values, or nothing above the floor. Clipping below p_max_w is
-    not guessed from the shape (a carrier is flat too): it must come as saturated=True
-    from the detector, and p_max_w must lie below the detector's clipping point.
+    not guessed from the shape (a carrier is flat too): it comes from the detector's
+    saturation state, a required argument where only exactly False means "not
+    saturated" (None or a missing signal is invalid), and p_max_w must lie below the
+    detector's clipping point.
     Otherwise the result is at most uncertain: a maximum of samples is a PEP only once
     the detector bandwidth and sampling are proven with defined test envelopes (#191).
     The caller says so with qualified=True; this module never decides it. A peak on a
     single sample, and samples below p_min_w including those at the floor (counted in
     below_cal; mean and minimum then rest on uncalibrated values), keep it uncertain."""
-    vals = list(samples_w)
-    empty = {"pep_w": None, "mean_w": None, "min_w": None, "n": len(vals), "below_cal": None}
+    try:
+        vals = list(samples_w)
+    except TypeError:
+        vals = None
+    empty = {"pep_w": None, "mean_w": None, "min_w": None,
+             "n": len(vals) if vals is not None else 0, "below_cal": None}
     reasons = _cal_problems(cal, today, freq_hz)
-    if saturated:
-        reasons.append("detector saturated")
+    reasons += _saturation(saturated)
     if not vals or not all(_finite(v) and v >= 0 for v in vals):
         reasons.append("no samples or non-finite values")
     if reasons:
