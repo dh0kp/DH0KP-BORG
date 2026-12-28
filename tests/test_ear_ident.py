@@ -58,11 +58,31 @@ class IdentTests(unittest.TestCase):
         self.assertEqual(r["state"], "conflict")             # callsign-like, fits nothing
         self.assertIsNone(r["matched_id"])
 
-    def test_wrong_first_letter_after_crash(self):
-        # as live at 11:20: IB0SE; not a suffix, not one unknown character
+    def test_lost_element_after_crash_is_a_candidate(self):
+        # as live at 11:20: IB0SE; D is -.., I is .. (its dash lost under the crash)
         r = self.check("IB0SE", uncertain_first=True)
-        self.assertEqual(r["state"], "conflict")
+        self.assertEqual((r["state"], r["matched_id"], r["basis"]),
+                         ("candidate", "DB0SE", "element_lost_after_uncertain_start"))
         self.assertEqual(r["observed_token"], "IB0SE")       # what was read, never the expected id
+
+    def test_wrong_first_letter_stays_a_conflict(self):
+        self.assertEqual(self.check("IB0SE")["state"], "conflict")             # no crash
+        self.assertEqual(self.check("KB0SE", uncertain_first=True)["state"], "conflict")  # -.- not a suffix of -..
+
+    def test_a_candidate_never_hides_another_callsign(self):
+        r = self.check("B0SE DL1ABC", uncertain_first=True)
+        self.assertEqual((r["state"], r["other_tokens"]), ("candidate", ["DL1ABC"]))
+        r = self.check("DB0SE DE DL1ABC")
+        self.assertEqual((r["state"], r["other_tokens"]), ("observed", ["DL1ABC"]))
+
+    def test_a_report_is_not_a_callsign(self):
+        self.assertEqual(self.check("5NN 599")["state"], "unknown")
+
+    def test_malformed_event_is_refused(self):
+        e = event("DB0SE")
+        del e["quality"]
+        with self.assertRaises(ValueError):
+            I.match(e, self.ids, SRC)
 
     def test_one_unknown_character_is_a_candidate(self):
         r = self.check("DB*SE")
@@ -90,7 +110,7 @@ class IdentTests(unittest.TestCase):
         tree = ast.parse((ROOT / "src/borg/ear/ident.py").read_text())
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual(mods, {"__future__", "json", "re"})
+        self.assertEqual(mods, {"__future__", "json", "re", "borg.academy.morse", "borg.ear.events"})
 
 
 if __name__ == "__main__":

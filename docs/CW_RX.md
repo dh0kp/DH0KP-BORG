@@ -81,8 +81,8 @@ A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a
 | state | when |
 |---|---|
 | `observed` | the text holds an expected id exactly, every character known |
-| `candidate` | a suffix of at least 3 characters as first word after an uncertain start (B0SE for DB0SE, as live on 2026-12-28), or the id with exactly one unknown character |
-| `conflict` | a callsign-like word (letters and digits, at least one digit) that fits none |
+| `candidate` | after an uncertain start, the first word is a suffix of at least 3 characters (B0SE for DB0SE) or its first character lost leading elements (IB0SE: D `-..` read as I `..`), both seen live on 2026-12-28; or the id with exactly one unknown character |
+| `conflict` | a callsign-like word (letters and digits, at least one digit; not a report such as 5NN) that fits none |
 | `unknown` | nothing callsign-like |
 
-`confirmed` is never set by code; only the operator confirms (#31). The result reports the word that was read (`observed_token`), never the expected id in its place, and the frequency plays no part. IB0SE (11:20) is a `conflict`: a wrong first letter is not a suffix.
+`confirmed` is never set by code; only the operator confirms (#31). The result reports the word that was read (`observed_token`), never the expected id in its place, and the frequency plays no part. Other callsign-like words of the event are always listed in `other_tokens`, so a candidate never hides a second station. Only the first word gets the uncertain-start allowance; a later group after a crash does not (limit).
