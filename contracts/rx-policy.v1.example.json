@@ -1,0 +1,17 @@
+{
+  "format": "borg.rx-policy",
+  "version": "1",
+  "decided_by": "operator",
+  "decided_on": "2026-12-28",
+  "note": "Example only, every gate closed. The operator's own file lives outside the repository; software never writes it.",
+  "gates": {
+    "live_processing": {"allow": false},
+    "ram_buffer": {"allow": false},
+    "metadata": {"allow": false},
+    "persistent_audio": {"allow": false},
+    "transcripts": {"allow": false},
+    "export": {"allow": false},
+    "training": {"allow": false},
+    "publication": {"allow": false}
+  }
+}
