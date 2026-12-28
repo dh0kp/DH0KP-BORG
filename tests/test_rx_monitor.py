@@ -11,6 +11,7 @@ import math
 import pathlib
 import queue
 import struct
+import tempfile
 import sys
 import threading
 import time
@@ -25,6 +26,13 @@ spec = importlib.util.spec_from_file_location("rx_monitor", ROOT / "tools" / "rx
 M = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(M)
 
+
+
+def open_policy(until="2099-01-01T00:00:00Z"):
+    from borg.ear.policy import Policy
+    return Policy({"format": "borg.rx-policy", "version": "1", "decided_by": "test",
+                   "decided_on": "2026-12-28",
+                   "gates": {"live_processing": {"allow": True, "until": until}}})
 
 class CaptureTests(unittest.TestCase):
     def test_only_capture_devices(self):
@@ -208,7 +216,8 @@ class LevelTests(unittest.TestCase):
                 return fr.tobytes()
         with tempfile.TemporaryDirectory() as d:
             log = pathlib.Path(d) / "levels.jsonl"
-            hub = M.Hub(Src(), str(log), RxChain(in_rate=rate, channels=1, out_rate=16000), cw=True)
+            hub = M.Hub(Src(), str(log), RxChain(in_rate=rate, channels=1, out_rate=16000), cw=True,
+                         policy=open_policy())
             hub.chain_q = queue.Queue()
             hub.run()
             logged = log.read_text()
@@ -221,13 +230,13 @@ class LevelTests(unittest.TestCase):
         self.assertNotIn("rx-decode-event", logged)
 
     @staticmethod
-    def _cw_hub(squelch=None):
+    def _cw_hub(squelch=None, policy=None):
         from borg.academy import morse
         from borg.audio.rxchain import RxChain
         pcm = morse.tone_pcm16([(False, 500)] + morse.keying_plan("DB0XX", morse.Timing(20))
                                + [(False, 2500)], 16000, 800, 0.5)
         hub = M.Hub(None, None, RxChain(in_rate=16000, channels=1, out_rate=16000,
-                                         squelch=squelch), cw=True)
+                                         squelch=squelch), cw=True, policy=policy or open_policy())
         frames = [pcm[i:i + 2048] for i in range(0, len(pcm), 2048)]
         return hub, frames
 
@@ -270,6 +279,40 @@ class LevelTests(unittest.TestCase):
         from datetime import datetime
         seg_t0 = datetime.fromisoformat(ev["utc_start"].replace("Z", "+00:00")).timestamp()
         self.assertTrue(seg_t0 <= d[0]["start"] < seg_t0 + 2)  # first character after segment start
+
+    def test_cw_without_policy_decodes_nothing(self):
+        from borg.ear.policy import Policy
+        for pol in (Policy.deny_all(), open_policy(until="2020-01-01T00:00:00Z")):
+            hub, frames = self._cw_hub(policy=pol)
+            self._feed(hub, frames)
+            snap = hub.snapshot()["cw"]
+            self.assertEqual(snap["decoded"], [])
+            self.assertIn("policy denied", snap["error"])
+
+    def test_cw_stops_when_the_gate_ends_mid_run(self):
+        hub, frames = self._cw_hub()
+        half = len(frames) // 3
+        for i, fr in enumerate(frames[:half]):                     # no flush: mid segment
+            hub._cw_step(bool(hub.chain.push(i * 1024 / 16000, fr)))
+        self.assertIsNone(hub.snapshot()["cw"]["error"])
+        hub.policy = open_policy(until="2020-01-01T00:00:00Z")     # as if time had passed
+        for i, fr in enumerate(frames[half:], start=half):
+            hub._cw_step(bool(hub.chain.push(i * 1024 / 16000, fr)))
+        hub.chain.flush()
+        hub._cw_step(True)
+        snap = hub.snapshot()["cw"]
+        self.assertEqual(snap["decoded"], [])
+        self.assertIn("ended", snap["error"])
+
+    def test_cli_cw_needs_an_open_policy(self):
+        with tempfile.TemporaryDirectory() as d:
+            closed = pathlib.Path(d) / "p.json"
+            closed.write_text((ROOT / "contracts/rx-policy.v1.example.json").read_text())
+            for extra in ([], ["--rx-policy", str(closed)], ["--rx-policy", str(pathlib.Path(d) / "none")]):
+                err = io.StringIO()
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+                    M.main(["--test-tone", "--squelch", "--cw"] + extra)
+                self.assertIn("live_processing", err.getvalue())
 
     def test_cw_needs_squelch(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from borg.audio.alsa_capture import Capture  # noqa: E402
 from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
+from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
 from borg.ear.events import cw_event  # noqa: E402
@@ -69,8 +70,10 @@ def level(pcm: bytes) -> tuple[float, float, int]:
 class Hub:
     """One capture thread, any number of listeners, and a level summary per second."""
 
-    def __init__(self, source, log_path=None, chain=None, cw=False):
+    def __init__(self, source, log_path=None, chain=None, cw=False, policy=None):
         self.source, self.log_path, self.chain = source, log_path, chain
+        # Live CW needs the live_processing gate (#20); without a policy it is closed.
+        self.policy = policy if policy is not None else Policy.deny_all()
         # CW (#20): one decoder per squelch segment, fed from a fanout consumer. The
         # decoded text is a candidate (speech can give characters too), kept in memory
         # for /status only and never written to the level log.
@@ -114,6 +117,12 @@ class Hub:
         """Run CW on what the chain gave. A CW error stops CW only: squelch and segments
         go on in this thread, and the error shows on /status."""
         if not self.cw or self.cw_error is not None:
+            return
+        why = self.policy.why_not("live_processing", time.time())
+        if why is not None:                         # closed or ended: CW stops, the rest goes on
+            self.cw_error = why
+            self._cw_dec, self._cw_events, self._cw_tag = None, [], None
+            print(f"rx_monitor: CW stopped: {why}", file=sys.stderr, flush=True)
             return
         try:
             self._cw_drain(segment_ended)
@@ -470,6 +479,9 @@ def main(argv=None) -> int:
     ap.add_argument("--cw", action="store_true",
                     help="with --squelch: decode CW per segment (#20); shown on /status as unconfirmed "
                          "candidates, kept in memory only, never logged")
+    ap.add_argument("--rx-policy", metavar="FILE",
+                    help="operator RX policy (borg.rx-policy v1, read only); --cw needs its "
+                         "live_processing gate open. Without it every gate is closed")
     ap.add_argument("--squelch", action="store_true",
                     help="also run the RX chain (#9): energy squelch and segments on /status; "
                          "placeholder thresholds, not measured")
@@ -480,6 +492,9 @@ def main(argv=None) -> int:
         ap.error("TX needs both --tx-serial and --tx-device")
     if a.cw and not a.squelch:
         ap.error("--cw needs --squelch (it decodes squelch segments)")
+    policy = load_policy(a.rx_policy)
+    if a.cw and (why := policy.why_not("live_processing", time.time())) is not None:
+        ap.error(f"--cw needs --rx-policy with live_processing open (#20): {why}")
     if a.reconnect and a.tx_serial:
         ap.error("--reconnect is receive only: with TX a capture failure stops TX and the monitor")
     if a.reconnect and a.test_tone:
@@ -512,7 +527,7 @@ def main(argv=None) -> int:
     else:
         source = Capture(a.device, RATE, 1, PERIOD)
     chain = RxChain(in_rate=RATE, channels=1, out_rate=16000) if a.squelch else None
-    hub = Hub(source, a.log, chain, cw=a.cw)
+    hub = Hub(source, a.log, chain, cw=a.cw, policy=policy)
     capture = threading.Thread(target=hub.run, daemon=True)
     capture.start()
     tx = None
