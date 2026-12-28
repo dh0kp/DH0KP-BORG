@@ -91,6 +91,10 @@ class RepeaterHeardTests(unittest.TestCase):
                    {"rx_mhz": 438.95, "rx_mhz_source": 5}):
             with self.subTest(kw=kw), self.assertRaises(ValueError):
                 R.entry_from_match(m, **kw)
+        for eid in (None, "", 5):
+            bad = dict(m, event_id=eid)
+            with self.subTest(event_id=eid), self.assertRaises(ValueError):
+                R.entry_from_match(bad)
         for key in ("observed_token", "matched_id", "basis", "event_id", "utc_start", "state"):
             bad = dict(m)
             del bad[key]
