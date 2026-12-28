@@ -88,3 +88,8 @@ A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a
 | `unknown` | nothing callsign-like |
 
 `confirmed` is never set by code; only the operator confirms (#31). The result reports the word that was read (`observed_token`), never the expected id in its place, and the frequency plays no part. Other callsign-like words of the event, also with a / part (DL1ABC/P), are always listed in `other_tokens`, so a candidate never hides a second station. Words with an unknown character that fit no expected id (DL*ABC) are listed in `uncertain_words`, not judged. Only the first word gets the uncertain-start allowance; a later group after a crash does not (limit).
+
+## CW to and from WAV files
+`tools/cw_wav.py encode "CQ DE DB0XX" out.wav --wpm 20 [--effective-wpm 12] [--pitch 700] [--rate 16000] [--level 0.5] [--ramp-ms 5]` writes text as an ITU Morse tone (raised-cosine edges, PARIS timing, optional Farnsworth spacing) into a mono PCM16 WAV file. `tools/cw_wav.py decode in.wav [--json]` reads one back with the BORG decoder; the text is a candidate. Together they are the first acceptance of CW encoding from #20: a roundtrip through a real file, tested for 12 to 30 WPM, Farnsworth, 550 to 800 Hz and 8 and 16 kHz.
+
+Files only: the tool opens no audio device and has no PTT, VOX, CAT or keying path. It refuses paths under `/dev`, `/proc` and `/sys` (also through a symlink), anything that is not a regular file, and names not ending in `.wav`. The tone is audible Morse on audio, as sent on FM (MCW); it is not A1A keyed HF CW, which needs a separate keying interface on a suitable radio and its own technical and legal acceptance (#5/#17/#30). Stage A. Comparison with Fldigi is still open.

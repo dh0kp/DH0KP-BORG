@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""CW to and from WAV files (#20): roundtrip through a real file, files only."""
+import ast
+import contextlib
+import importlib.util
+import io
+import os
+import pathlib
+import tempfile
+import unittest
+import wave
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("cw_wav", ROOT / "tools" / "cw_wav.py")
+W = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(W)
+
+
+class CwWavTests(unittest.TestCase):
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.d = pathlib.Path(self._d.name)
+
+    def tearDown(self):
+        self._d.cleanup()
+
+    def test_roundtrip_through_a_file(self):
+        cases = ((12, None, 550, 16000), (20, None, 700, 16000), (25, None, 600, 8000),
+                 (30, None, 800, 16000), (18, 10, 700, 16000), (20, 12, 650, 8000))
+        for wpm, eff, pitch, rate in cases:
+            with self.subTest(wpm=wpm, eff=eff, pitch=pitch, rate=rate):
+                f = self.d / f"t{wpm}_{eff}_{rate}.wav"
+                info = W.encode("CQ DE DB0XX 5NN", f, wpm=wpm, effective_wpm=eff, pitch=pitch, rate=rate)
+                with wave.open(str(f), "rb") as w:
+                    self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, rate))
+                    self.assertAlmostEqual(w.getnframes() / rate, info["seconds"], delta=0.001)
+                r = W.decode(f)
+                self.assertEqual(r["text"], "CQ DE DB0XX 5NN")
+                self.assertEqual((r["unknown"], r["status"]), (0, "candidate"))
+                self.assertAlmostEqual(r["pitch_hz"], pitch, delta=25)
+                self.assertAlmostEqual(r["wpm"], wpm, delta=wpm * 0.1)
+
+    def test_level_and_ramp(self):
+        f = self.d / "q.wav"
+        W.encode("E", f, level=0.25, ramp_ms=5)
+        with wave.open(str(f), "rb") as w:
+            import array
+            a = array.array("h")
+            a.frombytes(w.readframes(w.getnframes()))
+        self.assertLessEqual(max(abs(v) for v in a), round(0.25 * 32767))
+        first = next(i for i, v in enumerate(a) if v)            # soft start: no click
+        self.assertLess(abs(a[first]), 0.25 * 32767 * 0.05)
+
+    def test_refuses_devices_and_system_paths(self):
+        for p in ("/dev/null", "/dev/snd/pcmC1D0p", "/dev/x.wav", "/proc/self/x.wav", "/sys/x.wav"):
+            with self.subTest(p=p), self.assertRaises(W.PathRefused):
+                W.encode("E", p)
+        link = self.d / "link.wav"
+        os.symlink("/dev/null", link)
+        with self.assertRaises(W.PathRefused):
+            W.encode("E", link)                              # a link into /dev is still /dev
+        (self.d / "dir.wav").mkdir()
+        with self.assertRaises(W.PathRefused):
+            W.encode("E", self.d / "dir.wav")
+        with self.assertRaises(W.PathRefused):
+            W.encode("E", self.d / "out.raw")
+        with self.assertRaises(W.PathRefused):
+            W.decode(self.d / "missing.wav")
+
+    def test_decode_needs_mono_pcm16_at_a_known_rate(self):
+        f = self.d / "s.wav"
+        with wave.open(str(f), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\0\0\0\0" * 100)
+        with self.assertRaises(ValueError):
+            W.decode(f)
+        with wave.open(str(f), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"\0\0" * 100)
+        with self.assertRaises(ValueError):
+            W.decode(f)
+
+    def test_cli(self):
+        f = self.d / "c.wav"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(W.main(["encode", "TEST", str(f), "--wpm", "22"]), 0)
+            self.assertEqual(W.main(["decode", str(f)]), 0)
+        self.assertIn("TEST  (candidate", out.getvalue())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(W.main(["encode", "TEST", "/dev/null"]), 2)
+            self.assertEqual(W.main(["encode", "TEST", str(f), "--wpm", "0"]), 2)
+        self.assertIn("refused", err.getvalue())
+
+    def test_no_audio_device_or_tx_path(self):
+        src = (ROOT / "tools/cw_wav.py").read_text()
+        tree = ast.parse(src)
+        mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(mods, {"__future__", "argparse", "json", "os", "pathlib", "sys", "wave",
+                                "borg.academy", "borg.ear.cw"})
+        for word in ("radio_tx", "alsa", "serial", "ptt", "Playback"):
+            self.assertNotIn(word, src.replace("no PTT", ""), word)
+
+
+if __name__ == "__main__":
+    unittest.main()
