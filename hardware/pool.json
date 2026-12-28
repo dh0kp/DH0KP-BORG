@@ -114,17 +114,17 @@
       "name": "ESP32-S3 DevKitC-1 N16R8 with 44-pin screw-terminal breakout",
       "quantity": 2,
       "states": {
-        "ordered": 2
+        "arrived-unverified": 2
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. One provisional ChurchEdge lab-kit claim; remaining board prioritized for BORG bench needs after QA, no additional claim yet. JAR-JAR retains its existing classic-board claim.",
+      "source": "#144 B (operator order list 2026-12-27); receipt 2026-12-28 confirmed by the operator in #144 (both boards present, compared one by one on USB), electrical QA open",
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. One provisional ChurchEdge lab-kit claim; remaining board prioritized for BORG bench needs after QA, no additional claim yet. JAR-JAR retains its existing classic-board claim. Arrived 2026-12-28, unverified. Second board unclaimed; no free quantity is assumed before QA and type check.",
       "claims": [
         {
           "by": "dh0kp/churchedge#775",
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit). Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release. Qualification before handover: board QA after arrival (variant, supply, USB/UART, straps). Firmware owner WEN #6; no live PA, no TX."
+          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit). Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release. Qualification before handover: board QA after arrival (variant, supply, USB/UART, straps). Firmware owner WEN #6; no live PA, no TX. 2026-12-28 (#144): this board is mechanically assembled with a screw-terminal adapter into the ChurchEdge lab prototype together with the one AD7606 already reserved for ChurchEdge; AD7606 wired for data/control only, no supply, no proven usable 5 V via USB to VIN. Still provisional: QA open; no flash, RF or audio release."
         }
       ]
     },

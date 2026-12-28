@@ -54,6 +54,10 @@ class RegisterTests(unittest.TestCase):
             self.assertEqual([(c["by"], c["quantity"], c["provisional"], c["until"]) for c in cl],
                              [("dh0kp/churchedge#775", 1, True, "2027-01-22")], lid)
             self.assertIn("CE775-KIT-1", cl[0]["notes"])
+        # Receipt 2026-12-28 (#144): both S3 arrived unverified; still one claim, second unclaimed.
+        s3 = lot(POOL, "MCU-S3-N16R8")
+        self.assertEqual((s3["quantity"], s3["states"], len(s3["claims"])), (2, {"arrived-unverified": 2}, 1))
+        self.assertIn("lab prototype", s3["claims"][0]["notes"])
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()
