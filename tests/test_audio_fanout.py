@@ -109,6 +109,32 @@ class FanoutTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             f.get("cw")
 
+    def test_waiting_consumer_is_not_stale(self):
+        clk = Clock()
+        f = Fanout(clock=clk, stale_s=5)
+        f.add("asr")
+        th = threading.Thread(target=lambda: f.get("asr", timeout=1.0))
+        th.start()
+        for _ in range(100):
+            if f.health()["asr"]["state"] == "waiting":
+                break
+            time.sleep(0.01)
+        clk.t = 10
+        self.assertEqual(f.health()["asr"]["state"], "waiting")
+        th.join(3)
+        self.assertEqual(f.health()["asr"]["state"], "ok")     # last_get updated after the wait
+
+    def test_only_immutable_bytes_and_timeout_checks(self):
+        f = Fanout()
+        f.add("a")
+        for bad in (bytearray(b"\x00\x00"), memoryview(b"\x00\x00"), [0, 0]):
+            with self.subTest(type(bad)), self.assertRaises(ValueError):
+                f.publish(0, bad)
+        for bad in (float("nan"), -1, True, float("inf")):
+            with self.subTest(timeout=bad), self.assertRaises(ValueError):
+                f.get("a", timeout=bad)
+        self.assertIsNone(f.get("a", timeout=0))
+
     def test_argument_checks(self):
         f = Fanout()
         for kw in (dict(name=""), dict(name="a\tb"), dict(name="x", maxlen=0),
