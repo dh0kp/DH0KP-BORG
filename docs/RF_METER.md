@@ -17,7 +17,7 @@ Stage A, hardware-free. `borg.rfmeter.metrics` turns calibrated forward and reve
 
 Formulas: |Γ| = √(P_rev/P_fwd), VSWR = (1+|Γ|)/(1−|Γ|), return loss = −20·log₁₀|Γ|, net power = P_fwd − P_rev, mismatch loss = −10·log₁₀(1−|Γ|²). The directivity D bounds the true |Γ| to measured ± 10^(−D/20). A reverse reading at the floor gives only an upper bound, so **SWR 1.0 is never reported as a reading**, only as the lower end of a band.
 
-`envelope(samples, floor_w)` gives PEP, mean and minimum of calibrated forward-power envelope samples. It is only as good as the detector bandwidth and sampling behind them, which #191 requires to be proven with defined test envelopes first.
+`envelope(samples, cal=, today=, saturated=, qualified=)` gives peak, mean and minimum of calibrated forward-power envelope samples. It is `invalid` with a bad or expired calibration, saturation, or any sample above `p_max_w` (a clipped envelope gives a false peak). Otherwise it is at most `uncertain`: the peak is a PEP only once the detector bandwidth and sampling are proven with defined test envelopes (#191), which the caller states with `qualified=True`; a peak resting on a single sample also stays `uncertain`.
 
 ## Not included
 Hardware, detector curves, calibration procedure, sweep mode, Command Deck view (#49), any PTT inhibit (only under #5/#17, fail-inactive). The AD7606 samples conditioned detector voltages, not RF (#144 reservation for #191).

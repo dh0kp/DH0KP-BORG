@@ -90,7 +90,8 @@ class MetricsTests(unittest.TestCase):
 
     def test_bad_calibration_records(self):
         for change in (lambda c: c.pop("directivity_db"), lambda c: c.update(extra=1),
-                       lambda c: c.update(valid_until="31.01.2027"), lambda c: c.update(floor_w=0),
+                       lambda c: c.update(valid_until="31.01.2027"),
+                       lambda c: c.update(valid_until="20270131"), lambda c: c.update(valid_until="2027-W05-1"), lambda c: c.update(floor_w=0),
                        lambda c: c.update(f_min_hz=147e6), lambda c: c.update(p_min_w=20.0),
                        lambda c: c.update(floor_w=1.0), lambda c: c.update(id="")):
             c = dict(CAL)
@@ -101,19 +102,33 @@ class MetricsTests(unittest.TestCase):
 
     def test_envelope(self):
         two_tone = [10.0 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]
-        r = M.envelope(two_tone, floor_w=0.001)
-        self.assertEqual(r["status"], "valid")
+        env = lambda v, **kw: M.envelope(v, **dict(dict(cal=dict(CAL), today=TODAY), **kw))
+        r = env(two_tone)
+        self.assertEqual(r["status"], "uncertain")                 # not qualified: no PEP claim
+        self.assertTrue(any("not qualified" in x for x in r["reasons"]))
         self.assertAlmostEqual(r["pep_w"], 10.0, places=2)
         self.assertAlmostEqual(r["mean_w"], 5.0, places=2)
+        self.assertEqual(env(two_tone, qualified=True)["status"], "valid")
         for bad in ([], [1.0, float("inf")], [0.0, 0.0005]):
-            self.assertEqual(M.envelope(bad, floor_w=0.001)["status"], "invalid")
+            self.assertEqual(env(bad)["status"], "invalid")
+
+    def test_envelope_refuses_clipping_saturation_and_bad_calibration(self):
+        env = lambda v, **kw: M.envelope(v, **dict(dict(cal=dict(CAL), today=TODAY, qualified=True), **kw))
+        clipped = [min(15.0, 30.0 * math.sin(math.pi * k / 50) ** 2) for k in range(100)]
+        self.assertEqual(env(clipped, saturated=True)["status"], "invalid")
+        self.assertEqual(env([1.0, 20.0, 2.0])["status"], "invalid")          # above p_max_w
+        self.assertEqual(env([1.0, 2.0], today=date(2027, 2, 1))["status"], "invalid")
+        self.assertEqual(env([1.0, 2.0], cal=None)["status"], "invalid")
+        r = env([1.0, 12.0, 2.0])                                             # one outlier
+        self.assertEqual(r["status"], "uncertain")
+        self.assertTrue(any("single sample" in x for x in r["reasons"]))
 
     def test_stdlib_only_no_io(self):
         src = (ROOT / "src/borg/rfmeter/metrics.py").read_text()
         tree = ast.parse(src)
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual(mods, {"__future__", "math", "datetime"})
+        self.assertEqual(mods, {"__future__", "math", "re", "datetime"})
         self.assertNotIn("open(", src)
 
 

@@ -24,10 +24,12 @@ acceptance value; the target tolerances come from #191 and are not yet measured.
 from __future__ import annotations
 
 import math
+import re
 from datetime import date
 
 SWR_TOLERANCE = 0.15            # #191 target: +-0.15 for SWR 1..3 (band half-width)
 SWR_CAP = 99.0                  # |Gamma| -> 1: SWR is reported as "at least" this
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CAL_FIELDS = {"id", "valid_until", "f_min_hz", "f_max_hz", "p_min_w", "p_max_w",
                "directivity_db", "floor_w"}
 
@@ -59,8 +61,10 @@ def check_calibration(cal) -> list[str]:
     if not isinstance(cal["id"], str) or not cal["id"]:
         p.append("calibration: id must be text")
     try:
+        if not (isinstance(cal["valid_until"], str) and _DATE.fullmatch(cal["valid_until"])):
+            raise ValueError
         date.fromisoformat(cal["valid_until"])
-    except (TypeError, ValueError):
+    except ValueError:
         p.append("calibration: valid_until must be YYYY-MM-DD")
     for k in ("f_min_hz", "f_max_hz", "p_min_w", "p_max_w", "directivity_db", "floor_w"):
         if not _finite(cal[k]) or cal[k] <= 0:
@@ -137,17 +141,38 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated=False) -> 
                                  if point and g_meas < 1 else None)}
 
 
-def envelope(samples_w, *, floor_w: float) -> dict:
+def envelope(samples_w, *, cal, today: date, saturated=False, qualified=False) -> dict:
     """Peak (PEP) and mean of calibrated forward-power envelope samples (W).
-    Only as good as the detector bandwidth and sampling rate behind the samples: they
-    must be proven with defined test envelopes (#191) before PEP is a measurement."""
+
+    invalid: bad or expired calibration, saturation, any sample above p_max_w (a
+    clipped envelope gives a false peak), no samples, non-finite values, or nothing
+    above the floor. Otherwise the result is at most uncertain: a maximum of samples
+    is a PEP only once the detector bandwidth and sampling are proven with defined
+    test envelopes (#191). The caller says so with qualified=True; this module never
+    decides it. A single sample above all others is also only uncertain."""
     vals = list(samples_w)
+    empty = {"pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
+    reasons = check_calibration(cal)
+    if not reasons and today > date.fromisoformat(cal["valid_until"]):
+        reasons.append(f"calibration {cal['id']} expired on {cal['valid_until']}")
+    if saturated:
+        reasons.append("detector saturated")
     if not vals or not all(_finite(v) and v >= 0 for v in vals):
-        return {"status": "invalid", "reasons": ["no samples or non-finite values"],
-                "pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
-    above = [v for v in vals if v > floor_w]
-    if not above:
-        return {"status": "invalid", "reasons": ["all samples at or below the floor"],
-                "pep_w": None, "mean_w": None, "min_w": None, "n": len(vals)}
-    return {"status": "valid", "reasons": [], "pep_w": max(vals), "mean_w": sum(vals) / len(vals),
-            "min_w": min(vals), "n": len(vals)}
+        reasons.append("no samples or non-finite values")
+    if reasons:
+        return {"status": "invalid", "reasons": reasons, **empty}
+    if max(vals) > cal["p_max_w"]:
+        return {"status": "invalid", "reasons": [f"sample above calibration {cal['p_max_w']} W "
+                                                 "(clipped envelope)"], **empty}
+    if not [v for v in vals if v > cal["floor_w"]]:
+        return {"status": "invalid", "reasons": ["all samples at or below the floor"], **empty}
+    status, reasons = "valid", []
+    if not qualified:
+        status = "uncertain"
+        reasons.append("detector bandwidth/sampling not qualified: peak is not yet a PEP")
+    top = sorted(vals)[-2:]
+    if len(vals) < 2 or top[0] < 0.5 * top[1]:
+        status = "uncertain"
+        reasons.append("peak rests on a single sample")
+    return {"status": status, "reasons": reasons, "pep_w": max(vals),
+            "mean_w": sum(vals) / len(vals), "min_w": min(vals), "n": len(vals)}
