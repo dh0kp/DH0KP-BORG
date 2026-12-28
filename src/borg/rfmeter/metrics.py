@@ -186,7 +186,9 @@ def envelope(samples_w, *, freq_hz, cal, today: date, saturated, qualified=False
     the detector bandwidth and sampling are proven with defined test envelopes (#191).
     The caller says so with qualified=True; this module never decides it. A peak on a
     single sample, and samples below p_min_w including those at the floor (counted in
-    below_cal; mean and minimum then rest on uncalibrated values), keep it uncertain."""
+    below_cal; mean and minimum then rest on uncalibrated values), keep it uncertain.
+    "Single sample" means the second-highest sample is below half the peak. The mean
+    assumes equally spaced samples."""
     try:
         vals = list(samples_w)
     except TypeError:
@@ -210,7 +212,7 @@ def envelope(samples_w, *, freq_hz, cal, today: date, saturated, qualified=False
     if below:
         status = "uncertain"
         reasons.append(f"{below} samples below the calibrated range: mean and minimum uncertain")
-    if not qualified:
+    if qualified is not True:                    # only exactly True; "False", 1, "no" are not
         status = "uncertain"
         reasons.append("detector bandwidth/sampling not qualified: peak is not yet a PEP")
     top = sorted(vals)[-2:]

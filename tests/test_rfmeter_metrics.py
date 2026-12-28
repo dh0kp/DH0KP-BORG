@@ -138,6 +138,8 @@ class MetricsTests(unittest.TestCase):
         self.assertAlmostEqual(r["mean_w"], 5.1, places=2)
         self.assertEqual((r["below_cal"]), 0)
         self.assertEqual(env(two_tone, qualified=True)["status"], "valid")
+        for loose in ("no", "False", 1, [0], "True"):                  # only exactly True qualifies
+            self.assertEqual(env(two_tone, qualified=loose)["status"], "uncertain", loose)
         ssb = [0.05 + 9.95 * math.sin(math.pi * k / 50) ** 2 for k in range(100)]   # dips below p_min_w
         r = env(ssb, qualified=True)
         self.assertEqual(r["status"], "uncertain")
