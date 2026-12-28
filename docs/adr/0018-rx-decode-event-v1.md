@@ -12,14 +12,14 @@ Status: proposed (#20). Stage A software. It releases no live processing: decodi
 3. **Radio fields only from configuration:** `radio_id`, `channel_id`, `frequency_hz` and `mode` are `null` unless the caller passes them together with `config_source`, the configuration they came from. The builder and validator refuse values without a source. Nothing is inferred from audio or frequency.
 4. **Origin and version:** `origin.source` (for example `rx_monitor`), `decoder` `borg.ear.cw` and `decoder_version` (`cw.DECODER_VERSION`, bumped when the output for a given input changes).
 5. **Quality, not confidence:**
-   - `unknown_chars`, `uncertain_start` (#179), `masked_marks` (#176), `frames_lost` and `carriers`;
+   - `unknown_chars`, `uncertain_start` (#179: true if any group of the segment began after a crash), `masked_marks` (#176: the number of *characters* that hold a mark with a masked start, not of marks), `frames_lost` and `carriers`;
    - per character `known`, `masked_start`, `uncertain_start` and the offset from the first character.
    - There is no probability: a calibrated confidence does not exist.
 6. **Stable id:** `event_id` is a UUIDv5 of source, segment id, segment start and the first character's time. Decoder times must be relative to the segment start (the decoder is fed from t = 0), so the same decode gives the same id; canonical lower-case form.
 7. **Checked twice:** `borg.ear.events.validate` mirrors the schema (stdlib only), and `cw_event` validates what it builds.
 
 ## Limits
-- Not yet wired into `rx_monitor`, the logbook or #31. That follows in separate PRs.
+- `rx_monitor --cw` builds one event per result (`cw.decoded[].event`, in memory only, never in the level log). Not yet wired into the logbook or #31.
 - The schema says nothing about retention. Events are in memory only until #17 decides otherwise.
 - `segment_id` is local to one monitor run.
 - `wpm` and `snr_db` are those of the last character. A segment with several groups at different speeds keeps only the last value; per-group values need a later version.

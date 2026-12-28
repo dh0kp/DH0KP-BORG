@@ -53,8 +53,12 @@ def cw_event(events: list, *, utc_start: float, source: str, segment_id=None, pi
         r[k] = v
     if r["config_source"] is None and any(r[k] is not None for k in RADIO - {"config_source"}):
         raise ValueError("radio values need config_source (where they were configured)")
+    if segment_id is not None and (isinstance(segment_id, bool) or not isinstance(segment_id, int)):
+        raise ValueError("segment_id must be an int or None")
+    if isinstance(frames_lost, bool) or not isinstance(frames_lost, int):
+        raise ValueError("frames_lost must be an int")
     t0 = chars[0]["t"]
-    seg = None if segment_id is None else int(segment_id)
+    seg = segment_id
     eid = uuid.uuid5(_NS, f"{source}|{seg}|{utc_start:.3f}|{t0:.3f}")
     ev = {
         "format": FORMAT, "version": VERSION, "event_id": str(eid), "kind": "cw_decode",
@@ -68,9 +72,10 @@ def cw_event(events: list, *, utc_start: float, source: str, segment_id=None, pi
                               "masked_start": bool(c.get("masked_start")),
                               "uncertain_start": bool(c.get("uncertain_start"))} for c in chars]},
         "quality": {"unknown_chars": sum(not c["known"] for c in chars),
-                    "uncertain_start": bool(chars[0].get("uncertain_start")),
+                    # any group of the segment may begin after a crash, not only the first
+                    "uncertain_start": any(bool(c.get("uncertain_start")) for c in chars),
                     "masked_marks": sum(bool(c.get("masked_start")) for c in chars),
-                    "frames_lost": int(frames_lost),
+                    "frames_lost": frames_lost,
                     "carriers": sum(e.get("kind") == "carrier" for e in events)},
     }
     problems = validate(ev)

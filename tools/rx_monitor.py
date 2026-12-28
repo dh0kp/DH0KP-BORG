@@ -40,6 +40,7 @@ from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
+from borg.ear.events import cw_event  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -76,6 +77,7 @@ class Hub:
         self.cw = bool(cw and chain is not None)
         self.cw_results = []
         self._cw_dec, self._cw_tag, self._cw_events, self._cw_gap = None, None, [], 0
+        self._cw_t0 = 0.0
         self.cw_error = None
         if self.cw:
             chain.fanout.add("cw", maxlen=2000)
@@ -125,11 +127,11 @@ class Hub:
         while (it := self.chain.fanout.get("cw")) is not None:
             if it.tag != self._cw_tag:              # a new segment: a new decoder
                 self._cw_finish()
-                self._cw_tag = it.tag
+                self._cw_tag, self._cw_t0 = it.tag, it.t     # decoder times: from the segment start
                 self._cw_dec = CwDecoder(rate) if rate in (8000, 16000) else None
             self._cw_gap += it.gap_before          # frames lost to this consumer
             if self._cw_dec is not None:
-                self._cw_events += self._cw_dec.feed(it.t, it.frame)
+                self._cw_events += self._cw_dec.feed(it.t - self._cw_t0, it.frame)
         if segment_ended:
             self._cw_finish()
 
@@ -140,14 +142,20 @@ class Hub:
         chars = [e for e in ev if e["kind"] == "char"]
         # A burst the chain dropped as too short is no segment: no candidate from it.
         if chars and self._cw_tag not in self.chain.dropped_ids:
+            # RX decode event v1 (#180, ADR-0018): a candidate, radio values unknown here
+            event = cw_event(ev, utc_start=self._cw_t0, source="rx_monitor",
+                             segment_id=self._cw_tag if isinstance(self._cw_tag, int) else None,
+                             pitch_hz=self._cw_dec.pitch_hz, frames_lost=self._cw_gap)
             self.cw_results = (self.cw_results + [{
-                "segment": self._cw_tag, "start": round(chars[0]["t"], 2), "text": text_of(ev)[:200],
+                "segment": self._cw_tag, "start": round(self._cw_t0 + chars[0]["t"], 2),
+                "text": text_of(ev)[:200],
                 "unknown": sum(not c["known"] for c in chars), "wpm": chars[-1]["wpm"],
                 "pitch_hz": self._cw_dec.pitch_hz,
                 "carriers": sum(e["kind"] == "carrier" for e in ev),
                 "frames_lost": self._cw_gap,
                 # the first character may miss elements (it began right after a crash)
-                "uncertain_start": bool(chars[0].get("uncertain_start"))}])[-CW_KEEP:]
+                "uncertain_start": bool(chars[0].get("uncertain_start")),
+                "event": event}])[-CW_KEEP:]
         self._cw_dec, self._cw_events, self._cw_tag, self._cw_gap = None, [], None, 0
 
     def _squelch_status(self):
