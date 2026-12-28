@@ -1,0 +1,184 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""CW receive baseline (#20). Synthetic audio only, rendered by borg.academy.morse."""
+import array
+import ast
+import pathlib
+import random
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg.academy import morse  # noqa: E402
+from borg.ear.cw import CwDecoder, goertzel_power, text_of  # noqa: E402
+
+MSG = "CQ CQ DE DL0ABC K"
+
+
+def audio(text, wpm, rate=16000, pitch=700, eff=None, noise=0.0, seed=1, lead_ms=300, tail_ms=600):
+    plan = [(False, lead_ms)] + morse.keying_plan(text, morse.Timing(wpm, eff)) + [(False, tail_ms)]
+    pcm = morse.tone_pcm16(plan, rate, pitch, 0.5)
+    if noise:
+        a = array.array("h")
+        a.frombytes(pcm)
+        r = random.Random(seed)
+        pcm = array.array("h", [max(-32768, min(32767, int(v + r.gauss(0, noise * 32767)))) for v in a]).tobytes()
+    return pcm
+
+
+def run(pcm, rate, chunk_ms=20, **kw):
+    d = CwDecoder(rate, **kw)
+    step = rate * chunk_ms // 1000 * 2
+    ev = []
+    for i in range(0, len(pcm), step):
+        ev += d.feed(i / 2 / rate, pcm[i:i + step])
+    return d, ev + d.flush()
+
+
+class CwTests(unittest.TestCase):
+    def test_roundtrip_speeds_pitches_rates(self):
+        for wpm, pitch, rate in ((12, 550, 16000), (15, 700, 16000), (25, 600, 8000), (35, 800, 16000)):
+            with self.subTest(wpm=wpm, pitch=pitch, rate=rate):
+                d, ev = run(audio(MSG, wpm, rate, pitch), rate)
+                self.assertEqual(text_of(ev), MSG)
+                self.assertEqual(d.pitch_hz, pitch)                      # estimated
+                chars = [e for e in ev if e["kind"] == "char"]
+                self.assertTrue(all(e["known"] for e in chars))
+                self.assertAlmostEqual(chars[0]["wpm"], wpm, delta=wpm * 0.1)
+                self.assertAlmostEqual(chars[0]["t"], 0.3, delta=0.02)   # start of the first C
+
+    def test_speed_change_between_transmissions(self):
+        for a, b in ((12, 35), (35, 12)):
+            with self.subTest(a=a, b=b):
+                pcm = audio(MSG, a, 16000, tail_ms=2500) + audio("DB0XX", b, 16000, lead_ms=0)
+                _, ev = run(pcm, 16000)
+                self.assertEqual(text_of(ev), MSG + " DB0XX")
+                speeds = [e["wpm"] for e in ev if e["kind"] == "char"]
+                self.assertAlmostEqual(speeds[0], a, delta=a * 0.1)
+                self.assertAlmostEqual(speeds[-1], b, delta=b * 0.1)
+
+    def test_pitch_between_the_raster(self):
+        d, ev = run(audio(MSG, 20, 16000, 625), 16000)
+        self.assertEqual(text_of(ev), MSG)
+        self.assertIn(d.pitch_hz, (600, 650))
+
+    def test_noise_before_the_tone_does_not_fix_the_pitch(self):
+        pcm = audio("", 20, 16000, noise=0.05, lead_ms=1500, tail_ms=0, seed=3) + \
+            audio(MSG, 20, 16000, 750, noise=0.05, seed=4)
+        d, ev = run(pcm, 16000)
+        self.assertEqual(d.pitch_hz, 750)
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_long_traffic_is_emitted_without_a_pause(self):
+        # Without a 2 s pause the group is closed at a word gap after MAX_GROUP elements,
+        # never inside a character. "TESTS" has 16 elements per word with its gap, so the
+        # 600th element falls inside an S: the group must still end at a word gap.
+        for word, n in (("TEST", 60), ("TESTS", 60)):
+            with self.subTest(word):
+                d = CwDecoder(16000, 700)
+                out = d.feed(0, audio(" ".join([word] * n), 30, 16000))
+                self.assertTrue(any(e["kind"] == "char" for e in out))   # before flush()
+                ev = out + d.flush()
+                self.assertEqual(text_of(ev), " ".join([word] * n))
+
+    def test_squelch_tail_after_an_id_gives_no_character(self):
+        # FM: digital silence after the ID, then 250 ms of broadband noise (squelch tail),
+        # within the 2 s of the same group.
+        rate = 16000
+        r = random.Random(5)
+        tail = array.array("h", [max(-32768, min(32767, int(r.gauss(0, 0.3 * 32767))))
+                                 for _ in range(rate // 4)]).tobytes()
+        pcm = audio("DB0SE", 20, rate, 700, tail_ms=600) + tail + bytes(rate * 2)
+        _, ev = run(pcm, rate)
+        self.assertEqual(text_of(ev), "DB0SE")
+        self.assertEqual([e for e in ev if e["kind"] == "carrier"], [])
+
+    def test_pitch_between_the_raster_in_noise(self):
+        d, ev = run(audio(MSG, 20, 8000, 625, noise=0.25, seed=11), 8000)
+        self.assertIn(d.pitch_hz, (600, 650))
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_forced_close_is_marked(self):
+        d = CwDecoder(16000, 700)
+        ev = d.feed(0, audio(" ".join(["TESTS"] * 60), 30, 16000)) + d.flush()
+        pauses = [e for e in ev if e["kind"] == "pause"]
+        self.assertTrue(pauses[0]["forced"] and pauses[0]["word_gap"])
+        self.assertFalse(pauses[-1]["forced"])
+
+    def test_farnsworth(self):
+        _, ev = run(audio(MSG, 18, eff=10), 16000)
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_white_noise(self):
+        # Tone 0.5 FS (power 0.125) in white noise of sigma 0.25 FS (power 0.0625): about
+        # 3 dB SNR over the whole 4 kHz band at 8 kHz sampling.
+        _, ev = run(audio(MSG, 20, 8000, noise=0.25), 8000)
+        self.assertEqual(text_of(ev), MSG)
+        _, ev = run(audio(MSG, 20, 16000, noise=0.1, seed=7), 16000)
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_independent_of_frame_size(self):
+        pcm = audio(MSG, 22, 16000)
+        texts = {text_of(run(pcm, 16000, chunk_ms=c)[1]) for c in (5, 13, 20, 64)}
+        self.assertEqual(texts, {MSG})
+
+    def test_long_tone_is_a_carrier_not_characters(self):
+        rate = 16000
+        call = morse.tone_pcm16([(False, 300), (True, 3000), (False, 500)], rate, 1750, 0.5)
+        _, ev = run(call, rate, pitch_hz=1750)
+        self.assertEqual([e["kind"] for e in ev], ["carrier"])
+        self.assertAlmostEqual(ev[0]["duration_s"], 3.0, delta=0.03)
+        self.assertEqual(text_of(ev), "")
+        # a carrier after an identification ends the text before it
+        pcm = audio("DB0XX", 20, rate, 800, tail_ms=300) + morse.tone_pcm16([(True, 2000), (False, 400)], rate, 800, 0.5)
+        _, ev = run(pcm, rate)
+        self.assertEqual(text_of(ev), "DB0XX")
+        self.assertEqual(ev[-1]["kind"], "carrier")
+
+    def test_silence_and_noise_give_nothing(self):
+        for pcm in (bytes(32000), audio("", 20, 16000, noise=0.1, lead_ms=2000, tail_ms=0)):
+            with self.subTest(len(pcm)):
+                _, ev = run(pcm, 16000)
+                self.assertEqual([e for e in ev if e["kind"] == "char"], [])
+
+    def test_unknown_code_is_marked_not_guessed(self):
+        # "........." (9 dots) is no Morse character
+        t = morse.Timing(20)
+        plan = [(False, 300)]
+        for i in range(9):
+            plan += [(True, t.dot_ms), (False, t.element_gap_ms)]
+        plan += [(False, 200), (True, t.dash_ms), (False, 800)]       # dash sets the unit
+        _, ev = run(morse.tone_pcm16(plan, 16000, 700, 0.5), 16000)
+        chars = [e for e in ev if e["kind"] == "char"]
+        self.assertEqual([(c["text"], c["known"]) for c in chars], [("*", False), ("T", True)])
+        self.assertEqual(chars[0]["code"], "." * 9)
+
+    def test_goertzel(self):
+        pcm = morse.tone_pcm16([(True, 100)], 16000, 1000, 1.0, ramp_ms=0)
+        a = array.array("h")
+        a.frombytes(pcm)
+        self.assertAlmostEqual(goertzel_power(a, 16000, 1000), 1.0, delta=0.02)
+        self.assertLess(goertzel_power(a, 16000, 1500), 0.01)
+
+    def test_argument_checks(self):
+        for args, kw in (((44100,), {}), ((16000,), {"pitch_hz": 50}), ((16000,), {"pitch_hz": True}),
+                         ((16000,), {"carrier_s": 0}), ((16000,), {"pause_s": float("nan")})):
+            with self.subTest(kw), self.assertRaises(ValueError):
+                CwDecoder(*args, **kw)
+        d = CwDecoder(8000)
+        for bad in ([1, 2], b"\x00"):
+            with self.assertRaises(ValueError):
+                d.feed(0, bad)
+        with self.assertRaises(ValueError):
+            d.feed(float("inf"), b"")
+
+    def test_rx_only_imports(self):
+        tree = ast.parse((ROOT / "src/borg/ear/cw.py").read_text())
+        mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(mods, {"__future__", "math", "sys", "array", "borg.academy.morse"})
+
+
+if __name__ == "__main__":
+    unittest.main()
