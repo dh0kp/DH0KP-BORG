@@ -151,8 +151,11 @@ def measure(p_fwd_w, p_rev_w, *, freq_hz, cal, today: date, saturated) -> dict:
         g_lo, g_hi = max(0.0, g_meas - eps), min(1.0, g_meas + eps)
     s_lo, s_hi, s_pt = vswr(g_lo), vswr(g_hi), vswr(g_meas)
     wide = max(s_pt - s_lo, s_hi - s_pt) > SWR_TOLERANCE      # each side, VSWR is convex
+    capped = s_hi >= SWR_CAP                                 # "at least SWR_CAP" is no point value
+    if capped:
+        reasons.append(f"SWR reaches the display cap {SWR_CAP:g}: lower bound only")
     status = "valid"
-    if at_floor or below_cal or wide:
+    if at_floor or below_cal or wide or capped:
         status = "uncertain"
         if wide:
             reasons.append(f"directivity {cal['directivity_db']} dB limits the result: "

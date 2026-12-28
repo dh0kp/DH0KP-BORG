@@ -55,6 +55,15 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(r["status"], "uncertain")
         self.assertIsNone(r["vswr"])
 
+    def test_capped_swr_is_never_valid(self):
+        cal = dict(CAL, directivity_db=40.0)                 # band narrow, all three values capped
+        for rev in (9.9, 10.0):                             # open or disconnected antenna port
+            r = m(10.0, rev, cal=cal)
+            self.assertEqual(r["status"], "uncertain", rev)
+            self.assertIsNone(r["vswr"])
+            self.assertEqual(r["vswr_range"][1], M.SWR_CAP)
+            self.assertTrue(any("cap" in x for x in r["reasons"]))
+
     def test_low_directivity_makes_it_uncertain(self):
         cal = dict(CAL, directivity_db=20.0)
         r = m(9.0, 1.0, cal=cal)
