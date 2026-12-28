@@ -15,7 +15,7 @@ Feeds a synthetic signal (1 kHz tone bursts between silence) through
     plus the decimator's filter delay. Squelch open/close times add on top.
 
 No device is opened, nothing is played or transmitted. The numbers hold only
-for the machine and Python it ran on; run it on the station's Pi to get them
+for the machine and Python it ran on; run it on the station computer to get them
 there. It measures the chain alone, not capture, the browser or the network.
 """
 import argparse
