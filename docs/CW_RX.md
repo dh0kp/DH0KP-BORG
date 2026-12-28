@@ -5,9 +5,9 @@
 ## How it works
 1. **Tone level:** a Goertzel filter at the pitch, every 5 ms over a 10 ms window.
    - Without a given pitch, each 0.5 s is searched over 300–1200 Hz in 50 Hz steps. The search stops once one bin is at least 20 times the median of the range, which means a clear tone.
-   - Noise, speech without a clear tone and silence set no pitch. Nothing is decoded until a tone was found, so up to the first 0.5 s of a transmission can be lost.
+   - Noise, speech without a clear tone and silence set no pitch. Nothing is decoded until a tone was found. The 0.5 s before the window that gave the pitch is decoded as well, so a start that was too short to stand out on its own is not lost.
    - Once set, the pitch stays. A second signal on another pitch is not followed.
-2. **Key state:** an adaptive threshold between the noise floor and the peak, with hysteresis. A change counts once it held for two blocks in a row (10 ms). The tone must stand at least 14 dB above the noise floor (`min_snr_db`).
+2. **Key state:** an adaptive threshold between the noise floor and the peak, with hysteresis. A mark also needs the pitch to stand 6 dB above the mean of the bins 200 and 400 Hz to either side, and 3 dB to stay down. So broadband noise such as a squelch tail or static does not key, and marks under 12 ms are dropped as glitches. This costs five Goertzel filters per 5 ms. A change counts once it held for two blocks in a row (10 ms). The tone must stand at least 14 dB above the noise floor (`min_snr_db`).
 3. **Timing:**
    - Marks are split into two clusters, dots and dashes. The unit is (dash − dot) / 2, which cancels the constant lengthening of marks by the level window.
    - The unit comes from the current group first and only from earlier groups if the group has no dots and dashes. A change of speed between two transmissions, such as a repeater ID followed by an operator, is followed.
@@ -20,7 +20,7 @@
 {"kind": "word_gap", "t"}   {"kind": "pause", "t"}
 {"kind": "carrier", "t", "duration_s", "pitch_hz"}
 ```
-Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, the next word gap after 600 marks and spaces (the next character gap after 1200), or `flush()`. A group never ends inside a character. Only then are the unit and the gap clusters well known. A mark of `carrier_s` (1 s) or longer on the decoder's pitch is not a Morse element. It is reported as `carrier` and never turned into characters: a bare tone is not an identification.
+Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, the next word gap after 600 marks and spaces (the next character gap after 1200), or `flush()`. A group never ends inside a character. A forced close is marked in the `pause` event with `forced: true`; at a gap between characters also `word_gap: false`, and `text_of` adds no space there. Only then are the unit and the gap clusters well known. A mark of `carrier_s` (1 s) or longer on the decoder's pitch is not a Morse element. It is reported as `carrier` and never turned into characters: a bare tone is not an identification.
 - Only the decoder's own pitch is watched. A 1750 Hz tone call shows up as a carrier only in a decoder set to 1750 Hz, and the event's `pitch_hz` is that set pitch, not a measurement.
 - Telling Morse ID, tone call and carrier apart over several pitches therefore needs one decoder per pitch, or a separate tone detector. Neither is part of this PR.
 
@@ -30,6 +30,9 @@ Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, t
 Tests: `tests/test_ear_cw.py`. They render audio with `academy.morse.tone_pcm16` and decode it again:
 - 12, 15, 25 and 35 WPM, pitch 550–800 Hz estimated, at 8 and 16 kHz;
 - Farnsworth 18/10;
+- 250 ms of broadband noise after an ID within the same group, a squelch tail after digital silence: no extra character;
+- a pitch between the raster steps (625 Hz) in noise of about 3 dB SNR, found because the estimate averages 10 ms windows instead of one coherent 0.5 s window;
+- a forced close is marked (`forced`, `word_gap`);
 - a change of speed between two transmissions in one decoder, 12 → 35 and 35 → 12 WPM;
 - a pitch between the raster steps (625 Hz);
 - 1.5 s of noise before the tone does not fix a wrong pitch;

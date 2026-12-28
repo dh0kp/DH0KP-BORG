@@ -17,7 +17,8 @@ Steps:
    pitch; a key change counts once it held for two blocks in a row. Without a
    given pitch, each 0.5 s is searched over 300..1200 Hz (50 Hz steps) until
    one bin stands out clearly (TONAL x the median of the range); noise and
-   silence give no pitch, and nothing is decoded until a tone was found. Once
+   silence give no pitch, and nothing is decoded until a tone was found; the
+   0.5 s before the one that gave the pitch is decoded as well. Once
    set, the pitch stays: a second signal on another pitch is not followed.
 2. Key state from the level with an adaptive threshold (between the tracked
    noise floor and peak) and hysteresis; marks and spaces as durations.
@@ -36,7 +37,7 @@ pitch is watched: a 1750 Hz tone call is seen as a carrier only by a decoder
 set to 1750 Hz (`pitch_hz` in the event is that set pitch, not a measurement).
 
 Events (dicts): {"kind": "char", "t", "text", "code", "known", "wpm", "snr_db"},
-{"kind": "word_gap", "t"}, {"kind": "pause", "t"},
+{"kind": "word_gap", "t"}, {"kind": "pause", "t", "forced", "word_gap"},
 {"kind": "carrier", "t", "duration_s", "pitch_hz"}.
 `t` is the time of the start of the character in the caller's clock.
 Characters are emitted in groups: after a pause of `pause_s` (default 2 s), a
@@ -45,7 +46,14 @@ between characters after twice that), or flush(); only then are the unit and
 the gap clusters known well enough. Gaps between characters and between
 words are told apart by two clusters, so Farnsworth spacing works; with one
 cluster the standard 5 units apply (a single Farnsworth word then comes out
-letter by letter). A `{"kind": "pause", "t"}` event ends each group.
+letter by letter). A `{"kind": "pause", "t", "forced", "word_gap"}` event ends each group:
+forced is True when it was closed for MAX_GROUP and not after a real pause,
+word_gap is False when that happened at a gap between characters (inside a
+word; text_of() then adds no space).
+
+A mark only counts if the pitch also stands out against bins 200 and 400 Hz
+to either side (NARROW_ON, 6 dB), so broadband noise such as a squelch tail
+or static is not keyed; marks under MIN_MARK_S (12 ms) are dropped as glitches.
 `snr_db` is peak over noise floor in the filter band at the last block with
 the key down before the group closed, given for every character of the group;
 not a calibrated receiver SNR.
@@ -73,6 +81,10 @@ RATES = (8000, 16000)
 BLOCK_S = 0.005
 DEFAULT_UNIT_S = 1.2 / 20          # 20 WPM until dots and dashes were both seen
 PITCH_RANGE = (300, 1200, 50)
+NARROW_ON = 4.0                    # tone vs. mean of the side bins to key down
+NARROW_HOLD = 2.0                  # ... and to stay down
+SIDE_HZ = (-400, -200, 200, 400)
+MIN_MARK_S = 0.012                 # shorter marks are glitches, not elements
 TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
 MAX_GROUP = 600                    # marks and spaces after which a group is closed at the next gap
 
@@ -147,16 +159,20 @@ class CwDecoder:
         self._marks = []                 # recent mark durations (for the unit)
         self._pending = []               # [(t_start, on, duration)] since the last long pause
         self._last_snr = None
+        self._prev_space_start = None
+        self._probe_before = []          # the last 0.5 s that gave no pitch
 
     # -- level and key state --------------------------------------------------
     def _estimate_pitch(self, blocks):
         """Strongest pitch of the range, or None unless it clearly stands out (a tone):
         at least TONAL times the median of the range. Noise and silence give None."""
         lo, hi, step = PITCH_RANGE
-        x = array("h")
-        for b in blocks:
-            x.extend(b)
-        powers = [(goertzel_power(x, self.rate, f), f)
+        # Mean power over 10 ms windows (not one coherent 0.5 s window): each bin is then
+        # about 100 Hz wide, so a pitch between two steps of the raster is still found.
+        windows = [blocks[i] + blocks[i + 1] for i in range(0, len(blocks) - 1, 2)]
+        if not windows:
+            return None
+        powers = [(sum(goertzel_power(w, self.rate, f) for w in windows) / len(windows), f)
                   for f in range(lo, min(hi, self.rate // 2 - 100) + 1, step)]
         best_p, best = max(powers)
         median = sorted(p for p, _ in powers)[len(powers) // 2]
@@ -165,7 +181,13 @@ class CwDecoder:
         return best
 
     def _process_block(self, t, x, out):
-        p = goertzel_power(self._prev + x, self.rate, self.pitch_hz)   # 10 ms window, 5 ms hop
+        w = self._prev + x                                   # 10 ms window, 5 ms hop
+        p = goertzel_power(w, self.rate, self.pitch_hz)
+        # Narrow-band check: a tone stands out against bins 200 and 400 Hz to either side;
+        # broadband noise (a squelch tail, static) does not.
+        side = [goertzel_power(w, self.rate, self.pitch_hz + d) for d in SIDE_HZ
+                if 100 <= self.pitch_hz + d <= self.rate / 2 - 100]
+        side_mean = sum(side) / len(side) if side else 0.0
         self._prev = x
         if self._floor is None:
             self._floor = p
@@ -179,7 +201,8 @@ class CwDecoder:
         floor = max(self._floor, 1e-10)
         mid = math.sqrt(floor * self._peak)                # geometric middle
         strong = self._peak > floor * self.min_snr
-        raw = strong and p > (mid if not self._on else math.sqrt(floor * mid))
+        narrow = p > (NARROW_ON if not self._on else NARROW_HOLD) * side_mean
+        raw = strong and narrow and p > (mid if not self._on else math.sqrt(floor * mid))
         if raw:
             self._last_snr = 10 * math.log10(self._peak / floor)
         if self._run_start is None:
@@ -191,19 +214,28 @@ class CwDecoder:
         elif self._cand is None:
             self._cand = t
         elif t - self._cand >= BLOCK_S * 0.5:          # second block in a row
-            self._end_run(self._cand, out)
-            self._on, self._run_start, self._cand = raw, self._cand, None
+            start = self._end_run(self._cand, out)
+            self._on, self._run_start, self._cand = raw, start, None
         if not self._on and self._pending and t - self._run_start >= self.pause_s:
             self._close(out)
 
     def _end_run(self, t_end, out):
+        """End the current run at t_end; returns the start time of the next run."""
         dur = t_end - self._run_start
+        if self._on and dur < MIN_MARK_S:
+            # a glitch, no element: drop it and let the space before it go on
+            if self._pending and not self._pending[-1][1]:
+                start = self._pending.pop()[0]
+                return start
+            return self._prev_space_start if self._prev_space_start is not None else t_end
+        if not self._on:
+            self._prev_space_start = self._run_start
         if self._on:
             if dur >= self.carrier_s:
                 self._close(out)
                 out.append({"kind": "carrier", "t": round(self._run_start, 3),
                             "duration_s": round(dur, 3), "pitch_hz": self.pitch_hz})
-                return
+                return t_end
             self._marks = (self._marks + [dur])[-64:]
             self._pending.append((self._run_start, True, dur))
         elif self._pending:
@@ -212,10 +244,14 @@ class CwDecoder:
             # inside one. At MAX_GROUP a word gap (>= 5 units), at 2 x MAX_GROUP any gap
             # between characters (>= 2 units).
             n, u = len(self._pending), self.unit_s
-            if (n >= MAX_GROUP and dur >= 5 * u) or (n >= 2 * MAX_GROUP and dur >= 2 * u):
-                self._close(out)
+            if n >= MAX_GROUP and dur >= 5 * u:
+                self._close(out, forced=True)
+            elif n >= 2 * MAX_GROUP and dur >= 2 * u:
+                self._close(out, forced=True, word_gap=False)
 
     # -- timing --------------------------------------------------------------
+        return t_end
+
     def _timing(self, marks=None):
         """(unit, bias) from the marks of the current group if they hold dots and dashes,
         else from the recent marks of earlier groups, else the 20 WPM default.
@@ -236,8 +272,9 @@ class CwDecoder:
     def unit_s(self) -> float:
         return self._timing()[0]
 
-    def _close(self, out):
-        """Classify everything since the last long pause and emit it."""
+    def _close(self, out, forced=False, word_gap=True):
+        """Classify everything since the last long pause and emit it. forced: closed for
+        MAX_GROUP, not after a pause; word_gap False: closed inside a word."""
         items = self._pending
         while items and not items[-1][1]:            # trailing space is the pause itself
             items = items[:-1]
@@ -279,7 +316,8 @@ class CwDecoder:
                             "known": known, "wpm": wpm, "snr_db": snr})
             if gap_t is not None:
                 out.append({"kind": "word_gap", "t": round(gap_t, 3)})
-        out.append({"kind": "pause", "t": round(items[-1][0] + items[-1][2], 3)})
+        out.append({"kind": "pause", "t": round(items[-1][0] + items[-1][2], 3),
+                    "forced": forced, "word_gap": word_gap})
 
     # -- input ---------------------------------------------------------------
     def _blocks(self, out):
@@ -299,10 +337,14 @@ class CwDecoder:
 
     def _pitch_from_probe(self, out):
         self.pitch_hz = self._estimate_pitch([b for _, b in self._pitch_probe])
-        if self.pitch_hz is None:        # no clear tone yet: look at the next 0.5 s
+        if self.pitch_hz is None:        # no clear tone yet: keep it, look at the next 0.5 s
+            self._probe_before = self._pitch_probe
             self._pitch_probe = []
             return
-        for pt, pb in self._pitch_probe:
+        # The 0.5 s before may already hold the start of the transmission (too little of
+        # it to stand out): decode it too, so the first character is not lost.
+        backlog, self._probe_before = self._probe_before + self._pitch_probe, []
+        for pt, pb in backlog:
             self._process_block(pt, pb, out)
         self._pitch_probe = []
 
@@ -323,8 +365,8 @@ class CwDecoder:
             self._pitch_from_probe(out)
         if self._run_start is not None and self._t is not None:
             if self._cand is not None:
-                self._end_run(self._cand, out)
-                self._on, self._run_start, self._cand = not self._on, self._cand, None
+                start = self._end_run(self._cand, out)
+                self._on, self._run_start, self._cand = not self._on, start, None
             self._end_run(self._t, out)
             self._run_start = None
         self._close(out)
@@ -337,7 +379,8 @@ def text_of(events) -> str:
     for ev in events:
         if ev["kind"] == "char":
             cur += ev["text"]
-        elif cur and ev["kind"] in ("word_gap", "pause", "carrier"):
+        elif cur and (ev["kind"] in ("word_gap", "carrier")
+                      or (ev["kind"] == "pause" and ev.get("word_gap", True))):
             words.append(cur)
             cur = ""
     if cur:

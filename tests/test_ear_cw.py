@@ -82,6 +82,30 @@ class CwTests(unittest.TestCase):
                 ev = out + d.flush()
                 self.assertEqual(text_of(ev), " ".join([word] * n))
 
+    def test_squelch_tail_after_an_id_gives_no_character(self):
+        # FM: digital silence after the ID, then 250 ms of broadband noise (squelch tail),
+        # within the 2 s of the same group.
+        rate = 16000
+        r = random.Random(5)
+        tail = array.array("h", [max(-32768, min(32767, int(r.gauss(0, 0.3 * 32767))))
+                                 for _ in range(rate // 4)]).tobytes()
+        pcm = audio("DB0SE", 20, rate, 700, tail_ms=600) + tail + bytes(rate * 2)
+        _, ev = run(pcm, rate)
+        self.assertEqual(text_of(ev), "DB0SE")
+        self.assertEqual([e for e in ev if e["kind"] == "carrier"], [])
+
+    def test_pitch_between_the_raster_in_noise(self):
+        d, ev = run(audio(MSG, 20, 8000, 625, noise=0.25, seed=11), 8000)
+        self.assertIn(d.pitch_hz, (600, 650))
+        self.assertEqual(text_of(ev), MSG)
+
+    def test_forced_close_is_marked(self):
+        d = CwDecoder(16000, 700)
+        ev = d.feed(0, audio(" ".join(["TESTS"] * 60), 30, 16000)) + d.flush()
+        pauses = [e for e in ev if e["kind"] == "pause"]
+        self.assertTrue(pauses[0]["forced"] and pauses[0]["word_gap"])
+        self.assertFalse(pauses[-1]["forced"])
+
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
         self.assertEqual(text_of(ev), MSG)
