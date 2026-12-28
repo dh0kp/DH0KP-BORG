@@ -46,6 +46,7 @@ class Reconnecting:
         self._open, self.min_delay_s, self.max_delay_s = open_source, min_delay_s, max_delay_s
         self._clock, self._log = clock, log
         self._stop = threading.Event()
+        self._lock = threading.Lock()   # stop() vs. installing a newly opened source
         self._src = None
         self.state = "closed"
         self.reconnects = 0          # successful reopens after a failure
@@ -71,6 +72,8 @@ class Reconnecting:
             self._src = None
 
     def _fail(self, e: OSError):
+        if self._stop.is_set():
+            raise Stopped()
         self.last_error = f"{type(e).__name__}: {e}"
         if self._down_since is None:
             self._down_since = self._clock()
@@ -94,18 +97,21 @@ class Reconnecting:
                 self.failed_attempts += 1
                 self._fail(e)
                 continue
-            if self._stop.is_set():          # stopped while opening: do not keep it
+            with self._lock:
+                stopped = self._stop.is_set()
+                if not stopped:
+                    self._src = src
+                    self.state = "open"
+            if stopped:                      # stopped while opening: do not keep it
                 close = getattr(src, "close", None)
                 if close:
                     close()
                 raise Stopped()
-            self._src = src
             if self._down_since is not None:
                 self.reconnects += 1
                 if self._log:
                     self._log(f"capture back after {self._clock() - self._down_since:.1f} s")
                 self._down_since = None
-            self.state = "open"
 
     def read(self) -> bytes:
         while True:
@@ -116,18 +122,20 @@ class Reconnecting:
             try:
                 frame = src.read()
             except OSError as e:
-                if self._stop.is_set():      # e.g. EBADF: stop() closed it under us
-                    raise Stopped()
-                self._close()
+                with self._lock:
+                    if self._stop.is_set():  # e.g. EBADF: stop() closed it under us
+                        raise Stopped()
+                    self._close()
                 self._fail(e)
                 continue
             self._delay = self.min_delay_s
             return frame
 
     def stop(self):
-        self._stop.set()
-        self._close()
-        self.state = "stopped"
+        with self._lock:
+            self._stop.set()
+            self._close()
+            self.state = "stopped"
 
     def close(self):
         self.stop()

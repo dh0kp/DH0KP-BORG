@@ -383,6 +383,10 @@ def handler(hub, tx=None):
     return H
 
 
+def _card_missing(e: Exception) -> bool:
+    return str(e).startswith("no sound card with id")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     src = ap.add_mutually_exclusive_group(required=True)
@@ -414,7 +418,9 @@ def main(argv=None) -> int:
             a.device = cards.capture_path(a.card_id, a.pcm_device)
             print(f"rx_monitor: card {a.card_id} -> {a.device}", flush=True)
         except cards.CardError as e:
-            if not a.reconnect:
+            # Only a missing card is worth waiting for; a bad id, device number or an
+            # ambiguous id never fixes itself.
+            if not (a.reconnect and _card_missing(e)):
                 ap.error(str(e))
             print(f"rx_monitor: {e}; waiting for it (--reconnect)", file=sys.stderr, flush=True)
     if a.test_tone:
@@ -425,6 +431,8 @@ def main(argv=None) -> int:
             try:
                 dev = cards.capture_path(a.card_id, a.pcm_device) if a.card_id else a.device
             except cards.CardError as e:      # card not back yet: retried like a failed open
+                if not _card_missing(e):
+                    raise
                 raise OSError(errno.ENODEV, str(e)) from e
             return Capture(dev, RATE, 1, PERIOD)
         source = Reconnecting(open_capture, log=lambda m: print(f"rx_monitor: {m}", file=sys.stderr, flush=True))
@@ -450,7 +458,8 @@ def main(argv=None) -> int:
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"RX monitor on http://127.0.0.1:{a.port}/ ({a.device or 'test tone'})", flush=True)
+    what = "test tone" if a.test_tone else a.device or f"waiting for card {a.card_id}"
+    print(f"RX monitor on http://127.0.0.1:{a.port}/ ({what})", flush=True)
     capture.join()                       # returns only when the capture failed
     if tx is not None:
         tx.abort("receive stopped")

@@ -130,6 +130,32 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual(waits, [0.5, 1, 2, 4])
         self.assertEqual(r._delay, 0.5)                        # reset after a good read
 
+    def test_stop_while_opening_does_not_keep_the_source(self):
+        r = None
+        made = []
+
+        class Src:
+            closed = False
+
+            def read(self):
+                return b"x"
+
+            def close(self):
+                self.closed = True
+
+        def opener():
+            s = Src()
+            made.append(s)
+            r.stop()                                           # stop lands right after the open
+            return s
+        r = Reconnecting(opener)
+        with self.assertRaises(Stopped):
+            r.read()
+        self.assertTrue(made[0].closed)
+        self.assertEqual(r.health()["state"], "stopped")
+        with self.assertRaises(Stopped):                       # and stays stopped
+            r.read()
+
     def test_bugs_are_not_retried(self):
         class Bad:
             def read(self):
