@@ -77,6 +77,7 @@ from array import array
 
 from borg.academy.morse import MorseError, decode as _decode_code
 
+DECODER_VERSION = "1"              # bump when the output of a given input changes
 RATES = (8000, 16000)
 BLOCK_S = 0.005
 DEFAULT_UNIT_S = 1.2 / 20          # 20 WPM until dots and dashes were both seen

@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/rx-decode-event.v1.schema.json",
+  "title": "BORG RX decode event v1 (ADR-0018, #20)",
+  "description": "One CW decode of one squelch segment. Always a candidate: decoded text is never an identification. Radio fields only from a named configuration, else null. Checked by borg.ear.events.validate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "event_id",
+    "kind",
+    "status",
+    "utc_start",
+    "segment_id",
+    "origin",
+    "radio",
+    "result",
+    "quality"
+  ],
+  "properties": {
+    "format": {
+      "const": "borg.rx-decode-event"
+    },
+    "version": {
+      "const": "1"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "const": "cw_decode"
+    },
+    "status": {
+      "const": "candidate"
+    },
+    "utc_start": {
+      "type": "string",
+      "pattern": "Z$"
+    },
+    "segment_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "decoder",
+        "decoder_version"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decoder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decoder_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "radio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "radio_id",
+        "channel_id",
+        "frequency_hz",
+        "mode",
+        "config_source"
+      ],
+      "properties": {
+        "radio_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "channel_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "config_source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "frequency_hz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "chars",
+        "wpm",
+        "pitch_hz",
+        "snr_db"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "wpm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "pitch_hz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "snr_db": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "chars": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "code",
+              "known",
+              "offset_s",
+              "masked_start",
+              "uncertain_start"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[.-]+$"
+              },
+              "known": {
+                "type": "boolean"
+              },
+              "offset_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "masked_start": {
+                "type": "boolean"
+              },
+              "uncertain_start": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unknown_chars",
+        "uncertain_start",
+        "masked_marks",
+        "frames_lost",
+        "carriers"
+      ],
+      "properties": {
+        "uncertain_start": {
+          "type": "boolean"
+        },
+        "unknown_chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "masked_marks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frames_lost": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "carriers": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
