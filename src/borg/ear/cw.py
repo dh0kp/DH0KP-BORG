@@ -159,7 +159,8 @@ class CwDecoder:
         self._cand = None                # (state, time) of a change not yet confirmed
         self._run_start = None
         self._marks = []                 # recent mark durations (for the unit)
-        self._last_masked = None         # time of the last loud broadband block
+        self._recent_up = []             # [(t, mean square)] of the last key-up windows
+        self._pre_ms = 0.0               # loudest key-up window just before the current mark
         self._masked = set()             # starts of marks whose beginning was masked
         self._pending = []               # [(t_start, on, duration)] since the last long pause
         self._last_snr = None
@@ -222,11 +223,11 @@ class CwDecoder:
         raw = strong and narrow and p > (mid if not self._on else math.sqrt(floor * mid))
         if raw:
             self._last_snr = 10 * math.log10(self._peak / floor)
-        elif len(w) and sum(v * v for v in w) / (len(w) * 1073741824.0) > self._peak / 2:
-            # Key up, but the window is at least as loud as the tone at its peak (a sine of
-            # power p has a mean square of p / 2): loud sound such as a squelch crash
-            # masks the pitch here.
-            self._last_masked = t
+        elif len(w):
+            # Key up: keep the loudness of the window. Whether it masked the start of the
+            # next mark is decided once that mark's own tone level is known.
+            ms = sum(v * v for v in w) / (len(w) * 1073741824.0)
+            self._recent_up = (self._recent_up + [(t, ms)])[-int(MASK_GAP_S / BLOCK_S) - 2:]
         if self._run_start is None:
             self._run_start, self._on = t, raw
             return
@@ -238,8 +239,9 @@ class CwDecoder:
         elif t - self._cand >= BLOCK_S * 0.5:          # second block in a row
             start = self._end_run(self._cand, out)
             self._on, self._run_start, self._cand = raw, start, None
-            if raw and self._last_masked is not None and start - self._last_masked <= MASK_GAP_S:
-                self._masked.add(start)       # its true start is hidden: it may be longer
+            if raw:
+                self._pre_ms = max([ms for tu, ms in self._recent_up
+                                    if start - tu <= MASK_GAP_S] or [0.0])
         if not self._on and self._pending and t - self._run_start >= self.pause_s:
             self._close(out)
 
@@ -260,7 +262,13 @@ class CwDecoder:
                 out.append({"kind": "carrier", "t": round(self._run_start, 3),
                             "duration_s": round(dur, 3), "pitch_hz": self.pitch_hz})
                 return t_end
-            if self._run_start not in self._masked:          # a cut mark gives no timing
+            # Masked start: just before the mark, a key-up window was at least as loud as
+            # this tone (a sine of power p has a mean square of p / 2), e.g. a squelch
+            # crash. The tone's peak is known here, so noise before the first tone does not
+            # count: steady noise or a whine is quieter than the tone that keys through it.
+            if self._pre_ms >= self._peak / 2:
+                self._masked.add(self._run_start)
+            else:                                            # a cut mark gives no timing
                 self._marks = (self._marks + [dur])[-64:]
             self._pending.append((self._run_start, True, dur))
         elif self._pending:

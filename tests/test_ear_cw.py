@@ -109,7 +109,7 @@ class CwTests(unittest.TestCase):
     def test_squelch_crash_hides_the_start_of_the_first_dash(self):
         # Modelled on a real repeater ID (not stored): a faint 1 kHz whine of the sound card
         # in silence, then the squelch crash: a thump below the pitch range, clipped at
-        # first and down to about the tone's level after 0.3 s. Under it the first
+        # first and still a little louder than the tone after 0.3 s (as recorded). Under it the first
         # 0.08 s of the first dash of "D" are missing; 0.1 s of it is seen, as recorded.
         import math
         rate, lead = 16000, 0.46          # tone from 0.68 s, crash 0.46..0.76 s
@@ -122,7 +122,7 @@ class CwTests(unittest.TestCase):
         for i in range(c0, c0 + int(0.3 * rate)):                  # tone gone under it
             k = (i - c0) / rate
             x[i] = 30 * math.sin(2 * math.pi * 1000 * i / rate) \
-                + 1.5 * 32767 * math.exp(-k / 0.1) * math.sin(2 * math.pi * 120 * k)
+                + 1.5 * 32767 * math.exp(-k / 0.33) * math.sin(2 * math.pi * 120 * k)
         pcm = array.array("h", [max(-32768, min(32767, int(v))) for v in x]).tobytes()
         d, ev = run(pcm, rate)
         self.assertEqual(d.pitch_hz, 800)                      # not the 1 kHz whine
@@ -130,6 +130,21 @@ class CwTests(unittest.TestCase):
         chars = [e for e in ev if e["kind"] == "char"]
         self.assertTrue(chars[0].get("masked_start"))          # D: only its end was seen
         self.assertFalse(any(e.get("masked_start") for e in chars[1:]))
+
+    def test_no_masked_start_from_steady_noise_or_a_whine(self):
+        import math
+        rate = 16000
+        whine = array.array("h")
+        whine.frombytes(audio("DB0SE", 20, rate, 800, lead_ms=1000))
+        whine = array.array("h", [int(v + 30 * math.sin(2 * math.pi * 1000 * i / rate))
+                                  for i, v in enumerate(whine)]).tobytes()
+        before = audio("", 20, rate, noise=0.05, lead_ms=1500, tail_ms=0, seed=3) + \
+            audio(MSG, 20, rate, 750, noise=0.05, seed=4)
+        for pcm, r in ((whine, rate), (before, rate), (audio(MSG, 20, 8000, noise=0.25), 8000),
+                       (audio(MSG, 20, rate, noise=0.1, seed=7), rate),
+                       (audio(MSG, 20, 8000, 625, noise=0.25, seed=11), 8000)):
+            _, ev = run(pcm, r)
+            self.assertEqual([e["text"] for e in ev if e.get("masked_start")], [])
 
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
