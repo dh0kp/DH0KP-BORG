@@ -219,6 +219,48 @@ class LevelTests(unittest.TestCase):
         self.assertNotIn("DB0XX", logged)                  # never in the level log
         self.assertNotIn('"cw"', logged)
 
+    @staticmethod
+    def _cw_hub(squelch=None):
+        from borg.academy import morse
+        from borg.audio.rxchain import RxChain
+        pcm = morse.tone_pcm16([(False, 500)] + morse.keying_plan("DB0XX", morse.Timing(20))
+                               + [(False, 2500)], 16000, 800, 0.5)
+        hub = M.Hub(None, None, RxChain(in_rate=16000, channels=1, out_rate=16000,
+                                         squelch=squelch), cw=True)
+        frames = [pcm[i:i + 2048] for i in range(0, len(pcm), 2048)]
+        return hub, frames
+
+    def _feed(self, hub, frames):
+        for i, fr in enumerate(frames):
+            hub._cw_step(bool(hub.chain.push(i * 1024 / 16000, fr)))
+        hub.chain.flush()
+        hub._cw_step(True)
+
+    def test_cw_no_candidate_from_a_dropped_burst(self):
+        from borg.audio.segment import SquelchConfig
+        hub, frames = self._cw_hub(SquelchConfig(min_s=10.0))   # the ~3 s ID is "too short"
+        self._feed(hub, frames)
+        self.assertTrue(hub.chain.dropped_ids)
+        self.assertEqual(hub.snapshot()["cw"]["decoded"], [])
+
+    def test_cw_error_stops_cw_only(self):
+        from unittest import mock
+        hub, frames = self._cw_hub()
+        with mock.patch.object(M.CwDecoder, "feed", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self._feed(hub, frames)
+        cw = hub.snapshot()["cw"]
+        self.assertEqual(cw["error"], "RuntimeError: boom")
+        self.assertEqual(cw["decoded"], [])
+        self.assertEqual(hub.chain.segment_count, 1)           # the squelch went on
+        self.assertIsNone(hub.chain_error)
+
+    def test_cw_result_counts_lost_frames(self):
+        hub, frames = self._cw_hub()
+        self._feed(hub, frames)
+        d = hub.snapshot()["cw"]["decoded"]
+        self.assertEqual([(x["text"], x["frames_lost"]) for x in d], [("DB0XX", 0)])
+
     def test_cw_needs_squelch(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             M.main(["--test-tone", "--cw"])

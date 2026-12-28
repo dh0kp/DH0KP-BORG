@@ -57,6 +57,10 @@ RX only: no device, no storage, no TX path.
 ## In the RX monitor
 `tools/rx_monitor.py --squelch --cw` feeds the frames of each squelch segment into its own decoder, so the pitch is estimated per segment. The input is 16 kHz from the RX chain, taken from a fanout consumer named `cw`. `/status` and the page show the last 5 decoded segments with their text, WPM, pitch and the count of unknown characters, marked as **unconfirmed candidates**. Speech can give characters too.
 
+Each result also gives `frames_lost`: frames that the `cw` consumer lost in that segment, so a text with gaps is marked. A burst that the chain drops as too short (`dropped_ids`) gives no candidate. The decoder runs in the RX chain's thread. On the station computer (x86_64, Celeron N3050) it took 0.55 s of CPU for 11.4 s of 16 kHz audio with a tone (load 0.05). Next to the chain's own p99 load of 0.26 from `tools/rx_bench.py` this leaves room. An error in it stops CW only: squelch and segments go on, and `/status` shows it under `cw.error`.
+
 The text stays in memory only. It is not written to the `--log` level log and not stored anywhere, following the #17/#20 policy.
 
 A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a repeater ID, the squelch stays open for the whole ID. For CW keyed by switching the carrier on and off, a gap longer than the squelch hang time (0.5 s) splits the text into two segments.
+
+**Gate.** Decoding a live channel with `--cw` is automatic processing of received signals, and speech segments are decoded too. #20 asks for a separate RX/processing release under #30/#17 for that in live operation. This is an operator contract, not a legal requirement. The code is stage A. A station run with `--cw` needs that release, stays in memory only and stores no text or audio.

@@ -40,13 +40,12 @@ from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
-
-CW_KEEP = 5                    # decoded segments shown; in memory only, never logged
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
+CW_KEEP = 5                    # decoded segments shown; in memory only, never logged
 RESYNC_S = 2.0          # well above the squelch hang time (0.5 s)
 CLIP = 32000
 # The page has inline script and style and no third-party content; it may only talk to itself.
@@ -76,7 +75,8 @@ class Hub:
         # for /status only and never written to the level log.
         self.cw = bool(cw and chain is not None)
         self.cw_results = []
-        self._cw_dec, self._cw_tag, self._cw_events = None, None, []
+        self._cw_dec, self._cw_tag, self._cw_events, self._cw_gap = None, None, [], 0
+        self.cw_error = None
         if self.cw:
             chain.fanout.add("cw", maxlen=2000)
         self.listeners: list[queue.Queue] = []
@@ -100,13 +100,25 @@ class Hub:
         st = dict(self.status)
         if self.cw:          # added here, not to self.status: the level log never gets the text
             st["cw"] = {"note": "candidates, not confirmed; speech can give characters too",
-                        "decoded": list(self.cw_results)}
+                        "decoded": list(self.cw_results), "error": self.cw_error}
         health = getattr(self.source, "health", None)
         if health is not None:
             st["source"] = health()
             if st["source"].get("state") != "open":   # no stale levels during an outage
                 st.update(peak_dbfs=None, rms_dbfs=None)
         return st
+
+    def _cw_step(self, segment_ended):
+        """Run CW on what the chain gave. A CW error stops CW only: squelch and segments
+        go on in this thread, and the error shows on /status."""
+        if not self.cw or self.cw_error is not None:
+            return
+        try:
+            self._cw_drain(segment_ended)
+        except Exception as e:
+            self.cw_error = f"{type(e).__name__}: {e}"
+            self._cw_dec, self._cw_events, self._cw_tag = None, [], None
+            print(f"rx_monitor: CW stopped: {self.cw_error}", file=sys.stderr, flush=True)
 
     def _cw_drain(self, segment_ended):
         rate = self.chain.out_rate
@@ -115,6 +127,7 @@ class Hub:
                 self._cw_finish()
                 self._cw_tag = it.tag
                 self._cw_dec = CwDecoder(rate) if rate in (8000, 16000) else None
+            self._cw_gap += it.gap_before          # frames lost to this consumer
             if self._cw_dec is not None:
                 self._cw_events += self._cw_dec.feed(it.t, it.frame)
         if segment_ended:
@@ -125,13 +138,15 @@ class Hub:
             return
         ev = self._cw_events + self._cw_dec.flush()
         chars = [e for e in ev if e["kind"] == "char"]
-        if chars:
+        # A burst the chain dropped as too short is no segment: no candidate from it.
+        if chars and self._cw_tag not in self.chain.dropped_ids:
             self.cw_results = (self.cw_results + [{
                 "segment": self._cw_tag, "start": round(chars[0]["t"], 2), "text": text_of(ev)[:200],
                 "unknown": sum(not c["known"] for c in chars), "wpm": chars[-1]["wpm"],
                 "pitch_hz": self._cw_dec.pitch_hz,
-                "carriers": sum(e["kind"] == "carrier" for e in ev)}])[-CW_KEEP:]
-        self._cw_dec, self._cw_events, self._cw_tag = None, [], None
+                "carriers": sum(e["kind"] == "carrier" for e in ev),
+                "frames_lost": self._cw_gap}])[-CW_KEEP:]
+        self._cw_dec, self._cw_events, self._cw_tag, self._cw_gap = None, [], None, 0
 
     def _squelch_status(self):
         h = self.chain.health()        # read from another thread: values may be a frame apart
@@ -149,12 +164,10 @@ class Hub:
                 item = self.chain_q.get()
                 if item is None:
                     self.chain.flush()
-                    if self.cw:
-                        self._cw_drain(True)
+                    self._cw_step(True)
                     return
                 ended = self.chain.push(*item)
-                if self.cw:
-                    self._cw_drain(bool(ended))
+                self._cw_step(bool(ended))
         except Exception as e:          # report it; the capture and the listeners go on
             self.chain_error = f"{type(e).__name__}: {e}"
             print(f"rx_monitor: RX chain stopped: {self.chain_error}", file=sys.stderr, flush=True)
