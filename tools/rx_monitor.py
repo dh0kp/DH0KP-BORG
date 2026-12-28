@@ -7,6 +7,7 @@
     python3 tools/rx_monitor.py --test-tone             # no device: a 700 Hz test signal
     ... --squelch                                       # also run the RX chain (#9): squelch, segments
     ... --reconnect                                     # reopen the card after it was pulled (RX only)
+    ... --squelch --cw                                  # also decode CW per segment (#20), candidates only
     ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
 
 Without --tx-serial and --tx-device it is receive only. With them the page gets
@@ -38,6 +39,9 @@ from borg.audio.alsa_capture import Capture  # noqa: E402
 from borg.audio import cards  # noqa: E402
 from borg.audio.rxchain import RxChain  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
+from borg.ear.cw import CwDecoder, text_of  # noqa: E402
+
+CW_KEEP = 5                    # decoded segments shown; in memory only, never logged
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
@@ -65,8 +69,16 @@ def level(pcm: bytes) -> tuple[float, float, int]:
 class Hub:
     """One capture thread, any number of listeners, and a level summary per second."""
 
-    def __init__(self, source, log_path=None, chain=None):
+    def __init__(self, source, log_path=None, chain=None, cw=False):
         self.source, self.log_path, self.chain = source, log_path, chain
+        # CW (#20): one decoder per squelch segment, fed from a fanout consumer. The
+        # decoded text is a candidate (speech can give characters too), kept in memory
+        # for /status only and never written to the level log.
+        self.cw = bool(cw and chain is not None)
+        self.cw_results = []
+        self._cw_dec, self._cw_tag, self._cw_events = None, None, []
+        if self.cw:
+            chain.fanout.add("cw", maxlen=2000)
         self.listeners: list[queue.Queue] = []
         self.lock = threading.Lock()
         self.status = {"peak_dbfs": None, "rms_dbfs": None, "clipped": 0, "overruns": 0,
@@ -86,12 +98,40 @@ class Hub:
     def snapshot(self) -> dict:
         """The status for /status, with the source's live health (also during an outage)."""
         st = dict(self.status)
+        if self.cw:          # added here, not to self.status: the level log never gets the text
+            st["cw"] = {"note": "candidates, not confirmed; speech can give characters too",
+                        "decoded": list(self.cw_results)}
         health = getattr(self.source, "health", None)
         if health is not None:
             st["source"] = health()
             if st["source"].get("state") != "open":   # no stale levels during an outage
                 st.update(peak_dbfs=None, rms_dbfs=None)
         return st
+
+    def _cw_drain(self, segment_ended):
+        rate = self.chain.out_rate
+        while (it := self.chain.fanout.get("cw")) is not None:
+            if it.tag != self._cw_tag:              # a new segment: a new decoder
+                self._cw_finish()
+                self._cw_tag = it.tag
+                self._cw_dec = CwDecoder(rate) if rate in (8000, 16000) else None
+            if self._cw_dec is not None:
+                self._cw_events += self._cw_dec.feed(it.t, it.frame)
+        if segment_ended:
+            self._cw_finish()
+
+    def _cw_finish(self):
+        if self._cw_dec is None:
+            return
+        ev = self._cw_events + self._cw_dec.flush()
+        chars = [e for e in ev if e["kind"] == "char"]
+        if chars:
+            self.cw_results = (self.cw_results + [{
+                "segment": self._cw_tag, "start": round(chars[0]["t"], 2), "text": text_of(ev)[:200],
+                "unknown": sum(not c["known"] for c in chars), "wpm": chars[-1]["wpm"],
+                "pitch_hz": self._cw_dec.pitch_hz,
+                "carriers": sum(e["kind"] == "carrier" for e in ev)}])[-CW_KEEP:]
+        self._cw_dec, self._cw_events, self._cw_tag = None, [], None
 
     def _squelch_status(self):
         h = self.chain.health()        # read from another thread: values may be a frame apart
@@ -109,8 +149,12 @@ class Hub:
                 item = self.chain_q.get()
                 if item is None:
                     self.chain.flush()
+                    if self.cw:
+                        self._cw_drain(True)
                     return
-                self.chain.push(*item)
+                ended = self.chain.push(*item)
+                if self.cw:
+                    self._cw_drain(bool(ended))
         except Exception as e:          # report it; the capture and the listeners go on
             self.chain_error = f"{type(e).__name__}: {e}"
             print(f"rx_monitor: RX chain stopped: {self.chain_error}", file=sys.stderr, flush=True)
@@ -230,6 +274,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
+<p id="cw" hidden>CW-Kandidaten <small>(unbestätigt; auch Sprache kann Zeichen ergeben)</small>: <span id="cwt">–</span></p>
 <p id="sq" hidden>Squelch: <b id="sqs">–</b> · Durchgänge <span id="sqn">0</span> · Letzter: <span id="sql">–</span> <small>(Energie-Squelch, Schwellen nicht gemessen)</small></p>
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
@@ -296,7 +341,7 @@ setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=s.cw.decoded.length?s.cw.decoded.slice().reverse().map(d=>d.text+' ('+d.wpm+' WPM, '+d.pitch_hz+' Hz'+(d.unknown?', '+d.unknown+' unbekannt':'')+')').join(' · '):'–';}if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
@@ -399,6 +444,9 @@ def main(argv=None) -> int:
     ap.add_argument("--reconnect", action="store_true",
                     help="reopen the capture after a failure (card pulled), with growing delay; "
                          "receive only, not with --tx-serial")
+    ap.add_argument("--cw", action="store_true",
+                    help="with --squelch: decode CW per segment (#20); shown on /status as unconfirmed "
+                         "candidates, kept in memory only, never logged")
     ap.add_argument("--squelch", action="store_true",
                     help="also run the RX chain (#9): energy squelch and segments on /status; "
                          "placeholder thresholds, not measured")
@@ -407,6 +455,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if bool(a.tx_serial) != bool(a.tx_device):
         ap.error("TX needs both --tx-serial and --tx-device")
+    if a.cw and not a.squelch:
+        ap.error("--cw needs --squelch (it decodes squelch segments)")
     if a.reconnect and a.tx_serial:
         ap.error("--reconnect is receive only: with TX a capture failure stops TX and the monitor")
     if a.reconnect and a.test_tone:
@@ -439,7 +489,7 @@ def main(argv=None) -> int:
     else:
         source = Capture(a.device, RATE, 1, PERIOD)
     chain = RxChain(in_rate=RATE, channels=1, out_rate=16000) if a.squelch else None
-    hub = Hub(source, a.log, chain)
+    hub = Hub(source, a.log, chain, cw=a.cw)
     capture = threading.Thread(target=hub.run, daemon=True)
     capture.start()
     tx = None

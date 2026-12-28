@@ -184,6 +184,45 @@ class LevelTests(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             M.main(["--test-tone", "--reconnect"])
 
+    def test_cw_candidates_per_segment_not_in_the_log(self):
+        from borg.academy import morse
+        from borg.audio.rxchain import RxChain
+        import tempfile
+        rate = 48000
+        # 48 kHz is not a morse.tone_pcm16 rate: render at 16 kHz and repeat each sample 3 times
+        pcm16k = morse.tone_pcm16([(False, 500)] + morse.keying_plan("DB0XX", morse.Timing(20))
+                                  + [(False, 2500)], 16000, 800, 0.5)
+        a16 = array.array("h")
+        a16.frombytes(pcm16k)
+        a48 = array.array("h", [v for v in a16 for _ in range(3)])
+
+        class Src:
+            overruns, pos = 0, 0
+
+            def read(self):
+                if self.pos >= len(a48):
+                    raise OSError(5, "stop")
+                fr = a48[self.pos:self.pos + 1024]
+                self.pos += 1024
+                time.sleep(0.001)
+                return fr.tobytes()
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "levels.jsonl"
+            hub = M.Hub(Src(), str(log), RxChain(in_rate=rate, channels=1, out_rate=16000), cw=True)
+            hub.chain_q = queue.Queue()
+            hub.run()
+            logged = log.read_text()
+        snap = hub.snapshot()["cw"]
+        self.assertIn("not confirmed", snap["note"])
+        self.assertEqual([x["text"] for x in snap["decoded"]], ["DB0XX"])
+        self.assertEqual(snap["decoded"][0]["pitch_hz"], 800)
+        self.assertNotIn("DB0XX", logged)                  # never in the level log
+        self.assertNotIn('"cw"', logged)
+
+    def test_cw_needs_squelch(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            M.main(["--test-tone", "--cw"])
+
     def test_without_squelch_no_chain(self):
         self.assertNotIn("squelch", M.Hub(M.TestTone()).status)
 

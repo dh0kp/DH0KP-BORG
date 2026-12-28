@@ -53,3 +53,10 @@ Tests: `tests/test_ear_cw.py`. They render audio with `academy.morse.tone_pcm16`
 - **Time:** `t` must grow with the samples. A jump back or lost frames give wrong durations.
 
 RX only: no device, no storage, no TX path.
+
+## In the RX monitor
+`tools/rx_monitor.py --squelch --cw` feeds the frames of each squelch segment into its own decoder, so the pitch is estimated per segment. The input is 16 kHz from the RX chain, taken from a fanout consumer named `cw`. `/status` and the page show the last 5 decoded segments with their text, WPM, pitch and the count of unknown characters, marked as **unconfirmed candidates**. Speech can give characters too.
+
+The text stays in memory only. It is not written to the `--log` level log and not stored anywhere, following the #17/#20 policy.
+
+A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a repeater ID, the squelch stays open for the whole ID. For CW keyed by switching the carrier on and off, a gap longer than the squelch hang time (0.5 s) splits the text into two segments.
