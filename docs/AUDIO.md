@@ -117,3 +117,12 @@ With `publish="open"` every frame carries its segment id (`Item.tag`). A short b
 `borg.audio.reconnect.Reconnecting(open_source)` wraps a capture source. When reading or opening fails with an OSError (USB card pulled, EIO, card id not there yet), it closes the source and opens it again. The delay doubles from `min_delay_s` (0.5 s) to `max_delay_s` (10 s). Errors other than OSError are bugs and are not retried; `stop()` ends a waiting `read()`. `health()` gives the state (`open`, `reconnecting`, `stopped`), reconnects, failed attempts, the last error and the seconds in the current outage. Overruns are counted across reopened sources.
 
 `tools/rx_monitor.py --reconnect` uses it, and with `--card-id` it resolves the card index again on every attempt, because the index can change when the card comes back. `/status` carries the live `source` health even during an outage, and the page shows "Aufnahme unterbrochen". After a reopen the frame clock is resynced, so the RX chain closes an open segment as `gap`. With `--reconnect` and `--card-id` a card that is missing at start is waited for as well; a bad card id, a device number out of range or an ambiguous id still end the monitor at once. During an outage `/status` gives `null` for the levels. The delay goes back to 0.5 s only after a frame was read. Every OSError is retried without end, also a wrong `--device` path or missing permission (EACCES): check `source.last_error` in `/status`. `--reconnect` is receive only: with `--tx-serial` a capture failure still aborts TX and ends the monitor. Tested with fake sources only; pulling and replugging the real card is a stage B check.
+
+## Measuring the chain (#9)
+`python3 tools/rx_bench.py [--seconds 10] [--json]` feeds synthetic tone bursts through `RxChain` and reports several numbers. No device is opened.
+- processing time per frame: p50, p99 and max;
+- the p99 load as a share of the frame length;
+- the real-time factor;
+- the algorithmic latency: one capture period plus the decimator's filter delay. Squelch attack and hang time come on top.
+
+The numbers hold only for the machine they ran on. On the development host (x86_64, CPython 3.13, 48→16 kHz, period 1024) the result was p99 5.2 ms per 21.3 ms frame, a real-time factor of 4.8, and a latency of 21.8 ms. A Raspberry Pi can be several times slower, so if its factor gets near 1 the chain cannot keep up. The Pi value is still to be measured on the station (stage B, no RF needed). End-to-end latency (radio → browser) is not covered by this tool.
