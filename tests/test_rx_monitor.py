@@ -260,7 +260,7 @@ class LevelTests(unittest.TestCase):
         hub, frames = self._cw_hub()
         self._feed(hub, frames)
         d = hub.snapshot()["cw"]["decoded"]
-        self.assertEqual([(x["text"], x["frames_lost"], x["uncertain_start"]) for x in d],
+        self.assertEqual([(x["text"], x["frames_lost"], x["first_char_uncertain"]) for x in d],
                          [("DB0XX", 0, False)])
         from borg.ear import events as E
         ev = d[0]["event"]                                   # RX decode event v1 (#180)
