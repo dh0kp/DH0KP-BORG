@@ -17,3 +17,6 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # K1 wiring after the cutover (operator report 2026-12-28, #23): BLAU on GPIO17, BRAUN on GPIO18.
 CONFIG_BORG_PTT_GPIO=17
 CONFIG_BORG_RXD_GPIO=18
+# USB host enumeration on the native port (descriptors only, #23). Whether a device gets
+# 5 V is the operator's hardware gate (solder bridges, supply); without VBUS nothing enumerates.
+CONFIG_BORG_USB_HOST=y

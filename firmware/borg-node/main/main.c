@@ -43,6 +43,7 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include "usb.h"
 #include "wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -193,6 +194,11 @@ void app_main(void)
            PTT_WATCHDOG_MS, PTT_MAX_MS);
     const bool rxd = rxd_start();
     printf("BORG RXD state=%s\n", rxd ? "listening" : "failed");
+#if CONFIG_BORG_USB_HOST
+    printf("BORG USB state=%s mode=enumerate_only\n", usb_enum_start() ? "host" : "failed");
+#else
+    printf("BORG USB state=off\n");
+#endif
     uint8_t buf[RXD_CHUNK];
     uint32_t total = 0;
     int64_t next_hb = esp_timer_get_time() / 1000;
