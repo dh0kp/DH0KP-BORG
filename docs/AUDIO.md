@@ -125,4 +125,8 @@ With `publish="open"` every frame carries its segment id (`Item.tag`). A short b
 - the real-time factor (time spent in `push()`; the final `flush()` is not timed);
 - the algorithmic latency: one capture period plus the decimator's filter delay. Squelch attack and hang time come on top.
 
-The numbers hold only for the machine they ran on. On the development host (x86_64, CPython 3.13, 48→16 kHz, period 1024) the result was p99 5.2 ms per 21.3 ms frame, a real-time factor of 4.8, and a latency of 21.8 ms. A Raspberry Pi can be several times slower, so if its factor gets near 1 the chain cannot keep up. The Pi value is still to be measured on the station (stage B, no RF needed). End-to-end latency (radio → browser) is not covered by this tool.
+The numbers hold only for the machine they ran on. The station computer is the host that the USB sound card is attached to, and the lane also runs on it. It is an x86_64 machine with an Intel Celeron N3050 (2 cores), not a Raspberry Pi as assumed earlier. Two runs there with CPython 3.13, 48→16 kHz and period 1024 gave:
+- p99 5.2 ms per 21.3 ms frame and a real-time factor of 4.8;
+- p99 13.0 ms (61 % of the frame) and a real-time factor of 3.9, while other work ran on the host at the same time.
+
+The algorithmic latency was 21.8 ms in both runs. The chain keeps up, but with tests or builds running in parallel the headroom shrinks; `rx_monitor` then shows `chain_drops`. End-to-end latency (radio → browser) is not covered by this tool.
