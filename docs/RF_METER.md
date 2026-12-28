@@ -19,6 +19,12 @@ Formulas: |Γ| = √(P_rev/P_fwd), VSWR = (1+|Γ|)/(1−|Γ|), return loss = −
 
 `envelope(samples, freq_hz=, cal=, today=, saturated=, qualified=)` gives peak, mean and minimum of calibrated forward-power envelope samples. It is `invalid` with a bad, expired or wrong-frequency calibration, saturation, or any sample at or above `p_max_w` (a sign of possible clipping). Clipping below `p_max_w` is not guessed from the shape, since a carrier is flat too: it must come from the detector's saturation state (required, only exactly `False` counts as not saturated), and `p_max_w` must lie below the detector's clipping point. Otherwise the result is at most `uncertain`: the peak is a PEP only once the detector bandwidth and sampling are proven with defined test envelopes (#191), which the caller states with `qualified=True` (only exactly `True`; strings such as `"False"`, `1` or other truthy values do not count). A peak resting on a single sample, or samples below `p_min_w` including those at the floor (counted as `below_cal`), also keep it `uncertain` (single sample: the second-highest sample is below half the peak). The mean assumes equally spaced samples.
 
+## Calibration file
+
+`borg.rf-calibration` v1 (`contracts/rf-calibration.v1.schema.json`, example `contracts/rf-calibration.v1.example.json`) holds one or more calibration records, one per frequency range, plus `device`, `created_on` and `evidence`. `evidence` names the issue, PR, comment or link of the bench measurement behind the values, or states plainly that there is none; the example's values are placeholders, not measurements.
+
+`borg.rfmeter.calfile.load(path)` reads it fail-safe: a missing, unreadable, oversized (over 256 KiB), non-regular or symlinked file, invalid JSON (including `NaN`/`Infinity`), or any malformed record gives no records at all, so `measure()` and `envelope()` can only report `invalid`. Record ids must be unique. `select(calfile, freq_hz)` returns a record only when exactly one covers the frequency; outside every range, or where ranges overlap, it returns none with a reason. The loader checks form, never physical truth.
+
 ## Limits
 - The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".
 - The calibrated range is `p_min_w` ≤ P < `p_max_w` in both functions; a reading at `p_max_w` may already be clipping.
