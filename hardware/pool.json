@@ -240,6 +240,104 @@
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
       "notes": "Data/host/VBUS compatibility to be checked."
+    },
+    {
+      "id": "RF-ANT-DUAL-MAG",
+      "name": "YNIBST VHF/UHF 144/430 MHz magnetic mount antenna",
+      "quantity": 1,
+      "states": {
+        "ordered": 1
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Connector variant, cable, rated power, mounting ground plane and SWR to be verified."
+    },
+    {
+      "id": "RF-COAX-RG58CU",
+      "name": "MAAS RG58-C/U 50 ohm coaxial cable",
+      "quantity": 25,
+      "states": {
+        "ordered": 25
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Quantity unit: metres. Verify loss and connector assembly."
+    },
+    {
+      "id": "RF-N-FLANGE",
+      "name": "TUOLNK N female 4-hole chassis connector",
+      "quantity": "unknown",
+      "states": {},
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "One order unit, piece count pending receipt; ordered, not available."
+    },
+    {
+      "id": "RF-N-CLAMP-RG58",
+      "name": "sourcing map N male clamp connector for RG58",
+      "quantity": 4,
+      "states": {
+        "ordered": 4
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Two packs of two. Verify cable fit."
+    },
+    {
+      "id": "RF-UHF-FF",
+      "name": "Azonelife UHF female-to-female adapter",
+      "quantity": 2,
+      "states": {
+        "ordered": 2
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "SO-239 / SO-239."
+    },
+    {
+      "id": "RF-UHF-M-N-F",
+      "name": "PEILINZE PL-259 male to N female adapter",
+      "quantity": 1,
+      "states": {
+        "ordered": 1
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Straight, nominal 50 ohm."
+    },
+    {
+      "id": "BREAKOUT-CLASSIC-38P-255",
+      "name": "ESP32 38-pin breakout, 25.5 mm row spacing",
+      "quantity": 3,
+      "states": {
+        "ordered": 3
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "New ordered lot separate from unknown existing classic stock; not S3 44-pin. Verify pinout."
+    },
+    {
+      "id": "LAB-PSU-MB102",
+      "name": "RUNCCI-YUN MB102 breadboard power module",
+      "quantity": 5,
+      "states": {
+        "ordered": 5
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "3.3/5 V; verify supply, output and temperature under load."
+    },
+    {
+      "id": "LAB-WAGO2773",
+      "name": "WAGO 2773 inline conductor connector",
+      "quantity": 10,
+      "states": {
+        "ordered": 10
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Verify conductor type and range."
+    },
+    {
+      "id": "LAB-PIN-ROUND-1MM",
+      "name": "Round solder terminal pins 1 mm, Ni+Sn per listing",
+      "quantity": 100,
+      "states": {
+        "ordered": 100
+      },
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "notes": "Candidate for TS-700G MT/VOX adapter #7; diameter, insertion length, retention and geometry on unpowered device must be checked. B9A compatibility unverified."
     }
   ]
 }
