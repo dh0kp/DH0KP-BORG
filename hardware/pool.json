@@ -1,7 +1,7 @@
 {
   "format": "borg.hardware-pool",
   "version": "0.1",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "entry_point": "dh0kp/DH0KP-BORG#144",
   "note": "Public register: no MAC, serial numbers, device paths, private locations or keys. Ordered material is plannable, not usable. A request is not a reservation.",
   "lots": [
@@ -92,14 +92,14 @@
         "ordered": 2
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked.",
+      "notes": "Board revision, interface, logic levels, supply and range jumpers to be checked. Second unit: preferred for BORG test needs (operator 2026-12-28), no claim yet; claim per need and QA.",
       "claims": [
         {
           "by": "dh0kp/churchedge#13",
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release."
+          "notes": "Request in #144 (2026-12-27): bench feasibility test after arrival and board QA, from 2027-01-08 for two weeks; returned, not consumed. Provisional until arrival; no connection to the mixer and no flashing without separate release. Operator order 2026-12-28 (#144): the same unit is also used for churchedge#775 (Speech First); counted once, no second ADC claim."
         }
       ]
     },
@@ -111,7 +111,16 @@
         "ordered": 2
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Candidates in #144 D, no allocation. ChurchEdge #13 asked for 1 unit as secondary (2026-12-27); not allocated while BORG and JAR-JAR candidates are open: conflict goes to the operator."
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. Operator order 2026-12-28 (#144): 1 unit with breakout to churchedge#775 (CE775-KIT-1, provisional); the second unit preferably for BORG test needs, no claim yet (claim per need and QA). JAR-JAR keeps using its Classic board first.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#775",
+          "quantity": 1,
+          "provisional": true,
+          "until": "2027-01-22",
+          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit), operator order 2026-12-28 in #144 for churchedge#775. Window 2027-01-08..2027-01-22, earliest released lab window after arrival and board QA; return or extension after review. Qualification: board QA after arrival (variant, supply, USB/UART, straps) before any handover. Provisional: ordered is not arrived, no physical allocation. No flashing, no live PA, no TX under this order; firmware owner WEN #6."
+        }
+      ]
     },
     {
       "id": "DAC-PCM5102",
@@ -121,7 +130,16 @@
         "ordered": 3
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Exact variant, straps and supply to be checked. Not an ADC."
+      "notes": "Exact variant, straps and supply to be checked. Not an ADC. Operator order 2026-12-28 (#144): 1 unit in CE775-KIT-1 (provisional); the other 2 stay in the pool.",
+      "claims": [
+        {
+          "by": "dh0kp/churchedge#775",
+          "quantity": 1,
+          "provisional": true,
+          "until": "2027-01-22",
+          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit), operator order 2026-12-28 in #144 for churchedge#775. Window 2027-01-08..2027-01-22, earliest released lab window after arrival and board QA; return or extension after review. Qualification: board QA after arrival (variant, supply, USB/UART, straps) before any handover. Provisional: ordered is not arrived, no physical allocation. No flashing, no live PA, no TX under this order; firmware owner WEN #6."
+        }
+      ]
     },
     {
       "id": "ISO-PC817-MOD",
