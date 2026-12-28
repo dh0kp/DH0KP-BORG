@@ -5,9 +5,10 @@
 ## How it works
 1. **Tone level:** a Goertzel filter at the pitch, every 5 ms over a 10 ms window.
    - Without a given pitch, each 0.5 s is searched over 300–1200 Hz in 50 Hz steps. The search stops once one bin is at least 20 times the median of the range, which means a clear tone.
+   - Only 10 ms windows that a tone dominates count: the strongest bin stands 20 times above the median, holds at least a quarter of the window's energy and is at least −50 dB re a full-scale sine (`MIN_TONE`), in at least 5 windows. So a squelch crash and a faint whine of the sound card in silence (seen at 1 kHz, about −61 dBFS, on the station's card) do not set the pitch.
    - Noise, speech without a clear tone and silence set no pitch. Nothing is decoded until a tone was found. The 0.5 s before the window that gave the pitch is decoded as well, so a start that was too short to stand out on its own is not lost.
    - Once set, the pitch stays. A second signal on another pitch is not followed.
-2. **Key state:** an adaptive threshold between the noise floor and the peak, with hysteresis. A mark also needs the pitch to stand 6 dB above the mean of the bins 200 and 400 Hz to either side, and 3 dB to stay down. So broadband noise such as a squelch tail or static does not key, and marks under 12 ms are dropped as glitches. This costs five Goertzel filters per 5 ms. A change counts once it held for two blocks in a row (10 ms). The tone must stand at least 14 dB above the noise floor (`min_snr_db`).
+2. **Key state:** an adaptive threshold between the noise floor and the peak, with hysteresis. A mark also needs the pitch to stand 6 dB above the mean of the bins 200 and 400 Hz to either side, and 3 dB to stay down. So broadband noise such as a squelch tail or static does not key, and marks under 12 ms are dropped as glitches. This costs five Goertzel filters per 5 ms. A change counts once it held for two blocks in a row (10 ms). **Masked start:** a key-up window at least as loud as the tone at its peak (a squelch crash) masks the pitch. A mark that starts within 40 ms after that may have begun under it: it gives no timing, counts as a dash from 1.3 units on (instead of 2), and its character carries `masked_start: true`. On a real repeater ID the crash hid the first 0.08 s of the dash of the leading D, so 0.1 s of it was seen and it was read as S. The tone must stand at least 14 dB above the noise floor (`min_snr_db`).
 3. **Timing:**
    - Marks are split into two clusters, dots and dashes. The unit is (dash − dot) / 2, which cancels the constant lengthening of marks by the level window.
    - The unit comes from the current group first and only from earlier groups if the group has no dots and dashes. A change of speed between two transmissions, such as a repeater ID followed by an operator, is followed.
@@ -30,6 +31,7 @@ Characters are emitted in groups: after a pause of `pause_s` (2 s), a carrier, t
 Tests: `tests/test_ear_cw.py`. They render audio with `academy.morse.tone_pcm16` and decode it again:
 - 12, 15, 25 and 35 WPM, pitch 550–800 Hz estimated, at 8 and 16 kHz;
 - Farnsworth 18/10;
+- a squelch crash (a clipped thump below the pitch range, 0.3 s) that hides the start of the first dash of DB0SE, with a 1 kHz whine at −61 dBFS in the silence before: DB0SE with `masked_start` on the D, pitch 800 Hz;
 - 250 ms of broadband noise after an ID within the same group, a squelch tail after digital silence: no extra character;
 - a pitch between the raster steps (625 Hz) in noise of about 3 dB SNR, found because the estimate averages 10 ms windows instead of one coherent 0.5 s window;
 - a forced close is marked (`forced`, `word_gap`);

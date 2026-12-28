@@ -106,6 +106,31 @@ class CwTests(unittest.TestCase):
         self.assertTrue(pauses[0]["forced"] and pauses[0]["word_gap"])
         self.assertFalse(pauses[-1]["forced"])
 
+    def test_squelch_crash_hides_the_start_of_the_first_dash(self):
+        # Modelled on a real repeater ID (not stored): a faint 1 kHz whine of the sound card
+        # in silence, then the squelch crash: a thump below the pitch range, clipped at
+        # first and down to about the tone's level after 0.3 s. Under it the first
+        # 0.08 s of the first dash of "D" are missing; 0.1 s of it is seen, as recorded.
+        import math
+        rate, lead = 16000, 0.46          # tone from 0.68 s, crash 0.46..0.76 s
+        pcm = array.array("h")
+        pcm.frombytes(audio("DB0SE", 20, rate, 800, lead_ms=680))
+        x = [float(v) for v in pcm]
+        for i in range(len(x)):
+            x[i] += 30 * math.sin(2 * math.pi * 1000 * i / rate)          # whine, -61 dBFS
+        c0 = int((lead + 0.0) * rate)
+        for i in range(c0, c0 + int(0.3 * rate)):                  # tone gone under it
+            k = (i - c0) / rate
+            x[i] = 30 * math.sin(2 * math.pi * 1000 * i / rate) \
+                + 1.5 * 32767 * math.exp(-k / 0.1) * math.sin(2 * math.pi * 120 * k)
+        pcm = array.array("h", [max(-32768, min(32767, int(v))) for v in x]).tobytes()
+        d, ev = run(pcm, rate)
+        self.assertEqual(d.pitch_hz, 800)                      # not the 1 kHz whine
+        self.assertEqual(text_of(ev), "DB0SE")
+        chars = [e for e in ev if e["kind"] == "char"]
+        self.assertTrue(chars[0].get("masked_start"))          # D: only its end was seen
+        self.assertFalse(any(e.get("masked_start") for e in chars[1:]))
+
     def test_farnsworth(self):
         _, ev = run(audio(MSG, 18, eff=10), 16000)
         self.assertEqual(text_of(ev), MSG)
