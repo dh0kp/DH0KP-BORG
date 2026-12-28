@@ -4,11 +4,14 @@
 """CW to and from WAV files, the first acceptance of CW encoding (#20).
 
     python3 tools/cw_wav.py encode "CQ DE DB0XX" out.wav [--wpm 20] [--effective-wpm 12]
-                                  [--pitch 700] [--rate 16000] [--level 0.5] [--ramp-ms 5]
+                                  [--pitch 700] [--rate 16000] [--level 0.5] [--ramp-ms 5] [--force]
     python3 tools/cw_wav.py decode in.wav [--json]
 
 Files only. This tool opens no audio device and has no PTT, VOX, CAT or keying path:
 it refuses paths under /dev, /proc and /sys and anything that is not a regular file.
+Files are opened without following a final symlink and checked on the open handle, a
+new file is always created fresh (an existing one is replaced only with --force), and
+decode reads at most MAX_BYTES.
 The tone is audible Morse on audio (MCW, as on FM), not A1A keyed HF CW. Decoded text
 is a candidate, not confirmed. Stage A.
 """
@@ -18,6 +21,8 @@ import argparse
 import json
 import os
 import pathlib
+import stat
+import struct
 import sys
 import wave
 
@@ -28,6 +33,7 @@ from borg.academy import morse  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
 
 LEAD_MS, TAIL_MS = 300, 600
+MAX_BYTES = 32 * 1024 * 1024          # about 17 min at 16 kHz; decode refuses larger files
 _FORBIDDEN = ("/dev", "/proc", "/sys")
 
 
@@ -50,14 +56,47 @@ def _safe_path(path, *, for_write: bool) -> pathlib.Path:
     return p
 
 
+def _open_new(p: pathlib.Path, force: bool):
+    """A freshly created regular file: O_CREAT|O_EXCL|O_NOFOLLOW never opens anything that
+    exists, so neither a device nor a symlink swapped in after the check."""
+    if os.path.lexists(p):
+        if not force:
+            raise PathRefused(f"refused: {p} exists (use --force to replace it)")
+        if not stat.S_ISREG(os.lstat(p).st_mode):
+            raise PathRefused(f"refused: {p} is not a regular file")
+        os.unlink(p)
+    try:
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    except FileExistsError:
+        raise PathRefused(f"refused: {p} appeared while writing") from None
+    return os.fdopen(fd, "wb")
+
+
+def _open_existing(p: pathlib.Path):
+    """Open for reading without following a final symlink and without blocking on a FIFO,
+    then check the open handle: a regular file of at most MAX_BYTES."""
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise PathRefused(f"refused: cannot open {p} ({type(e).__name__})") from None
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd)
+        raise PathRefused(f"refused: {p} is not a regular file")
+    if st.st_size > MAX_BYTES:
+        os.close(fd)
+        raise PathRefused(f"refused: {p} is larger than {MAX_BYTES} bytes")
+    return os.fdopen(fd, "rb")
+
+
 def encode(text: str, path, *, wpm=20.0, effective_wpm=None, pitch=700.0, rate=16000,
-           level=0.5, ramp_ms=5.0) -> dict:
+           level=0.5, ramp_ms=5.0, force=False) -> dict:
     """Write text as an MCW tone to a mono PCM16 WAV file; returns what was written."""
     p = _safe_path(path, for_write=True)
     plan = ([(False, LEAD_MS)] + morse.keying_plan(text, morse.Timing(wpm, effective_wpm))
             + [(False, TAIL_MS)])
     pcm = morse.tone_pcm16(plan, rate, pitch, level, ramp_ms)
-    with wave.open(str(p), "wb") as w:
+    with _open_new(p, force) as f, wave.open(f, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
@@ -70,13 +109,16 @@ def encode(text: str, path, *, wpm=20.0, effective_wpm=None, pitch=700.0, rate=1
 def decode(path, chunk_ms=20) -> dict:
     """Decode a mono PCM16 WAV file (8 or 16 kHz) with the BORG CW decoder."""
     p = _safe_path(path, for_write=False)
-    with wave.open(str(p), "rb") as w:
-        if w.getnchannels() != 1 or w.getsampwidth() != 2:
-            raise ValueError("needs mono PCM16")
-        rate = w.getframerate()
-        if rate not in morse.SAMPLE_RATES:
-            raise ValueError(f"rate must be one of {morse.SAMPLE_RATES}")
-        pcm = w.readframes(w.getnframes())
+    try:
+        with _open_existing(p) as f, wave.open(f, "rb") as w:
+            if w.getnchannels() != 1 or w.getsampwidth() != 2:
+                raise ValueError("needs mono PCM16")
+            rate = w.getframerate()
+            if rate not in morse.SAMPLE_RATES:
+                raise ValueError(f"rate must be one of {morse.SAMPLE_RATES}")
+            pcm = w.readframes(w.getnframes())
+    except (EOFError, struct.error, wave.Error) as e:
+        raise ValueError(f"not a valid WAV file: {p} ({type(e).__name__})") from None
     d = CwDecoder(rate)
     step = rate * chunk_ms // 1000 * 2
     ev = []
@@ -102,6 +144,7 @@ def main(argv=None) -> int:
     e.add_argument("--rate", type=int, default=16000, choices=morse.SAMPLE_RATES)
     e.add_argument("--level", type=float, default=0.5, help="0..1 of full scale")
     e.add_argument("--ramp-ms", type=float, default=5.0)
+    e.add_argument("--force", action="store_true", help="replace an existing file")
     d = sub.add_parser("decode", help="a WAV file to text (candidate)")
     d.add_argument("wav")
     d.add_argument("--json", action="store_true")
@@ -109,7 +152,7 @@ def main(argv=None) -> int:
     try:
         if a.cmd == "encode":
             r = encode(a.text, a.out, wpm=a.wpm, effective_wpm=a.effective_wpm, pitch=a.pitch,
-                       rate=a.rate, level=a.level, ramp_ms=a.ramp_ms)
+                       rate=a.rate, level=a.level, ramp_ms=a.ramp_ms, force=a.force)
             print(f"{r['path']}: {r['text']} ({r['seconds']} s, {r['wpm']} WPM, {r['pitch_hz']} Hz)")
         else:
             r = decode(a.wav)

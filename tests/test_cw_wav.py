@@ -85,6 +85,51 @@ class CwWavTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             W.decode(f)
 
+    def test_existing_file_needs_force(self):
+        f = self.d / "x.wav"
+        W.encode("E", f)
+        with self.assertRaises(W.PathRefused):
+            W.encode("T", f)
+        self.assertEqual(W.decode(f)["text"], "E")             # untouched
+        W.encode("T", f, force=True)
+        self.assertEqual(W.decode(f)["text"], "T")
+
+    def test_never_writes_through_a_symlink(self):
+        target = self.d / "target.wav"
+        target.write_bytes(b"keep")
+        link = self.d / "l.wav"
+        os.symlink(target, link)
+        for force in (False, True):
+            with self.assertRaises(W.PathRefused):
+                W.encode("E", link, force=force)
+        self.assertEqual(target.read_bytes(), b"keep")
+        with self.assertRaises(W.PathRefused):
+            W.decode(link)                                     # O_NOFOLLOW on read too
+
+    def test_fifo_is_refused_without_blocking(self):
+        fifo = self.d / "f.wav"
+        os.mkfifo(fifo)
+        with self.assertRaises(W.PathRefused):
+            W.decode(fifo)
+        with self.assertRaises(W.PathRefused):
+            W.encode("E", fifo, force=True)
+
+    def test_broken_or_huge_files(self):
+        for name, data in (("empty.wav", b""), ("cut.wav", b"RIFF\x10\0\0\0WAVE"), ("junk.wav", b"x" * 100)):
+            f = self.d / name
+            f.write_bytes(data)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                W.decode(f)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(W.main(["decode", str(self.d / "empty.wav")]), 2)
+        self.assertIn("not a valid WAV", err.getvalue())
+        big = self.d / "big.wav"
+        with open(big, "wb") as fh:
+            fh.truncate(W.MAX_BYTES + 1)
+        with self.assertRaises(W.PathRefused):
+            W.decode(big)
+
     def test_cli(self):
         f = self.d / "c.wav"
         out = io.StringIO()
@@ -95,7 +140,8 @@ class CwWavTests(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(W.main(["encode", "TEST", "/dev/null"]), 2)
-            self.assertEqual(W.main(["encode", "TEST", str(f), "--wpm", "0"]), 2)
+            self.assertEqual(W.main(["encode", "TEST", str(f), "--wpm", "0", "--force"]), 2)
+            self.assertEqual(W.main(["encode", "TEST", str(f)]), 2)          # exists, no --force
         self.assertIn("refused", err.getvalue())
 
     def test_no_audio_device_or_tx_path(self):
@@ -103,7 +149,7 @@ class CwWavTests(unittest.TestCase):
         tree = ast.parse(src)
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual(mods, {"__future__", "argparse", "json", "os", "pathlib", "sys", "wave",
+        self.assertEqual(mods, {"__future__", "argparse", "json", "os", "pathlib", "stat", "struct", "sys", "wave",
                                 "borg.academy", "borg.ear.cw"})
         for word in ("radio_tx", "alsa", "serial", "ptt", "Playback"):
             self.assertNotIn(word, src.replace("no PTT", ""), word)
