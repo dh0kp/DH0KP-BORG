@@ -118,7 +118,7 @@
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release."
+          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit). Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release. Qualification before handover: board QA after arrival (variant, supply, USB/UART, straps). Firmware owner WEN #6; no live PA, no TX."
         }
       ]
     },
@@ -137,7 +137,7 @@
           "quantity": 1,
           "provisional": true,
           "until": "2027-01-22",
-          "notes": "Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release."
+          "notes": "Claim CE775-KIT-1 (S3 + breakout + DAC as one lab kit). Operator coordination in #144, 2026-12-28; shared lab kit with ADC claim under ChurchEdge #13. Bench after arrival and board QA, currently 2027-01-08 to 2027-01-22, return or review before extension. No flashing or live connection without separate release. Qualification before handover: board QA after arrival (variant, supply, USB/UART, straps). Firmware owner WEN #6; no live PA, no TX."
         }
       ]
     },

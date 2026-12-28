@@ -35,7 +35,13 @@ class RegisterTests(unittest.TestCase):
                 self.assertEqual(set(x["states"]), {"ordered"}, x["id"])
                 self.assertTrue(all(c["provisional"] for c in x.get("claims", [])), x["id"])
         self.assertEqual([c["by"] for c in lot(POOL, "ADC-AD7606")["claims"]], ["dh0kp/churchedge#13"])
-        self.assertNotIn("claims", lot(POOL, "MCU-S3-N16R8"))   # conflict open, not allocated
+        # Operator order 2026-12-28 (#144): one S3 + one DAC as kit CE775-KIT-1, provisional;
+        # the ADC claim of CE #13 is shared, not doubled; second S3 and ADC unclaimed.
+        for lid in ("MCU-S3-N16R8", "DAC-PCM5102"):
+            cl = lot(POOL, lid)["claims"]
+            self.assertEqual([(c["by"], c["quantity"], c["provisional"], c["until"]) for c in cl],
+                             [("dh0kp/churchedge#775", 1, True, "2027-01-22")], lid)
+            self.assertIn("CE775-KIT-1", cl[0]["notes"])
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()
