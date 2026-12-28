@@ -145,7 +145,7 @@ class FirmwareSourceTests(unittest.TestCase):
     def test_s3_console_stays_on_uart0(self):
         cfg = (ROOT / "firmware/borg-node/sdkconfig.defaults.esp32s3").read_text()
         for line in ("CONFIG_ESP_CONSOLE_UART_DEFAULT=y", "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
-                     "CONFIG_SPIRAM_MODE_OCT=y", "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y"):
+                     "CONFIG_SPIRAM=n", "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y"):
             self.assertIn(line, cfg.splitlines())
         base = (ROOT / "firmware/borg-node/sdkconfig.defaults").read_text()
         self.assertNotIn("CONFIG_IDF_TARGET=", base)                  # the build profile sets it
