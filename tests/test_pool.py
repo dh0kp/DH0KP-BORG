@@ -59,14 +59,16 @@ class RegisterTests(unittest.TestCase):
         s3 = lot(POOL, "MCU-S3-N16R8")
         self.assertEqual((s3["quantity"], s3["states"]), (2, {"arrived-unverified": 2}))
         self.assertIn("lab prototype", s3["claims"][0]["notes"])
-        # Cutover 2026-12-28 (#23): the second S3 is BORG-01, provisional; the classic board
-        # keeps its #23 claim as rollback.
+        # Cutover 2026-12-28 (#23): the second S3 is BORG-01, provisional.
         self.assertEqual([(c["by"], c["quantity"], c["provisional"]) for c in s3["claims"]],
                          [("dh0kp/churchedge#775", 1, True), ("dh0kp/DH0KP-BORG#23", 1, True)])
         self.assertEqual(s3["assets"], ["BORG-01"])
+        # Reconciliation 2026-12-28 (#144): the former BORG-01 classic board is returned, the #23
+        # claim released (no rollback reservation); flashed, so unverified until checked.
         classic = lot(POOL, "ESP32-CLASSIC-4M-UFL")
-        self.assertIn(("dh0kp/DH0KP-BORG#23", 1), [(c["by"], c["quantity"]) for c in classic["claims"]])
-        self.assertIn("rollback", classic["notes"])
+        self.assertEqual([c["by"] for c in classic["claims"]], ["dh0kp/JAR-JAR#15"])
+        self.assertEqual(classic["states"], {"arrived-unverified": 1, "in-use": 1})
+        self.assertNotIn("assets", classic)
 
     def test_tool_never_reports_free_units_of_unknown_stock(self):
         out = io.StringIO()

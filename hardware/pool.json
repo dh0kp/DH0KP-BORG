@@ -10,24 +10,17 @@
       "name": "ESP32-D0WD-V3 v3.1, 40 MHz, 4 MB flash",
       "quantity": 2,
       "states": {
-        "in-use": 2
+        "arrived-unverified": 1,
+        "in-use": 1
       },
-      "source": "#144 A (operator statement 2026-12-27)",
-      "notes": "Both boards claimed. Second board: same chip/flash profile per operator, own board QA required. Since 2026-12-28 (#23) BORG-01 runs on an ESP32-S3 N16R8; the classic board stays claimed by #23 as rollback, not in current use.",
+      "source": "#144 A (operator statement 2026-12-27); operator inventory reconciliation 2026-12-28 in #144",
+      "notes": "One board held by JAR-JAR #15, unchanged. The former BORG-01 board was removed in the #23 cutover (2026-12-28) and returned to the pool: the #23 claim is released, no rollback reservation. The operator reports it free for a new allocation; because it was flashed and wired (docs/HARDWARE_POOL.md, return rule) it is booked arrived-unverified until its firmware state and connections are checked, so the tool shows free=0. A rollback need for BORG-01 would be requested in #144 like any other allocation.",
       "claims": [
-        {
-          "by": "dh0kp/DH0KP-BORG#23",
-          "quantity": 1,
-          "provisional": false
-        },
         {
           "by": "dh0kp/JAR-JAR#15",
           "quantity": 1,
           "provisional": false
         }
-      ],
-      "assets": [
-        "BORG-01-CLASSIC-ROLLBACK"
       ]
     },
     {
@@ -117,7 +110,7 @@
         "arrived-unverified": 2
       },
       "source": "#144 B (operator order list 2026-12-27); receipt 2026-12-28 confirmed by the operator in #144 (both boards present, compared one by one on USB), electrical QA open",
-      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. One provisional ChurchEdge lab-kit claim, one provisional BORG-01 claim (#23). JAR-JAR retains its existing classic-board claim. Arrived 2026-12-28, unverified. Second board claimed by BORG-01 (#23, 2026-12-28 cutover).",
+      "notes": "Nominal 16 MB flash / 8 MB PSRAM; native USB vs UART bridge and VBUS to be verified. One provisional ChurchEdge lab-kit claim, one provisional BORG-01 claim (#23). JAR-JAR retains its existing classic-board claim. Arrived 2026-12-28, unverified. Second board claimed by BORG-01 (#23, 2026-12-28 cutover). Operator reconciliation 2026-12-28 (#144): both in use, read-only flash ID checked on both, full electrical and USB-host QA open; in use is no acceptance.",
       "claims": [
         {
           "by": "dh0kp/churchedge#775",
