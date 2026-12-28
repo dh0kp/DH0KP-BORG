@@ -7,6 +7,7 @@ import importlib.util
 import json
 import math
 import pathlib
+import queue
 import struct
 import sys
 import threading
@@ -93,12 +94,39 @@ class LevelTests(unittest.TestCase):
                 return array.array("h", [round(v * math.sin(2 * math.pi * 1000 * (self.n * 1024 + i) / 48000))
                                          for i in range(1024)]).tobytes()   # 1 kHz, in the passband
         hub = M.Hub(Burst(), None, RxChain(in_rate=48000, channels=1, out_rate=16000))
+        hub.chain_q = queue.Queue()                  # unbounded here: the test must not depend on CPU speed
         hub.run()
         sq = hub.status["squelch"]
         self.assertEqual(sq["segments"], 1)
         self.assertFalse(sq["open"])
         self.assertAlmostEqual(sq["last"]["duration_s"], 50 * 1024 / 48000, delta=0.05)
         self.assertEqual(sq["chain_drops"], 0)
+
+    def test_chain_failure_is_reported_and_capture_goes_on(self):
+        from borg.audio.rxchain import RxChain
+
+        class Src:
+            overruns, n = 0, 0
+
+            def read(self):
+                self.n += 1
+                if self.n > 20:
+                    raise OSError(5, "stop")
+                time.sleep(0.005)
+                return bytes(2048)
+
+        class Broken(RxChain):
+            def push(self, t, frame):
+                raise RuntimeError("boom")
+        hub = M.Hub(Src(), None, Broken(in_rate=48000, channels=1, out_rate=16000))
+        q = hub.subscribe()
+        hub.run()
+        frames = 0
+        while (x := q.get_nowait()) is not None:
+            frames += 1
+        self.assertEqual(frames, 20)                  # listeners got every frame
+        self.assertEqual(hub.status["squelch"]["error"], "RuntimeError: boom")
+        self.assertFalse(hub.status["squelch"]["open"])
 
     def test_without_squelch_no_chain(self):
         self.assertNotIn("squelch", M.Hub(M.TestTone()).status)

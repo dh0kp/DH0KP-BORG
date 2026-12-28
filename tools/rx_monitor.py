@@ -40,6 +40,7 @@ from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
+RESYNC_S = 2.0          # well above the squelch hang time (0.5 s)
 CLIP = 32000
 # The page has inline script and style and no third-party content; it may only talk to itself.
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -71,28 +72,34 @@ class Hub:
         # loop never waits for it. If the chain falls behind, frames are dropped and counted.
         self.chain_q = queue.Queue(maxsize=100) if chain is not None else None
         self.chain_drops = 0
+        self.chain_error = None
         self._chain_thread = None
         self._t_next = None
+        self._wall_offset = time.time() - time.monotonic()
         if chain is not None:
             self.status["squelch"] = self._squelch_status()
 
     def _squelch_status(self):
-        h = self.chain.health()
+        h = self.chain.health()        # read from another thread: values may be a frame apart
         last = self.chain.segments[-1] if self.chain.segments else None
-        return {"open": h["squelch_open"], "segments": h["segments"],
+        return {"open": h["squelch_open"] and self.chain_error is None, "segments": h["segments"],
                 "dropped_short": h["dropped_short"], "level_dbfs": h["level_dbfs"],
-                "chain_drops": self.chain_drops,
+                "chain_drops": self.chain_drops, "error": self.chain_error,
                 "last": None if last is None else {"start": round(last.start, 2),
                                                    "duration_s": round(last.duration, 2),
                                                    "peak_dbfs": last.peak_dbfs}}
 
     def _chain_worker(self):
-        while True:
-            item = self.chain_q.get()
-            if item is None:
-                self.chain.flush()
-                return
-            self.chain.push(*item)
+        try:
+            while True:
+                item = self.chain_q.get()
+                if item is None:
+                    self.chain.flush()
+                    return
+                self.chain.push(*item)
+        except Exception as e:          # report it; the capture and the listeners go on
+            self.chain_error = f"{type(e).__name__}: {e}"
+            print(f"rx_monitor: RX chain stopped: {self.chain_error}", file=sys.stderr, flush=True)
 
     def run(self):
         """Capture until the source fails; then the status says so and listeners end."""
@@ -129,15 +136,19 @@ class Hub:
             pcm = self.source.read()
             if self.chain is not None:
                 # Time of the frame's first sample: counted in samples, so frames that arrive
-                # in a burst keep their spacing; resynced to the wall clock after a dropout
-                # (more than 0.5 s behind), so the segmenter sees the gap.
-                now = time.time() - PERIOD / RATE
-                t = now if self._t_next is None or now - self._t_next > 0.5 else self._t_next
-                self._t_next = t + PERIOD / RATE
-                try:
-                    self.chain_q.put_nowait((t, pcm))
-                except queue.Full:
-                    self.chain_drops += 1
+                # in a burst keep their spacing. Resynced to the wall clock only when the count
+                # is more than RESYNC_S behind (a real dropout, so the segmenter sees the gap);
+                # well above the squelch hang time, so clock drift or an NTP step does not split
+                # a transmission. Time on a monotonic clock, offset to wall time once.
+                dur = len(pcm) // 2 / RATE
+                now = time.monotonic() + self._wall_offset - dur
+                t = now if self._t_next is None or now - self._t_next > RESYNC_S else self._t_next
+                self._t_next = t + dur
+                if self.chain_error is None:   # a failed chain gets nothing, listeners still do
+                    try:
+                        self.chain_q.put_nowait((t, pcm))
+                    except queue.Full:
+                        self.chain_drops += 1
             with self.lock:
                 for q in list(self.listeners):
                     try:
