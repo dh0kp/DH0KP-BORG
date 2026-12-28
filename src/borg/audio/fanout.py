@@ -14,7 +14,11 @@ other consumers.
   `gap_before` = frames lost directly before it, so a consumer knows where its
   stream has holes.
 - Health per consumer: frames delivered, dropped, queue depth, last get time.
-  A consumer that has not called get() for `stale_s` is reported "stale".
+  A consumer that has not called get() for `stale_s` is reported "stale"; one
+  that is blocked inside get() waiting for audio is "waiting" (the source is
+  silent, the consumer is not hung).
+- Only immutable `bytes` are accepted: a capture loop that reuses a bytearray
+  buffer would otherwise change frames that consumers still hold.
 - Thread-safe (one lock); consumers may run in their own threads.
 
 Frames are passed by reference and not copied or stored beyond the queue bound;
@@ -47,6 +51,7 @@ class _Queue:
         self.delivered = self.dropped = 0
         self.pending_gap = 0             # drops not yet reported on an item
         self.last_get = now
+        self.waiting = 0
         self.cond = None
 
 
@@ -82,6 +87,8 @@ class Fanout:
 
     def publish(self, t: float, frame) -> int:
         """Offer one frame to every consumer; never blocks. Returns its seq."""
+        if type(frame) is not bytes:
+            raise ValueError("frame must be immutable bytes (copy a reused buffer with bytes())")
         with self._lock:
             self._seq += 1
             seq = self._seq
@@ -103,14 +110,25 @@ class Fanout:
             return seq
 
     def get(self, name: str, timeout: Optional[float] = None) -> Optional[Item]:
-        """Next item for a consumer, or None after `timeout` (None = don't wait)."""
+        """Next item for a consumer, or None.
+
+        timeout: None or 0 = do not wait (unlike queue.Queue, where None waits
+        forever); a positive number = wait at most that many seconds."""
+        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                                    or not math.isfinite(timeout) or timeout < 0):
+            raise ValueError("timeout must be None or a finite number >= 0")
         with self._lock:
             c = self._consumers.get(name)
             if c is None:
                 raise KeyError(name)
             c.last_get = self._clock()
             if not c.q and timeout:
-                c.cond.wait(timeout)
+                c.waiting += 1
+                try:
+                    c.cond.wait(timeout)
+                finally:
+                    c.waiting -= 1
+                    c.last_get = self._clock()
                 if self._consumers.get(name) is not c:
                     return None
             if not c.q:
@@ -123,5 +141,6 @@ class Fanout:
         with self._lock:
             return {c.name: {"delivered": c.delivered, "dropped": c.dropped, "queued": len(c.q),
                              "maxlen": c.maxlen, "policy": c.policy,
-                             "state": "stale" if now - c.last_get > self.stale_s else "ok"}
+                             "state": "waiting" if c.waiting else
+                             "stale" if now - c.last_get > self.stale_s else "ok"}
                     for c in self._consumers.values()}
