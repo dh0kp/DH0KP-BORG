@@ -85,6 +85,9 @@ NARROW_ON = 4.0                    # tone vs. mean of the side bins to key down
 NARROW_HOLD = 2.0                  # ... and to stay down
 SIDE_HZ = (-400, -200, 200, 400)
 MIN_MARK_S = 0.012                 # shorter marks are glitches, not elements
+MASK_GAP_S = 0.04                  # a mark this soon after masking sound may be cut
+MASK_JUMP = 10.0                   # masking sound: 10 dB above the steady key-up level
+MIN_TONE = 1e-5          # a tone for the pitch is at least -50 dB re a full-scale sine
 TONAL = 20.0                       # pitch estimate: strongest bin vs. median of the range
 MAX_GROUP = 600                    # marks and spaces after which a group is closed at the next gap
 
@@ -157,6 +160,10 @@ class CwDecoder:
         self._cand = None                # (state, time) of a change not yet confirmed
         self._run_start = None
         self._marks = []                 # recent mark durations (for the unit)
+        self._recent_up = []             # [(t, mean square)] of the last key-up windows
+        self._up_ms = []                 # mean squares of key-up windows since the last close
+        self._pre_ms = 0.0               # loudest key-up window just before the current mark
+        self._pre = {}                   # mark start -> (that loudness, tone peak after it)
         self._pending = []               # [(t_start, on, duration)] since the last long pause
         self._last_snr = None
         self._prev_space_start = None
@@ -165,15 +172,28 @@ class CwDecoder:
     # -- level and key state --------------------------------------------------
     def _estimate_pitch(self, blocks):
         """Strongest pitch of the range, or None unless it clearly stands out (a tone):
-        at least TONAL times the median of the range. Noise and silence give None."""
+        at least TONAL times the median of the range, in at least 5 windows of 10 ms that
+        the tone dominates, and in their mean. Noise, silence and a squelch crash give None."""
         lo, hi, step = PITCH_RANGE
         # Mean power over 10 ms windows (not one coherent 0.5 s window): each bin is then
         # about 100 Hz wide, so a pitch between two steps of the raster is still found.
         windows = [blocks[i] + blocks[i + 1] for i in range(0, len(blocks) - 1, 2)]
         if not windows:
             return None
-        powers = [(sum(goertzel_power(w, self.rate, f) for w in windows) / len(windows), f)
-                  for f in range(lo, min(hi, self.rate // 2 - 100) + 1, step)]
+        freqs = list(range(lo, min(hi, self.rate // 2 - 100) + 1, step))
+        # Only windows that a tone dominates count: the strongest bin stands TONAL times
+        # above the median and holds at least a quarter of the window's energy (a sine of
+        # power p has a mean square of p / 2). So a squelch crash (loud, mostly below the
+        # range) and a faint whine of the sound card (under MIN_TONE) do not set the pitch.
+        tonal = []
+        for w in windows:
+            r = [goertzel_power(w, self.rate, f) for f in freqs]
+            ms = sum(v * v for v in w) / (len(w) * 1073741824.0)
+            if max(r) >= MIN_TONE and max(r) >= TONAL * sorted(r)[len(r) // 2] and max(r) / 2 >= ms / 4:
+                tonal.append(r)
+        if len(tonal) < 5:                                   # under 50 ms of tone
+            return None
+        powers = [(sum(r[i] for r in tonal) / len(tonal), f) for i, f in enumerate(freqs)]
         best_p, best = max(powers)
         median = sorted(p for p, _ in powers)[len(powers) // 2]
         if best_p <= 0 or best_p < TONAL * median:
@@ -205,6 +225,13 @@ class CwDecoder:
         raw = strong and narrow and p > (mid if not self._on else math.sqrt(floor * mid))
         if raw:
             self._last_snr = 10 * math.log10(self._peak / floor)
+        elif len(w):
+            # Key up: keep the loudness of the window. Whether it masked the start of the
+            # next mark is decided once that mark's own tone level is known.
+            ms = sum(v * v for v in w) / (len(w) * 1073741824.0)
+            self._recent_up = (self._recent_up + [(t, ms)])[-int(MASK_GAP_S / BLOCK_S) - 2:]
+            if len(self._up_ms) < 4000:
+                self._up_ms.append(ms)
         if self._run_start is None:
             self._run_start, self._on = t, raw
             return
@@ -216,8 +243,17 @@ class CwDecoder:
         elif t - self._cand >= BLOCK_S * 0.5:          # second block in a row
             start = self._end_run(self._cand, out)
             self._on, self._run_start, self._cand = raw, start, None
+            if raw:
+                self._mark_begins(start)
         if not self._on and self._pending and t - self._run_start >= self.pause_s:
             self._close(out)
+
+    def _mark_begins(self, start):
+        # The steady key-up level belongs to this group: a group starts with its first
+        # mark, so the silence between two transmissions does not count.
+        if not self._pending:
+            self._up_ms = []
+        self._pre_ms = max([ms for tu, ms in self._recent_up if start - tu <= MASK_GAP_S] or [0.0])
 
     def _end_run(self, t_end, out):
         """End the current run at t_end; returns the start time of the next run."""
@@ -236,7 +272,11 @@ class CwDecoder:
                 out.append({"kind": "carrier", "t": round(self._run_start, 3),
                             "duration_s": round(dur, 3), "pitch_hz": self.pitch_hz})
                 return t_end
-            self._marks = (self._marks + [dur])[-64:]
+            # Whether its start was masked is decided in _close, against the group's
+            # steady key-up level; the tone's peak is known now.
+            if len(self._pre) < 2 * MAX_GROUP:
+                self._pre[self._run_start] = (self._pre_ms, self._peak)
+            self._marks = (self._marks + [dur])[-64:]          # live, for the unit
             self._pending.append((self._run_start, True, dur))
         elif self._pending:
             self._pending.append((self._run_start, False, dur))
@@ -280,8 +320,22 @@ class CwDecoder:
             items = items[:-1]
         self._pending = []
         if not items:
+            self._pre, self._up_ms = {}, []
             return
-        u, bias = self._timing([d for _, on, d in items if on])
+        # Masked start (a squelch crash): just before the mark, a key-up window was at
+        # least as loud as this tone (a sine of power p has a mean square of p / 2) and
+        # MASK_JUMP above the group's steady key-up level (the median, which a short crash
+        # does not move). Steady noise, even as loud as the tone, is no jump; a whine
+        # before the first tone is quieter than the tone. If every mark would count as
+        # masked, none does: the timing is never lost.
+        steady = sorted(self._up_ms)[len(self._up_ms) // 2] if self._up_ms else 0.0
+        masked = {t for t, (pre, peak) in self._pre.items()
+                  if pre >= peak / 2 and pre >= MASK_JUMP * steady}
+        marks = [(t, d) for t, on, d in items if on]
+        if len(marks) > 1 and all(t in masked for t, _ in marks):
+            masked = set()
+        self._pre, self._up_ms = {}, []
+        u, bias = self._timing([d for t, d in marks if t not in masked])  # a cut mark: no timing
         wpm = round(1.2 / u, 1)
         items = [(t, on, d - bias if on else d + bias) for t, on, d in items]
         gaps = [d for _, on, d in items if not on and d >= 2 * u]
@@ -290,10 +344,17 @@ class CwDecoder:
         c = _two_clusters(gaps)
         word_th = math.sqrt(c[0] * c[1]) if c and c[1] >= 1.6 * c[0] else 5 * u
         words, chars, code, start = [], [], "", None
+        cut = set()                    # starts of characters that hold a cut mark
         for t, on, dur in items:
             if on:
                 start = t if start is None else start
-                code += "." if dur < 2 * u else "-"
+                if t in masked:
+                    # Only its end was seen. A dot lasts about 1 unit: clearly longer means
+                    # a dash that started under the noise.
+                    cut.add(start)
+                    code += "." if dur < 1.3 * u else "-"
+                else:
+                    code += "." if dur < 2 * u else "-"
                 continue
             if dur < 2 * u:
                 continue
@@ -312,8 +373,11 @@ class CwDecoder:
                     text, known = _decode_code(cd), True
                 except MorseError:
                     text, known = "*", False
-                out.append({"kind": "char", "t": round(t, 3), "text": text, "code": cd,
-                            "known": known, "wpm": wpm, "snr_db": snr})
+                ev = {"kind": "char", "t": round(t, 3), "text": text, "code": cd,
+                      "known": known, "wpm": wpm, "snr_db": snr}
+                if t in cut:
+                    ev["masked_start"] = True
+                out.append(ev)
             if gap_t is not None:
                 out.append({"kind": "word_gap", "t": round(gap_t, 3)})
         out.append({"kind": "pause", "t": round(items[-1][0] + items[-1][2], 3),
@@ -367,6 +431,8 @@ class CwDecoder:
             if self._cand is not None:
                 start = self._end_run(self._cand, out)
                 self._on, self._run_start, self._cand = not self._on, start, None
+                if self._on:
+                    self._mark_begins(start)
             self._end_run(self._t, out)
             self._run_start = None
         self._close(out)
