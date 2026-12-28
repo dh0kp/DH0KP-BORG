@@ -14,6 +14,7 @@ from borg.node import telemetry as T  # noqa: E402
 KEY = bytes(range(32))
 WIFI_C = (ROOT / "firmware/borg-node/main/wifi.c").read_text()
 MAIN_C = (ROOT / "firmware/borg-node/main/main.c").read_text()
+NETCTL_C = (ROOT / "firmware/borg-node/main/netctl.c").read_text()
 
 
 def dgram(seq, payload="BORG HB n=1 up_ms=67 heap=1 rxd_bytes=0", key=KEY, boot="0a0b0c0d"):
@@ -74,7 +75,8 @@ class LinkStatsTests(unittest.TestCase):
 
 
 class FirmwareWifiRules(unittest.TestCase):
-    def test_nothing_is_read_from_the_network(self):
+    def test_nothing_is_read_from_the_network_in_wifi_c(self):
+        # the one receiving socket is netctl.c (ADR-0019)
         for word in ("recv(", "recvfrom(", "read(s_sock", "bind(", "listen(", "accept("):
             self.assertNotIn(word, WIFI_C)
 
@@ -174,9 +176,25 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertIn("wifi_console_line(line)", MAIN_C)        # the console task of main.c
         self.assertEqual(WIFI_C.count("wifi_console_line"), 1)   # defined, not called from the network path
 
-    def test_ptt_is_not_controlled_over_wifi(self):
+    def test_ptt_over_wifi_only_through_the_signed_channel(self):
+        # ADR-0019: wifi.c touches no pin; on link loss it only tells netctl, which releases.
         self.assertNotIn("gpio", WIFI_C.lower().replace("esp_wifi", ""))
-        self.assertNotIn("PTT", WIFI_C)
+        self.assertNotIn("ptt_net", WIFI_C)
+        self.assertIn("netctl_link_down();", WIFI_C)
+        # netctl.c keys only via the PTT task's queue, never a pin, and only after the MAC check
+        self.assertNotIn("gpio", NETCTL_C.lower())
+        i_mac = NETCTL_C.index("if (!ct_equal(mac, good, 32))")
+        self.assertGreater(NETCTL_C.index("ptt_net('K')"), i_mac)
+        self.assertIn("ptt_keyed() || s_ota", NETCTL_C)          # no new host session while keyed
+        self.assertIn("(uint32_t)seq <= s_seq", NETCTL_C)        # replays dropped
+        self.assertIn("(uint32_t)nboot != wifi_boot()", NETCTL_C) # bound to this boot
+        # the same task, watchdog and maximum as the console PTT
+        self.assertIn('ptt_key(&keyed, locked, t, &since, &last_k, "net")', MAIN_C)
+        self.assertEqual(MAIN_C.count("now - last_k > PTT_WATCHDOG_MS"), 1)
+
+    def test_tx_audio_only_while_keyed(self):
+        audio = (ROOT / "firmware/borg-node/main/audio.c").read_text()
+        self.assertIn("!ptt_keyed()) {\n        return;", audio)   # VOX: no audio into the mic path
 
     def test_log_check_accepts_wifi_not_bluetooth(self):
         good = ("BORG BOOT fw=0.4.2 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "

@@ -16,4 +16,11 @@ menu "BORG node pins"
         help
             Prints the descriptors of a device on the native USB port; claims no
             interface and streams nothing (#23). Set for the ESP32-S3 build.
+    config BORG_USB_AUDIO
+        bool "USB Audio Class host for the radio's sound card (ADR-0019)"
+        depends on BORG_USB_HOST
+        default n
+    config BORG_BOARD_PROFILE
+        string "Build profile id an OTA image must name (ADR-0019)"
+        default "borg-node-esp32-classic-ota"
 endmenu

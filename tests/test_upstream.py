@@ -28,7 +28,7 @@ class UpstreamRegistryTests(unittest.TestCase):
         self.assertGreaterEqual(len(reg["entries"]), 25)
         for e in reg["entries"]:
             with self.subTest(e["id"]):
-                if e["id"] == "espressif-esp-idf":       # #124: licence checked, build only
+                if e["id"] in ("espressif-esp-idf", "espressif-esp-usb-uac"):   # #124, #23: licence checked
                     self.assertEqual(e["status"], "approved-for-simulation")
                     self.assertTrue(up.may_integrate(e))
                     self.assertEqual(e["license"]["spdx_detected"], "Apache-2.0")
