@@ -257,6 +257,15 @@ class HttpTests(unittest.TestCase):
         off = self.serve(None)
         self.assertEqual(self.post(off, "/tx/tone", {"X-BORG-TX": "1"}), 403)
 
+    def test_page_script_has_no_string_broken_over_a_line(self):
+        # a "\n" in the Python page text became a real newline inside a JS string (#208): the whole
+        # script failed to parse, so the page showed neither TX nor K1. Every script line must close
+        # its single-quoted strings and template literals.
+        js = re.search(r"<script>(.*)</script>", M.PAGE, re.S).group(1)
+        for n, line in enumerate(js.splitlines(), 1):
+            for q in ("'", "`"):
+                self.assertEqual(len(re.findall(r"(?<!\\)" + q, line)) % 2, 0, f"script line {n}: {line[:80]}")
+
     def test_page_has_hold_to_talk_that_stops_on_every_release(self):
         page = M.PAGE
         for ev in ("'pointerup'", "'pointercancel'", "'pointerleave'", "'blur'", "visibilitychange"):
