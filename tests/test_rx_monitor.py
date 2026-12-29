@@ -400,6 +400,17 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(c.getresponse().status, code)
                 c.close()
 
+    def test_monitor_unit_is_receive_only_and_hardened(self):
+        unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
+        start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        self.assertNotIn("--tx", start)
+        for k in ("--tailnet ${BORG_TAILNET}", "--tailnet-login ${BORG_TAILNET_LOGIN}", "--reconnect"):
+            self.assertIn(k, start)
+        for k in ("NoNewPrivileges=yes", "PrivateDevices=yes", "DevicePolicy=closed", "ProtectSystem=strict",
+                  "ProtectHome=read-only", "CapabilityBoundingSet=\n"):
+            self.assertIn(k, unit + "\n")
+        self.assertNotRegex(unit.replace("127.0.0.1", ""), r"@[a-z0-9.-]+\.[a-z]{2,}|ts\.net|\d+\.\d+\.\d+\.\d+")   # no login, name, IP
+
     def test_tailnet_is_receive_only(self):
         with self.assertRaises(ValueError):
             M.handler(M.Hub(M.TestTone()), object(), ("n", "l"))

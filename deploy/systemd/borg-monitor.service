@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# TEMPLATE (#23). The operator installs it, nothing in this repository does; see docs/DEPLOY.md.
+# Receive-only monitor page for a Wi-Fi node (ADR-0019), on 127.0.0.1:8073, published on the
+# tailnet by the operator with `tailscale serve --bg 8073` (ADR-0014 amendment 2026-12-29).
+# Placeholders: @RUNTIME_USER@ (account holding the node key), @PREFIX@ (checkout).
+# /etc/borg/monitor.env (operator's, not in this repository):
+#   BORG_NODE=borg-xxxxxx  BORG_TAILNET=<MagicDNS name>  BORG_TAILNET_LOGIN=<Tailscale login>
+# No TX: --tailnet refuses every TX option, and this unit passes none.
+
+[Unit]
+Description=BORG RX monitor page (receive only, tailnet with login check)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@RUNTIME_USER@
+Group=@RUNTIME_USER@
+WorkingDirectory=@PREFIX@
+EnvironmentFile=/etc/borg/monitor.env
+ExecStart=/usr/bin/python3 -I @PREFIX@/tools/rx_monitor.py --node ${BORG_NODE} --reconnect --port 8073 --tailnet ${BORG_TAILNET} --tailnet-login ${BORG_TAILNET_LOGIN}
+# No telemetry from the node at start (node off, Wi-Fi down): exit, try again.
+Restart=always
+RestartSec=15
+
+CPUQuota=30%
+MemoryHigh=160M
+MemoryMax=256M
+TasksMax=64
+Nice=5
+
+# No privileges, no devices, nothing writable. The network stays open: the node is on the LAN
+# (telemetry broadcast to UDP 47801, control and audio UDP 47802).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
