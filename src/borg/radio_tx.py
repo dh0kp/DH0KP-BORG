@@ -15,8 +15,9 @@ Safety, in layers:
   lost, button released without a stop) and after VOICE_MAX_S; after the
   maximum the transmitter stays locked until the operator releases the button.
   Any error ends the transmission and sends "PTT U".
-- **Radio:** its own TOT (ADR-0013 asked for 15 s; for 1 min and more the operator
-  raises it on the radio).
+- **Radio:** its own TOT, set by the operator on the radio. ADR-0013 condition 2
+  (at most 15 s) still binds; raising it above 15 s awaits the operator's recorded
+  decision (#23). Until then the radio ends a longer transmission itself.
 Not covered: a host failure that removes the ESP32's power (ADR-0013).
 """
 from __future__ import annotations

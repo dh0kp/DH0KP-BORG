@@ -10,9 +10,9 @@ Status: accepted by the operator (dh0kp), 2026-12-26 ([TX GO, #30](https://githu
 `tools/rx_monitor.py --tx-serial … --tx-device …` with `borg.radio_tx` and firmware 0.3.1 may key the radio **without** `TxGuard`, under these binding conditions:
 1. **Only an operator's press keys.** A fixed 1750 Hz burst (5 s) or voice while the talk button is held. No schedule, no script, no remote API, no autonomous TX.
 2. **Layers that release:**
-   - **Firmware:** GPIO27 open-drain, released at boot and reset, 1 s watchdog, 16 s maximum.
-   - **Host:** keepalive only during a transmission; it ends after 0.6 s without audio and after 15 s. Both ends need a new press. Every error and SIGTERM/SIGHUP sends `PTT U`.
-   - **Radio:** TOT at most 15 s.
+   - **Firmware:** GPIO27 open-drain, released at boot and reset, 1 s watchdog, 16 s maximum (up to firmware 0.6.7; 185 s from 0.6.8, amendment 3).
+   - **Host:** keepalive only during a transmission; it ends after 0.6 s without audio and after 15 s (180 s, `VOICE_MAX_S`, since amendment 3). Both ends need a new press. Every error and SIGTERM/SIGHUP sends `PTT U`.
+   - **Radio:** TOT at most 15 s (ADR-0013). The operator sets it on the radio; raising it above 15 s awaits the operator's recorded decision (ADR-0013 condition 2, #23).
 3. **Only from the operator's own browser:** 127.0.0.1, Host-header rule, `X-BORG-TX` header and `Origin` check.
 4. **Supervised only**, with the operator present, within the operator's licence (stage D in #17).
 5. **Antenna allowed, guard not yet required (amends ADR-0013).** For this path only, deliberate keying may go over the antenna instead of a dummy load (ADR-0013 condition 3), and firmware PTT may run before the guard #5 exists (ADR-0013 condition 5). The operator decided this on 2026-12-26 after the review of #129 ([#30](https://github.com/dh0kp/DH0KP-BORG/issues/30#issuecomment-8105132001)). The first QSO over DB0SE was made over the antenna before this decision. For every other keying (PTT tests outside the monitor, UART TX) ADR-0013 stays unchanged.
@@ -41,11 +41,11 @@ Operator decision of 29.12.2026, recorded in #17 (https://github.com/dh0kp/DH0KP
 - As on the loopback page, a local process on the host that forges Host and headers could key. The exposure is the same as before.
 - **The gate is enforced:** `--tailnet-tx` refuses to start, and every TX POST except `/tx/stop` gets 403, unless `release_gates.check("remote", "hf-tx")` is open at that moment. A closed, missing or broken register therefore stops keying at once, and releasing still works. TX POSTs need the Host of NAME; loopback Hosts are refused.
 - **Scope:** The register entry is narrower than the decision in #17 ("every remote path"). It covers the tailnet page with login check. Other remote paths need their own review.
-- **Unchanged:** Every press is the operator's GO, as is the operator's responsibility for the transmission. The node's local guards also stay: PTT watchdog 1 s, at most 16 s, release on link loss, no keying during OTA. A network failure never keys.
+- **Unchanged:** Every press is the operator's GO, as is the operator's responsibility for the transmission. The node's local guards also stay: PTT watchdog 1 s, maximum `PTT_MAX_MS` (16 s up to firmware 0.6.7, 185 s from 0.6.8, amendment 3), release on link loss, no keying during OTA. A network failure never keys.
 
 ## Amendment 2026-12-29 (3): longer transmissions, 1750 Hz held (#23)
 
 Operator decision of 29.12.2026 in the lane chat, after the first keying of BORG-01 over the tailnet: „1750 Hertz … nicht 5 Sekunden, … einen Tastendruck haben wie beim Sprechen“, and „wenn ich wirklich auf die Taste drücke, dann möchte ich so lange sprechen können, wie ich will … mindestens 1 Minute“.
 - **1750 Hz:** The tone now sounds while its button is held, like the talk button. The page sends it as voice audio of its own press. Release, blur and a hidden tab stop it, exactly as for the talk button. The fixed burst of `/tx/tone` stays for the API.
 - **Maximum:** The host ends a transmission after 180 s (`VOICE_MAX_S`) and then needs a new press. From firmware 0.6.8 the node releases after 185 s (`PTT_MAX_MS`), so the host's limit comes first. The watchdog stays at 1 s, as do release on link loss and the single GO for every press.
-- **Radio TOT:** Condition 2 asked for at most 15 s. For longer transmissions the operator raises the radio's TOT himself. That is his setting on the radio, not BORG's.
+- **Radio TOT:** The operator sets the TOT on the radio; BORG does not set or read it. ADR-0013 condition 2 (at most 15 s) still binds: raising the TOT above 15 s awaits the operator's recorded decision in #23, which also has to accept the larger ADR-0013 risk (a powerless ESP32 keys up to the TOT). Until then a radio with a TOT of at most 15 s ends a longer transmission itself, before the host and the node do.

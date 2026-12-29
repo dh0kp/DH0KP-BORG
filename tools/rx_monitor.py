@@ -574,8 +574,8 @@ def main(argv=None) -> int:
         ap.error(f"--cw needs --rx-policy with live_processing open (#20): {why}")
     if a.reconnect and a.tx_serial:
         ap.error("--reconnect is receive only with --tx-serial: there a capture failure stops TX and the monitor")
-    # With --tx-node the node guards PTT itself (1 s watchdog, 16 s max, release on link loss,
-    # ADR-0019); waiting for its audio does not keep anything keyed (review of #205).
+    # With --tx-node the node guards PTT itself (1 s watchdog, PTT_MAX_MS: 185 s from 0.6.8,
+    # release on link loss, ADR-0019); waiting for its audio does not keep anything keyed (review of #205).
     if a.reconnect and a.test_tone:
         ap.error("--reconnect needs --device, --card-id or --node")
     if a.pcm_device != 0 and not a.card_id:

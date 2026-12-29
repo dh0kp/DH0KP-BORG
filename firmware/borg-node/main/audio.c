@@ -44,7 +44,9 @@ static uint8_t s_rx_ch = 1, s_tx_ch = 1;
 static RingbufHandle_t s_ring;
 static uint32_t s_rseq;
 static volatile uint32_t s_rx_frames, s_tx_frames, s_drop;
-extern volatile uint32_t borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf;
+/* BORG diagnostics in components/usb_host_uac/uac_host.c: non-atomic, read without a lock (diagnostics only). */
+extern volatile uint32_t borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf,
+    borg_uac_rx_err;
 
 static void dev_cb(uac_host_device_handle_t h, const uac_host_device_event_t ev, void *arg)
 {
@@ -302,8 +304,10 @@ static void stat_task(void *arg)
         if (s_rx != NULL || s_tx != NULL) {
             printf("BORG AUDIO rx_frames=%" PRIu32 " tx_frames=%" PRIu32 " drop=%" PRIu32 "\n", s_rx_frames,
                    s_tx_frames, s_drop);
-            printf("BORG UACDIAG xfers=%" PRIu32 " pkts=%" PRIu32 " bad=%" PRIu32 " bytes=%" PRIu32 " ovf=%" PRIu32 "\n",
-                   borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf);
+            printf("BORG UACDIAG xfers=%" PRIu32 " pkts=%" PRIu32 " bad=%" PRIu32 " bytes=%" PRIu32 " ovf=%" PRIu32
+                   " err=%" PRIu32 "\n",
+                   borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf,
+                   borg_uac_rx_err);
         }
     }
 }

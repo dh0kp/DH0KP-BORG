@@ -2,6 +2,9 @@
  * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified by BORG (DH0KP-BORG contributors), 2026-12-29, firmware 0.6.5 (#23): diagnostic counters
+ * for the IN transfers (borg_uac_rx_*), see README.BORG.md. Changes are marked "BORG".
  */
 
 #include <stdbool.h>
@@ -307,7 +310,9 @@ static esp_err_t _ring_buffer_push(RingbufHandle_t ringbuf_hdl, uint8_t *buf, si
     return ESP_OK;
 }
 
-/* BORG diagnostics (#23): IN transfer counters, read by main/audio.c */
+/* BORG diagnostics (#23): IN transfer counters, read by main/audio.c (BORG UACDIAG). Plain volatile
+   increments, not atomic: written only by the driver task, read by the stat task without a lock, so a
+   printed set may be torn by one update. Diagnostics only, never used for a decision. */
 volatile uint32_t borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf, borg_uac_rx_err;
 
 static esp_err_t _ring_buffer_pop(RingbufHandle_t ringbuf_hdl, uint8_t *buf, size_t req_bytes, size_t *read_bytes, TickType_t ticks_to_wait)
@@ -1240,16 +1245,16 @@ static void stream_rx_xfer_done(usb_transfer_t *in_xfer)
 
         // if ringbuffer overflow (happens if user not read in above callback), the data will be dropped
         data_len = _ring_buffer_get_len(iface->ringbuf);
-        borg_uac_rx_xfers++;
+        borg_uac_rx_xfers++;   /* BORG */
         if (data_len + in_xfer->actual_num_bytes > iface->ringbuf_size) {
-            borg_uac_rx_ovf++;
+            borg_uac_rx_ovf++;   /* BORG */
             ESP_LOGD(TAG, "RX Ringbuffer overflow");
         } else {
             // else push data to ringbuffer
             for (int i = 0; i < in_xfer->num_isoc_packets; i++) {
-                borg_uac_rx_pkts++;
+                borg_uac_rx_pkts++;   /* BORG */
                 if (in_xfer->isoc_packet_desc[i].status != USB_TRANSFER_STATUS_COMPLETED) {
-                    borg_uac_rx_bad++;
+                    borg_uac_rx_bad++;   /* BORG */
                     // copy data to ringbuffer
                     ESP_LOGD(TAG, "Bad RX Isoc packet %d status %d", i, in_xfer->isoc_packet_desc[i].status);
                     continue;
@@ -1260,7 +1265,7 @@ static void stream_rx_xfer_done(usb_transfer_t *in_xfer)
                 // eg. the packet_size is 64, but the endpoint size is 100
                 assert(requested_num_bytes >= actual_num_bytes);
                 // copy data to ringbuffer
-                borg_uac_rx_bytes += actual_num_bytes;
+                borg_uac_rx_bytes += actual_num_bytes;   /* BORG */
                 _ring_buffer_push(iface->ringbuf, in_xfer->data_buffer + i * requested_num_bytes, actual_num_bytes, 0);
             }
         }
@@ -1285,6 +1290,7 @@ static void stream_rx_xfer_done(usb_transfer_t *in_xfer)
         break;
     }
 
+    borg_uac_rx_err++;   /* BORG: transfer error status */
     ESP_LOGE(TAG, "Transfer failed, status %d", in_xfer->status);
     // Notify user about transfer or any other error
     uac_host_user_interface_callback(iface, UAC_HOST_DEVICE_EVENT_TRANSFER_ERROR);

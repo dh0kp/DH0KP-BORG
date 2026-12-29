@@ -11,7 +11,7 @@
   },
   "radio_tot_s": 15,
   "sources": {
-    "radio_tot_s": "assumed: upper bound from ADR-0013 (operator contract); the TOT actually set on the radio is not verified by the lane. A station with a shorter TOT must lower tx_timeout_s.",
+    "radio_tot_s": "assumed: upper bound from ADR-0013 (operator contract); the TOT actually set on the radio is not verified by the lane. A station with a shorter TOT must lower tx_timeout_s. The monitor TX of ADR-0014 amendment 3 (host 180 s, node 185 s from firmware 0.6.8) is outside TxGuard and does not change this value; raising the TOT above 15 s awaits the operator's recorded decision (#23).",
     "tx_timeout_s": "derived: tx_timeout_s + tick_s < radio_tot_s (docs/GUARD.md)"
   },
   "notes": "Example profile for the K1 adapter of ADR-0013. Consistent configuration only: not a TX release and not a measurement."

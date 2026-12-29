@@ -293,7 +293,7 @@
      "ref": "hardware-free build of firmware/borg-node for the ESP32-S3 in the pinned ESP-IDF image (--network=none), #23"
     }
    ],
-   "notes": "Sources unchanged except CMakeLists.txt (no cmake_utilities offline; version macros set directly), see components/usb_host_uac/README.BORG.md. Used only by audio.c of the S3 build (ADR-0019). Bench evidence still missing."
+   "notes": "Sources unchanged except CMakeLists.txt (no cmake_utilities offline; version macros set directly) and uac_host.c (modified by BORG from firmware 0.6.5, #23: diagnostic counters for IN transfers, BORG UACDIAG; notice in the file), see components/usb_host_uac/README.BORG.md. Used only by audio.c of the S3 build (ADR-0019). Bench evidence still missing."
   },
   {
    "id": "f4exb-sdrangel",

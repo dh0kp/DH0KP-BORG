@@ -262,6 +262,20 @@ class FirmwareTests(unittest.TestCase):
         self.assertLess(src.index("gpio_set_level(PTT_GPIO, 1);"), src.index("gpio_config(&io)"))
         self.assertNotIn("esp_wifi", src)
 
+    def test_host_ends_before_node(self):
+        # ADR-0014 amendment 3 (#23): the host's maximum comes first, so the node's PTT_MAX_MS is only
+        # the fallback; the node lock after the maximum must never be what ends a normal transmission.
+        src = (ROOT / "firmware/borg-node/main/main.c").read_text()
+        ptt_max_ms = int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1))
+        self.assertLess(T.VOICE_MAX_S * 1000, ptt_max_ms)
+        self.assertLess(T.TONE_S * 1000, ptt_max_ms)
+        # The radio TOT stays ADR-0013's (at most 15 s) until the operator records a decision (#23):
+        # the K1 guard profile keeps tx_timeout_s + tick_s below it (docs/GUARD.md).
+        import json
+        prof = json.loads((ROOT / "contracts/station/guard-profile.k1-adapter.example.json").read_text())
+        self.assertLessEqual(prof["radio_tot_s"], 15)
+        self.assertLess(prof["tx"]["tx_timeout_s"] + prof["tick_s"], prof["radio_tot_s"])
+
 
 if __name__ == "__main__":
     unittest.main()
