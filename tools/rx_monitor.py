@@ -47,6 +47,7 @@ from borg.ear.cw import CwDecoder, text_of  # noqa: E402
 from borg.ear.events import cw_event  # noqa: E402
 from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg import radio_tx  # noqa: E402
+from borg import radio_clone  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.node import link as nodelink  # noqa: E402
 from borg import release_gates  # noqa: E402  (stage E: --tailnet-tx only with remote/hf-tx open)
@@ -325,7 +326,10 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <label><input id="mute" type="checkbox"> Mikro stumm (Prüfung: nur Träger, kein Ton)</label><br>
 <button id="t1750" style="margin-top:.5em;touch-action:none">1750 Hz (halten)</button>
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
-<span id="txs">–</span></div>
+<span id="txs">–</span>
+<div style="margin-top:.6em;border-top:1px solid #844;padding-top:.4em"><b>Funkgerät-Daten (K1)</b>
+<button id="cid">Kennung lesen (Klon-Handshake)</button> <small>schreibt kurz auf BLAU, PTT dabei gesperrt; Dummy-Load beim ersten Mal</small>
+<pre id="nlog" style="max-height:14em;overflow:auto;background:#111;padding:.4em;font-size:.85em">–</pre></div></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
 const RATE=48000,NOTCH=1000;let ctx,gain,an,t0=0;
@@ -386,6 +390,9 @@ const tup=()=>{if(!tH)return;tH=false;clearInterval(tT);t1750.style.background='
 t1750.addEventListener('pointerdown',tdown);['pointerup','pointercancel','pointerleave'].forEach(t=>t1750.addEventListener(t,tup));
 window.addEventListener('blur',tup);document.addEventListener('visibilitychange',()=>{if(document.hidden)tup();});
 t1750.oncontextmenu=e=>e.preventDefault();
+cid.onclick=async()=>{cid.disabled=true;try{await post('/radio/ident?press='+Date.now());}finally{cid.disabled=false;}};
+setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch(e){return;}
+nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
@@ -399,6 +406,7 @@ pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=
 
 
 MAX_TX_BODY = 64 * 1024
+_clone_lock = threading.Lock()
 
 
 def _origin_ok(origin, port) -> bool:
@@ -418,7 +426,7 @@ def _tailnet_ok(headers, tailnet) -> bool:
     return host_ok and headers.get("Tailscale-User-Login") == login
 
 
-def handler(hub, tx=None, tailnet=None, tailnet_tx=False):
+def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None):
     if tailnet is not None and tx is not None and not tailnet_tx:
         raise ValueError("--tailnet with TX needs --tailnet-tx (operator decision 2026-12-29, ADR-0014)")
 
@@ -450,6 +458,9 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False):
                 return self._send(PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/status":
                 return self._send(json.dumps(hub.snapshot()).encode(), "application/json")
+            if self.path == "/node/log":
+                lines = list(link.finder.log) if link is not None else []
+                return self._send(json.dumps(lines[::-1]).encode(), "application/json")
             if self.path == "/tx/status":
                 st = {"enabled": False} if tx is None else {"enabled": True, **tx.status}
                 return self._send(json.dumps(st).encode(), "application/json")
@@ -499,6 +510,18 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False):
             elif path == "/tx/stop":
                 tx.stop(press)
                 ok = True
+            elif path == "/radio/ident":
+                # clone handshake (#6): only from the node link, only while not transmitting
+                if link is None or tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
+                    return self._send(b"busy\n", "text/plain", 409)
+                try:
+                    res = radio_clone.ident(link, log=lambda m: link.finder.log.append((time.time(), "HOST CLONE " + m)))
+                except OSError as e:
+                    res = {"ok": False, "error": str(e)}
+                finally:
+                    _clone_lock.release()
+                link.finder.log.append((time.time(), "HOST CLONE Ergebnis " + json.dumps(res)))
+                return self._send(json.dumps(res).encode(), "application/json", 200 if res.get("ok") else 409)
             elif path == "/tx/tone":
                 try:
                     ok = tx.start_tone(float(args.get("level", "-20")))
@@ -651,7 +674,7 @@ def main(argv=None) -> int:
         signal.signal(signal.SIGHUP, _term)
         signal.signal(signal.SIGINT, _term)
     tailnet = (a.tailnet, a.tailnet_login) if a.tailnet else None
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet, a.tailnet_tx))
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet, a.tailnet_tx, link if a.tx_node else None))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     what = "test tone" if a.test_tone else f"node {a.node}" if a.node else a.device or f"waiting for card {a.card_id}"

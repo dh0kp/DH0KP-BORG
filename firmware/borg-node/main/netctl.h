@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "lwip/sockets.h"
 
-/* Signed control channel over Wi-Fi (ADR-0019): sub, ptt_k, ptt_u, ota on UDP 47802.
+/* Signed control channel over Wi-Fi (ADR-0019): sub, ptt_k, ptt_u, ota, cl_on/cl_tx/cl_off on UDP 47802.
    Started by wifi.c once the station has an address. */
 void netctl_start(void);
 /* Wi-Fi lost: drop the host session and the audio peer, release PTT. */
@@ -28,6 +28,12 @@ bool ptt_keyed(void);
    transmission keyed over Wi-Fi is released and locked after PTT_NOSIGNAL_MS without one. */
 #define SIGNAL_MIN 16
 void ptt_signal(void);
+/* Clone mode (#6): 'C' hands the PTT pin to UART1 TX (open drain, PTT locked), 'E' gives it back.
+   ptt_clone_tx queues 1..64 bytes (gap_ms 0..50 between bytes); false if not in clone mode. */
+bool ptt_clone_active(void);
+bool ptt_clone_tx(const uint8_t *b, int n, int gap_ms);
+/* Implemented in netctl.c: radio bytes in clone mode, signed to the session host (BORG/1X). */
+void netctl_clone_rx(const uint8_t *b, int n);
 
 /* Implemented in audio.c (a no-op without USB audio): verified T audio of the session host,
    48 kHz mono S16LE. Played to the radio's mic only while PTT is keyed. */

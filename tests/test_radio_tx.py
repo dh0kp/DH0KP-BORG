@@ -284,7 +284,8 @@ class FirmwareTests(unittest.TestCase):
         self.assertNotRegex(src, r"GPIO_MODE_OUTPUT[^_]|GPIO_MODE_INPUT_OUTPUT[^_]")
         self.assertEqual(int(re.search(r"#define PTT_WATCHDOG_MS (\d+)", src).group(1)), 1000)
         self.assertLessEqual(int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1)), 185000)   # #23, 29.12.
-        self.assertLess(src.index("gpio_set_level(PTT_GPIO, 1);"), src.index("gpio_config(&io)"))
+        start = src[src.index("static bool ptt_start(void)"):]
+        self.assertLess(start.index("gpio_set_level(PTT_GPIO, 1);"), start.index("gpio_config(&s_ptt_io)"))
         self.assertNotIn("esp_wifi", src)
 
     def test_host_ends_before_node(self):

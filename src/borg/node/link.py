@@ -57,6 +57,8 @@ _ARGS = re.compile(r"[a-z]{1,8}=[0-9a-z]{1,64}( [a-z]{1,8}=[0-9a-z]{1,64}){0,7}"
 _CONTROL = re.compile(r"BORG/1C node=(borg-[0-9a-f]{6}) nboot=([0-9a-f]{8}) hboot=([0-9a-f]{8}) "
                       r"snonce=([0-9a-f]{8}) seq=([1-9]\d{0,9}) cmd=([a-z_]{1,7})"
                       r"((?: [a-z]{1,8}=[0-9a-z]{1,64}){0,8}) mac=([0-9a-f]{64})")
+_CLONE = re.compile(r"BORG/1X node=(borg-[0-9a-f]{6}) nboot=([0-9a-f]{8}) hboot=([0-9a-f]{8}) "
+                    r"snonce=([0-9a-f]{8}) seq=([1-9]\d{0,9}) hex=((?:[0-9a-f]{2}){1,64}) mac=([0-9a-f]{64})")
 _SESSION = re.compile(r"BORG/1S node=(borg-[0-9a-f]{6}) nboot=([0-9a-f]{8}) hboot=([0-9a-f]{8}) "
                       r"snonce=([0-9a-f]{8}) mac=([0-9a-f]{64})")
 
@@ -117,6 +119,16 @@ def parse_control(key: bytes, datagram):
 def session_reply(key: bytes, node: str, nboot: str, hboot: int, snonce: int) -> str:
     """The node's signed answer to an opening sub (for tests and simulation)."""
     return telemetry.sign(key, f"BORG/1S node={node} nboot={nboot} hboot={hboot:08x} snonce={snonce:08x}")
+
+
+def parse_clone(key: bytes, datagram):
+    """dict(node, nboot, hboot, snonce, seq, data) of a correctly signed BORG/1X line (#6), else None."""
+    text = _ascii(datagram, MAX_CONTROL)
+    m = _CLONE.fullmatch(text) if text is not None else None
+    if not m or not _mac_ok(key, text, m.group(7)):
+        return None
+    return {"node": m.group(1), "nboot": m.group(2), "hboot": int(m.group(3), 16), "snonce": int(m.group(4), 16),
+            "seq": int(m.group(5)), "data": bytes.fromhex(m.group(6))}
 
 
 def parse_session(key: bytes, datagram):
@@ -228,6 +240,7 @@ class NodeFinder:
         self.addr = None
         self.nboot = None
         self.boots = 0
+        self.log = collections.deque(maxlen=50)    # (unix time, payload) of non-heartbeat lines
         self.last_seen = None
         self.ptt_on = None
         self._cond = threading.Condition()
@@ -243,6 +256,8 @@ class NodeFinder:
             self.addr = addr[0]
             self.last_seen = self.clock()
             p = msg["payload"]
+            if not p.startswith("BORG HB "):
+                self.log.append((time.time(), p[:200]))   # the page shows these (#6)
             if p.startswith("BORG PTT on"):
                 self.ptt_on = True
             elif p.startswith("BORG PTT off"):
@@ -340,6 +355,8 @@ class NodeLink:
         self._r_last = 0
         self.sessions = 0
         self.audio = queue.Queue(maxsize=300)   # ((nboot, snonce), seq, pcm), ~3 s
+        self.clone_rx = queue.Queue(maxsize=2000)  # radio bytes in clone mode (#6)
+        self._x_last = 0
         self.rejected = 0
         self.audio_drops = 0
         self.closed = False
@@ -462,6 +479,54 @@ class NodeLink:
             self._cond.notify_all()
         return True
 
+    def accept_clone(self, data: bytes, addr) -> bool:
+        """Radio bytes from clone mode: our session, the node's address, seq newer (#6)."""
+        m = parse_clone(self.key, data)
+        cur = self.finder.current()
+        with self._lock:
+            ok = (m is not None and cur is not None and addr[0] == cur[0] and m["node"] == self.finder.node
+                  and m["nboot"] == cur[1] and m["hboot"] == self.hboot and self.snonce is not None
+                  and m["snonce"] == self.snonce and m["seq"] > self._x_last)
+            if not ok:
+                self.rejected += 1
+                return False
+            self._x_last = m["seq"]
+        for b in m["data"]:
+            try:
+                self.clone_rx.put_nowait(b)
+            except queue.Full:
+                break
+        return True
+
+    def clone_on(self):
+        """Clone mode at the node (#6): the PTT pin becomes UART TX, PTT locked. Writes nothing yet."""
+        while not self.clone_rx.empty():
+            self.clone_rx.get_nowait()
+        self.command("cl_on")
+
+    def clone_off(self):
+        self.command("cl_off")
+
+    def clone_write(self, data: bytes, gap_ms: int = 0):
+        """Bytes to the radio's data input, in pieces of 32; gap_ms between single bytes."""
+        if not 0 <= gap_ms <= 50:
+            raise ValueError("gap_ms 0..50")
+        for i in range(0, len(data), 32):
+            self.command("cl_tx", f"gap={gap_ms} hex={data[i:i + 32].hex()}")
+
+    def clone_read(self, n: int, timeout: float) -> bytes:
+        """Up to n radio bytes, waiting at most timeout in total."""
+        out, end = bytearray(), time.monotonic() + timeout
+        while len(out) < n:
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                out.append(self.clone_rx.get(timeout=left))
+            except queue.Empty:
+                break
+        return bytes(out)
+
     def accept_audio(self, data: bytes, addr) -> bool:
         """Checks an R datagram: sender, MAC, boot, session nonce, rate, seq newer. Queues it."""
         m = unpack_audio(self.key, data)
@@ -492,6 +557,8 @@ class NodeLink:
                 return
             if data.startswith(b"BORG/1S "):
                 self.accept_session(data, addr)
+            elif data.startswith(b"BORG/1X "):
+                self.accept_clone(data, addr)
             else:
                 self.accept_audio(data, addr)
 
