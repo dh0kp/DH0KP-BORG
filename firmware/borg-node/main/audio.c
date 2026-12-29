@@ -316,7 +316,10 @@ bool audio_start(void)
         return false;
     }
     const uac_host_driver_config_t cfg = {
-        .create_background_task = true, .task_priority = 5, .stack_size = 4096, .core_id = 0,
+        /* Bench 2026-12-29 (#23, UACDIAG): on core 0 at priority 5, behind Wi-Fi, each ISOC transfer was
+           resubmitted too late and missed its frame slot: 140 of 1000 packets/s. Core 1, priority 9
+           (still below the keying task, 10). */
+        .create_background_task = true, .task_priority = 9, .stack_size = 4096, .core_id = 1,
         .callback = drv_cb,
     };
     return uac_host_install(&cfg) == ESP_OK &&
