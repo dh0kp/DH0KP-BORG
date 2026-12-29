@@ -529,8 +529,8 @@ class NodeAudioSource:
 
     OSError after AUDIO_TIMEOUT_S without a datagram, so the monitor reports a lost node."""
 
-    def __init__(self, link: NodeLink, timeout: float = AUDIO_TIMEOUT_S):
-        self.link, self.timeout = link, timeout
+    def __init__(self, link: NodeLink, timeout: float = AUDIO_TIMEOUT_S, owns_link: bool = True):
+        self.link, self.timeout, self.owns_link = link, timeout, owns_link
         self._last = None                       # ((nboot, snonce), seq)
         self.gaps = 0
 
@@ -552,7 +552,9 @@ class NodeAudioSource:
         return self.link.audio_drops
 
     def close(self):
-        self.link.close()
+        # owns_link=False (rx_monitor --reconnect): the next source reuses the same live link
+        if self.owns_link:
+            self.link.close()
 
 
 class NodeSink:

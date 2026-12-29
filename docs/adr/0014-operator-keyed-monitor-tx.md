@@ -32,4 +32,4 @@ The operator asked to open the monitor page over Tailscale, identified by their 
 - In this mode every request must carry `Tailscale-User-Login` equal to LOGIN. `tailscale serve` sets this header for tailnet users and drops one sent by the client. A Host of NAME or loopback is accepted. Anything else gets 403, including tagged devices without a user login.
 - **Receive only.** Every POST is refused, and `--tailnet` together with `--tx-serial` or `--tx-node` is a start error. TX stays as decided above: only from 127.0.0.1, every press a GO. Keying over the tailnet would need its own decision.
 - As before, a local process on the host can forge the header. Its exposure is the same as the existing loopback page (receive only).
-- `--reconnect` now also works with `--node`: if no audio comes (no sound card, Wi-Fi gone), the page waits and reconnects instead of exiting.
+- `--reconnect` now also works with `--node`: if no audio comes (no sound card, Wi-Fi gone), the page waits on the same link, which keeps its session, instead of exiting. The link is not closed between attempts (review of #204).

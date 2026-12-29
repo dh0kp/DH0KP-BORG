@@ -400,6 +400,36 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(c.getresponse().status, code)
                 c.close()
 
+    def test_node_reconnect_keeps_the_link(self):
+        # review of #204: a timeout must not close the shared link, audio later must come through
+        import queue as _q
+        from borg.audio.reconnect import Reconnecting
+        from borg.node import link as NL
+
+        class FakeLink:
+            def __init__(self):
+                self.audio, self.audio_drops, self.closed = _q.Queue(), 0, False
+                self.finder = type("F", (), {"node": "borg-000000"})()
+
+            def close(self):
+                self.closed = True
+
+        fl = FakeLink()
+        src = Reconnecting(lambda: NL.NodeAudioSource(fl, timeout=0.05, owns_link=False), min_delay_s=0.01,
+                           max_delay_s=0.02, log=lambda m: None)
+        threading.Timer(0.3, lambda: fl.audio.put(((1, 2), 1, b"\x01\x00" * 480))).start()
+        deadline = time.time() + 5
+        got = None
+        while time.time() < deadline:
+            try:
+                got = src.read()
+                break
+            except OSError:
+                continue
+        self.assertEqual(got, b"\x01\x00" * 480)
+        self.assertFalse(fl.closed)
+        self.assertTrue(NL.NodeAudioSource(fl).owns_link)            # default unchanged
+
     def test_monitor_unit_is_receive_only_and_hardened(self):
         unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
         start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))

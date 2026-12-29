@@ -583,7 +583,7 @@ def main(argv=None) -> int:
         source = TestTone()
     elif link is not None and a.reconnect:
         # no sound card at the node yet, or Wi-Fi gone: wait for audio instead of exiting
-        source = Reconnecting(lambda: nodelink.NodeAudioSource(link),
+        source = Reconnecting(lambda: nodelink.NodeAudioSource(link, owns_link=False),
                               log=lambda m: print(f"rx_monitor: {m}", file=sys.stderr, flush=True))
     elif link is not None:
         source = nodelink.NodeAudioSource(link)
