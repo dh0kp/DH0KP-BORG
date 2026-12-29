@@ -96,14 +96,14 @@
       "host failure, host reboot or shutdown, USB port switched off or cable pulled: the ESP32 is powered from the host, so this is the case above; no firmware can prevent it",
       "VOX on in the radio: any audio on GRUEN from the sound card keys the radio without PTT; VOX must be OFF"
     ],
-    "operating_rule": "VOX OFF and TOT at most 15 s in the radio menu. ESP32 powered first, radio on last; radio off first; never unattended. Antenna allowed for attended operation with BLAU connected (ADR-0013 condition 3, operator confirmed the corrected risk (host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30). No firmware PTT or UART TX without TX GO (#30) and guard (#5). The operator sets the TOT on the radio; the monitor TX of ADR-0014 amendment 3 runs up to 180 s (host) and 185 s (node, firmware 0.6.8), but raising the TOT above 15 s awaits the operator's recorded decision (ADR-0013 condition 2, #23)",
+    "operating_rule": "VOX OFF and TOT at most 15 s in the radio menu. ESP32 powered first, radio on last; radio off first; never unattended. Antenna allowed for attended operation with BLAU connected (ADR-0013 condition 3, operator confirmed the corrected risk (host failure transmits up to the TOT on the channel's transmit frequency, possibly opening a repeater). Every deliberate keying needs a dummy load and the TX GO (#30). No firmware PTT or UART TX without TX GO (#30) and guard (#5). The operator sets the TOT on the radio; the monitor TX of ADR-0014 amendment 3 runs up to 180 s (host) and 185 s (node, firmware 0.6.8), and the operator raised the TOT limit to at most 180 s on 2026-12-29 (ADR-0013 amendment, #23)",
     "uart_tx": "UART TX on IO27 (normal polarity) keys the radio with every start bit unless the radio is in programming mode: only with an operator GO",
     "limit_in_v1_1": "only the radio's time-out timer (TOT) limits a transmission caused by a powerless ESP32",
     "remedy": "a switching stage that stays off without power, or an ESP32 supply independent of the host (later change)",
     "unverified": [
       "IO27 stays high-impedance while flashing (data sheet, not checked)"
     ],
-    "accepted_exception": "docs/adr/0013-k1-adapter-direct-ptt-exception.md (operator, 2026-12-26): host failure may key the radio until TOT; binding conditions VOX OFF, TOT <= 15 s, never unattended, antenna for attended operation (corrected risk confirmed), dummy load for every deliberate keying; raising the TOT above 15 s for the longer monitor TX (ADR-0014 amendment 3) awaits the operator's recorded decision (#23)"
+    "accepted_exception": "docs/adr/0013-k1-adapter-direct-ptt-exception.md (operator, 2026-12-26): host failure may key the radio until TOT; binding conditions VOX OFF, TOT <= 15 s, never unattended, antenna for attended operation (corrected risk confirmed), dummy load for every deliberate keying; TOT raised to at most 180 s by the operator on 2026-12-29 with the larger risk accepted (#23)"
   },
   "open_measurements": [
     "K1 contact to wire colour (continuity, no shorts)",

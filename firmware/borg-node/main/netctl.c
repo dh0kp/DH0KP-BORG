@@ -386,7 +386,14 @@ static void audio_in(const uint8_t *b, int n)
         return;
     }
     s_tseq = seq;
-    audio_tx_pcm((const int16_t *)(b + 20), samples);
+    const int16_t *pcm = (const int16_t *)(b + 20);
+    for (int i = 0; i < samples; i++) {
+        if (pcm[i] >= SIGNAL_MIN || pcm[i] <= -SIGNAL_MIN) {
+            ptt_signal();                  /* a signal in this datagram (operator 2026-12-29, #23) */
+            break;
+        }
+    }
+    audio_tx_pcm(pcm, samples);
 }
 
 static void rx_task(void *arg)

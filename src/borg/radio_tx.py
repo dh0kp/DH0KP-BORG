@@ -15,9 +15,10 @@ Safety, in layers:
   lost, button released without a stop) and after VOICE_MAX_S; after the
   maximum the transmitter stays locked until the operator releases the button.
   Any error ends the transmission and sends "PTT U".
-- **Radio:** its own TOT, set by the operator on the radio. ADR-0013 condition 2
-  (at most 15 s) still binds; raising it above 15 s awaits the operator's recorded
-  decision (#23). Until then the radio ends a longer transmission itself.
+- **No signal:** NO_SIGNAL_S without a sample of SIGNAL_MIN ends voice too (operator
+  2026-12-29, #23); the node does the same after 25 s (firmware 0.6.10).
+- **Radio:** its own TOT, set by the operator on the radio: at most 180 s since
+  2026-12-29 (ADR-0013 amendment, #23).
 Not covered: a host failure that removes the ESP32's power (ADR-0013).
 """
 from __future__ import annotations
@@ -36,9 +37,20 @@ KEEPALIVE_S = 0.2
 KEYUP_S = 0.25                  # silence after keying, so the radio is on air before audio
 TONE_HZ, TONE_S = 1750, 5.0
 VOICE_SILENCE_S = 0.6
+# Operator 2026-12-29 (#23): no signal for 20 s ends the transmission. Signal: a peak of at least
+# SIGNAL_MIN (about -66 dBFS; below the quietest 1750 Hz level of the page, not measured against a
+# real microphone). The node ends after 25 s without signal as a second stage (firmware 0.6.10).
+NO_SIGNAL_S = 20.0
+SIGNAL_MIN = 16
 VOICE_MAX_S = 180.0             # operator 2026-12-29 (#23): at least 1 min; node ends at 185 s
 LEVEL_MIN_DB, LEVEL_MAX_DB = -60.0, -6.0
 MAX_QUEUE_S = 1.0
+
+
+def has_signal(pcm: bytes) -> bool:
+    """True if a mono S16 chunk has a sample of at least SIGNAL_MIN."""
+    a = array.array("h", pcm[:len(pcm) // 2 * 2])
+    return bool(a) and (max(a) >= SIGNAL_MIN or min(a) <= -SIGNAL_MIN)
 
 
 def db_to_amp(db) -> float:
@@ -146,6 +158,7 @@ class Transmitter:
         self.started = None
         self._audio = collections.deque()
         self._last_audio = 0.0
+        self._last_signal = 0.0
         self._stop = threading.Event()
         self._ended_press = 0         # audio of a press that already ended never re-keys
         self._press = 0
@@ -157,7 +170,7 @@ class Transmitter:
                 "seconds": None if self.started is None else round(self.clock() - self.started, 1),
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
                 "link_alive": getattr(self.link, "alive", None),
-                "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S}
+                "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S}
 
     def start_tone(self, level_db=-20.0) -> bool:
         with self._lock:
@@ -182,6 +195,8 @@ class Transmitter:
                 self._begin("voice")
                 self._press, self.locked = press, False
             self._last_audio = self.clock()
+            if has_signal(pcm):
+                self._last_signal = self._last_audio
             self._audio.append(mono_to_stereo(pcm))
             while sum(map(len, self._audio)) > MAX_QUEUE_S * RATE * 4:   # bytes of stereo S16
                 self._audio.popleft()
@@ -209,7 +224,7 @@ class Transmitter:
         self.mode, self.started, self.last_reason = mode, self.clock(), None
         self._stop.clear()
         self._audio.clear()
-        self._last_audio = self.clock()
+        self._last_audio = self._last_signal = self.clock()
 
     def _run(self, amp):
         sink = None
@@ -235,7 +250,9 @@ class Transmitter:
                         reason = "browser silent"
                     elif now - self.started > VOICE_MAX_S:
                         reason = "max"
-                    if reason in ("browser silent", "max"):
+                    elif now - self._last_signal > NO_SIGNAL_S:
+                        reason = "no signal"
+                    if reason in ("browser silent", "max", "no signal"):
                         with self._lock:
                             self.locked = True
                             self._ended_press = max(self._ended_press, self._press)

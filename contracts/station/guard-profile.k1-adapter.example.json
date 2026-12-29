@@ -9,9 +9,9 @@
     "link_timeout_s": 2,
     "lockout_on_tx_timeout": true
   },
-  "radio_tot_s": 15,
+  "radio_tot_s": 180,
   "sources": {
-    "radio_tot_s": "assumed: upper bound from ADR-0013 (operator contract); the TOT actually set on the radio is not verified by the lane. A station with a shorter TOT must lower tx_timeout_s. The monitor TX of ADR-0014 amendment 3 (host 180 s, node 185 s from firmware 0.6.8) is outside TxGuard and does not change this value; raising the TOT above 15 s awaits the operator's recorded decision (#23).",
+    "radio_tot_s": "assumed: upper bound from ADR-0013 as amended by the operator on 2026-12-29 (TOT at most 180 s, operator contract, https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8175353329); the TOT actually set on the radio is not verified by the lane. A station with a shorter TOT must lower tx_timeout_s.",
     "tx_timeout_s": "derived: tx_timeout_s + tick_s < radio_tot_s (docs/GUARD.md)"
   },
   "notes": "Example profile for the K1 adapter of ADR-0013. Consistent configuration only: not a TX release and not a measurement."

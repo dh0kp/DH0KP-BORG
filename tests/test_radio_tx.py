@@ -4,6 +4,7 @@
 import http.client
 import importlib.util
 import pathlib
+import array
 import re
 import sys
 import threading
@@ -123,6 +124,30 @@ class TxTests(unittest.TestCase):
         self.tx.stop(press=1)
         self.assertFalse(self.tx.locked)
         self.assertTrue(self.tx.voice(bytes(1920), press=2))
+
+    def test_no_signal_ends_and_locks_but_signal_keeps_on(self):
+        # operator 2026-12-29 (#23): no signal for NO_SIGNAL_S ends the transmission
+        saved = (T.NO_SIGNAL_S, T.VOICE_MAX_S)
+        T.NO_SIGNAL_S, T.VOICE_MAX_S = 0.5, 30.0
+        try:
+            loud = array.array("h", [0, 200, 0, -200] * 240).tobytes()
+            end = time.monotonic() + 1.0
+            while time.monotonic() < end:                       # 1 s of signal: still on
+                self.assertTrue(self.tx.voice(loud, press=1))
+                time.sleep(0.02)
+            self.assertEqual(self.tx.mode, "voice")
+            quiet = array.array("h", [0, 5, -5, 15] * 240).tobytes()   # below SIGNAL_MIN
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end and self.tx.mode is not None:
+                self.tx.voice(quiet, press=1)
+                time.sleep(0.02)
+            self.assertTrue(wait_idle(self.tx))
+            self.assertEqual(self.tx.last_reason, "no signal")
+            self.assertTrue(self.tx.locked)
+            self.assertFalse(self.tx.voice(loud, press=1))      # needs a new press
+            self.assertEqual(self.link.lines()[-1], "PTT U")
+        finally:
+            T.NO_SIGNAL_S, T.VOICE_MAX_S = saved
 
     def test_release_stops_and_late_audio_does_not_rekey(self):
         self.tx.voice(bytes(1920), press=5)
@@ -269,11 +294,16 @@ class FirmwareTests(unittest.TestCase):
         ptt_max_ms = int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1))
         self.assertLess(T.VOICE_MAX_S * 1000, ptt_max_ms)
         self.assertLess(T.TONE_S * 1000, ptt_max_ms)
-        # The radio TOT stays ADR-0013's (at most 15 s) until the operator records a decision (#23):
-        # the K1 guard profile keeps tx_timeout_s + tick_s below it (docs/GUARD.md).
+        # The radio TOT: at most 180 s since the operator's decision (ADR-0013 amendment, #23); the
+        # K1 guard profile keeps tx_timeout_s + tick_s below it (docs/GUARD.md).
         import json
         prof = json.loads((ROOT / "contracts/station/guard-profile.k1-adapter.example.json").read_text())
-        self.assertLessEqual(prof["radio_tot_s"], 15)
+        self.assertLessEqual(prof["radio_tot_s"], 180)
+        self.assertLessEqual(T.VOICE_MAX_S, prof["radio_tot_s"])
+        # no-signal stage: host before node (ADR-0014 amendment 4)
+        nosig = int(re.search(r"#define PTT_NOSIGNAL_MS (\d+)", src).group(1))
+        self.assertLess(T.NO_SIGNAL_S * 1000, nosig)
+        self.assertLess(nosig, ptt_max_ms)
         self.assertLess(prof["tx"]["tx_timeout_s"] + prof["tick_s"], prof["radio_tot_s"])
 
 

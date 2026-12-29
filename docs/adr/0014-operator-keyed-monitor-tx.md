@@ -12,7 +12,7 @@ Status: accepted by the operator (dh0kp), 2026-12-26 ([TX GO, #30](https://githu
 2. **Layers that release:**
    - **Firmware:** GPIO27 open-drain, released at boot and reset, 1 s watchdog, 16 s maximum (up to firmware 0.6.7; 185 s from 0.6.8, amendment 3).
    - **Host:** keepalive only during a transmission; it ends after 0.6 s without audio and after 15 s (180 s, `VOICE_MAX_S`, since amendment 3). Both ends need a new press. Every error and SIGTERM/SIGHUP sends `PTT U`.
-   - **Radio:** TOT at most 15 s (ADR-0013). The operator sets it on the radio; raising it above 15 s awaits the operator's recorded decision (ADR-0013 condition 2, #23).
+   - **Radio:** TOT at most 15 s (ADR-0013); at most 180 s since the operator's decision of 2026-12-29 (amendment 4, #23). The operator sets it on the radio.
 3. **Only from the operator's own browser:** 127.0.0.1, Host-header rule, `X-BORG-TX` header and `Origin` check.
 4. **Supervised only**, with the operator present, within the operator's licence (stage D in #17).
 5. **Antenna allowed, guard not yet required (amends ADR-0013).** For this path only, deliberate keying may go over the antenna instead of a dummy load (ADR-0013 condition 3), and firmware PTT may run before the guard #5 exists (ADR-0013 condition 5). The operator decided this on 2026-12-26 after the review of #129 ([#30](https://github.com/dh0kp/DH0KP-BORG/issues/30#issuecomment-8105132001)). The first QSO over DB0SE was made over the antenna before this decision. For every other keying (PTT tests outside the monitor, UART TX) ADR-0013 stays unchanged.
@@ -48,4 +48,14 @@ Operator decision of 29.12.2026, recorded in #17 (https://github.com/dh0kp/DH0KP
 Operator decision of 29.12.2026 in the lane chat, after the first keying of BORG-01 over the tailnet: „1750 Hertz … nicht 5 Sekunden, … einen Tastendruck haben wie beim Sprechen“, and „wenn ich wirklich auf die Taste drücke, dann möchte ich so lange sprechen können, wie ich will … mindestens 1 Minute“.
 - **1750 Hz:** The tone now sounds while its button is held, like the talk button. The page sends it as voice audio of its own press. Release, blur and a hidden tab stop it, exactly as for the talk button. The fixed burst of `/tx/tone` stays for the API.
 - **Maximum:** The host ends a transmission after 180 s (`VOICE_MAX_S`) and then needs a new press. From firmware 0.6.8 the node releases after 185 s (`PTT_MAX_MS`), so the host's limit comes first. The watchdog stays at 1 s, as do release on link loss and the single GO for every press.
-- **Radio TOT:** The operator sets the TOT on the radio; BORG does not set or read it. ADR-0013 condition 2 (at most 15 s) still binds: raising the TOT above 15 s awaits the operator's recorded decision in #23, which also has to accept the larger ADR-0013 risk (a powerless ESP32 keys up to the TOT). Until then a radio with a TOT of at most 15 s ends a longer transmission itself, before the host and the node do.
+- **Radio TOT:** The operator sets the TOT on the radio; BORG does not set or read it. See amendment 4 for the operator's decision on it.
+
+## Amendment 2026-12-29 (4): radio TOT 180 s, no signal for 20 s ends (#23)
+
+Operator decision of 29.12.2026, [recorded in #23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8175353329): „180 s – Aber beschränke doch intern bitte auf Folgendes. Wenn … wir senden, kein Signal kommt, dann darfst du gerne nach 20 Sekunden zumachen … Da kannst du gerne nochmal eine Stufe zwischenschalten.“
+- **Radio TOT:** The operator sets it to 180 s and accepts the larger ADR-0013 risk: a powerless ESP32 can key for up to 180 s instead of 15 s.
+- **No signal:**
+  - The host ends a transmission after 20 s in which the audio it receives from the page has no sample of at least `SIGNAL_MIN` (16, about −66 dBFS). It then needs a new press (`NO_SIGNAL_S`).
+  - From firmware 0.6.10 the node does the same as a second stage after 25 s (`PTT_NOSIGNAL_MS`), for transmissions keyed over Wi-Fi only. On the serial path the host plays its own audio, and the node does not see it.
+  - The threshold is below the quietest 1750 Hz level of the page. It is not measured against a real microphone: a noisy room can count as signal, and then the 180 s maximum still applies.
+- **Order:** no signal 20 s (host), 25 s (node); maximum 180 s (host), 185 s (node); radio TOT 180 s; watchdog 1 s. Every press stays a GO.

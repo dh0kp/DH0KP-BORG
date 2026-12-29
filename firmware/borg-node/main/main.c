@@ -59,6 +59,7 @@
 #define RXD_CHUNK 32
 #define PTT_GPIO CONFIG_BORG_PTT_GPIO  /* 27 classic, 17 on the S3 (#23) */
 #define PTT_WATCHDOG_MS 1000
+#define PTT_NOSIGNAL_MS 25000   /* net keying without signal; the host ends after 20 s first (#23) */
 #define PTT_MAX_MS 185000      /* operator 2026-12-29 (#23): speak at least 1 min; host ends at 180 s */
 #define PTT_TICK_MS 20
 #define CON_UART UART_NUM_0
@@ -117,6 +118,9 @@ static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi con
 
 bool ptt_keyed(void) { return s_keyed; }
 
+static volatile int64_t s_signal_ms;        /* last T audio with a signal (netctl task) */
+void ptt_signal(void) { s_signal_ms = esp_timer_get_time() / 1000; }
+
 void ptt_net(char cmd)
 {
     if (s_netq != NULL) {
@@ -149,6 +153,7 @@ static void ptt_key(bool *keyed, bool locked, int64_t now, int64_t *since, int64
 
 static void ptt_task(void *arg)
 {
+    bool by_net = false;               /* the running transmission was keyed over Wi-Fi */
     (void)arg;
     bool keyed = false, locked = false;
     int64_t last_k = 0, since = 0;
@@ -173,6 +178,9 @@ static void ptt_task(void *arg)
             len = 0;
             int64_t now = esp_timer_get_time() / 1000;
             if (strcmp(line, "PTT K") == 0) {
+                if (!keyed) {
+                    by_net = false;            /* serial PTT: the host plays its own audio */
+                }
                 ptt_key(&keyed, locked, now, &since, &last_k, "usb");
             } else if (strcmp(line, "PTT U") == 0) {
                 ptt_release("host", &keyed);
@@ -189,6 +197,10 @@ static void ptt_task(void *arg)
         while (xQueueReceive(s_netq, &nc, 0) == pdTRUE) {
             int64_t t = esp_timer_get_time() / 1000;
             if (nc == 'K') {
+                if (!keyed) {
+                    by_net = true;
+                    s_signal_ms = t;           /* the pause counts from keying */
+                }
                 ptt_key(&keyed, locked, t, &since, &last_k, "net");
             } else if (nc == 'U') {
                 ptt_release("net", &keyed);
@@ -205,6 +217,9 @@ static void ptt_task(void *arg)
             ptt_release("watchdog", &keyed);
         } else if (keyed && now - since > PTT_MAX_MS) {
             ptt_release("max", &keyed);
+            locked = true;
+        } else if (keyed && by_net && now - s_signal_ms > PTT_NOSIGNAL_MS) {
+            ptt_release("nosignal", &keyed);
             locked = true;
         }
         vTaskDelay(pdMS_TO_TICKS(PTT_TICK_MS));

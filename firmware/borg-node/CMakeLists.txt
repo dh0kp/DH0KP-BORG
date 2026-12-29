@@ -5,5 +5,5 @@ cmake_minimum_required(VERSION 3.16)
 # Build only main and what it requires (Wi-Fi via main's REQUIRES); Bluetooth and the rest are not built.
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-set(PROJECT_VER "0.6.8")
+set(PROJECT_VER "0.6.10")
 project(borg-node)

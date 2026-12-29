@@ -24,7 +24,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_tx_timeout_at_radio_tot_is_rejected(self):
         d = copy.deepcopy(self.doc)
-        d["tx"]["tx_timeout_s"] = 15
+        d["tx"]["tx_timeout_s"] = d["radio_tot_s"]
         self.assertTrue(any("radio TOT" in e for e in guard_profile.check(d)))
 
     def test_assumed_values_need_a_source(self):
@@ -65,7 +65,7 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(guard_profile.check(d))
         with tempfile.TemporaryDirectory() as t:
             p = pathlib.Path(t) / "p.json"
-            p.write_text(json.dumps(self.doc).replace('"radio_tot_s": 15', '"radio_tot_s": Infinity'))
+            p.write_text(json.dumps(self.doc).replace('"radio_tot_s": 180', '"radio_tot_s": Infinity'))
             with self.assertRaises(ValueError):
                 guard_profile.load(p)
 
