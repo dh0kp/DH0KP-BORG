@@ -24,9 +24,17 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
   - `cmd=sub`: the sender's address and source port become the audio peer for 3 s (renewed by every `sub`). Host sends it every 1 s while it wants audio.
   - `cmd=ptt_k`: like `PTT K` on the console: key, or keep keyed. Without a newer `ptt_k` within 1000 ms the node releases. After the maximum (16 s up to firmware 0.6.7, 185 s from 0.6.8) it releases and stays locked until `ptt_u`. Same task and the same pin as the console PTT.
   - `cmd=ptt_u`: release at once.
-  - `cmd=ota port=<1..65535> size=<n> sha=<64 hex>`: fetch an image, see OTA.
+  - `cmd=ota port=<1..65535> size=<n> sha=<64 hex>`: fetch an image, see OTA. Refused while keyed or in clone mode.
+  - **Clone mode (firmware 0.6.11, #6; amendment 1 below):**
+    - `cmd=cl_on`: accepted only while PTT is released and no OTA runs.
+    - `cmd=cl_tx gap=<0..50> hex=<2..128 hex>`: 1 to 64 bytes to the radio's data input, with `gap` ms after each byte (0: back to back). The host sends at most 32 per line. Refused outside clone mode.
+    - `cmd=cl_off`: back to PTT.
 - Wi-Fi down, socket error or a new boot: PTT released (a lock after the maximum (16 s up to firmware 0.6.7, 185 s from 0.6.8) or during OTA stays), session and audio peer dropped.
 - Every press = GO (ADR-0014) stays: the host sends `ptt_k` only while an operator holds the button.
+
+### Clone datagram, node → host (text, one line; firmware 0.6.11, #6)
+`BORG/1X node=<node> nboot=<8 hex> hboot=<8 hex> snonce=<8 hex> seq=<n> hex=<2..128 hex> mac=<64 hex>`
+- Bytes the radio sent on its TXD while the node is in clone mode. They go only to the session host, and the MAC is as for `BORG/1C`. `seq` is a per-boot counter of the node, and the host accepts only a newer one. Outside clone mode the bytes stay `BORG RXD` telemetry lines.
 
 ### Audio datagram, both directions (binary, little endian)
 | offset | size | field |
@@ -57,3 +65,14 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 - The node now reads one UDP socket. An attacker in the same network without the key can drop, delay or replay packets. Delay and loss release PTT through the watchdog; replays are refused by `nboot`, `snonce` and `seq`; a replayed opening `sub` can take the session away from the real host (denial of service), but cannot key.
 - The open Wi-Fi network leaks audio (signed, not encrypted), as telemetry does today.
 - Not proven: any of this on hardware. Stage A until bench evidence.
+
+## Amendment 1 (2026-12-29): clone mode on the K1 data line (#6)
+- **The pin:** The radio's data input shares BLAU with PTT. On `cl_on` the PTT task releases PTT and hands the pin to UART1 TX at 9600 8N1. Before that the pin is set to open drain, so it never drives BLAU and the radio's pull-up holds it high when idle. Every start bit pulls BLAU low, as a programming cable does.
+- **Locks:**
+  - While clone mode runs, `ptt_k` cannot key, and `ota` is refused.
+  - The pin goes back to the released PTT output on `cl_off`, after 10 s without a clone command, and on link loss (`netctl_link_down`).
+- **Use:** The host reads only (`borg.radio_clone`): the handshake, the ident block and one version block. Writing to the radio's memory is not part of this amendment.
+- **Release:**
+  - The clone handshake sends bytes on BLAU. ADR-0013 and the K1 adapter page allow UART TX on BLAU only with the operator's TX GO and the guard (#5), and ADR-0014 condition 5 leaves this path out of the monitor release. So the release, the dummy-load rule and the tailnet question are the operator's decision, to be recorded in #6.
+  - Until then the monitor offers the handshake only when started with `--k1-clone`, and the deploy template does not set it. Without the flag `POST /radio/ident` answers 403 and the page hides the button.
+  - The firmware's `cl_*` commands need the signed session, as `ptt_k` does.

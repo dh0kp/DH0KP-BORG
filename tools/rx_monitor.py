@@ -328,7 +328,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
 <span id="txs">–</span>
 <div style="margin-top:.6em;border-top:1px solid #844;padding-top:.4em"><b>Funkgerät-Daten (K1)</b>
-<button id="cid">Kennung lesen (Klon-Handshake)</button> <small>schreibt kurz auf BLAU, PTT dabei gesperrt; Dummy-Load beim ersten Mal</small>
+<button id="cid" hidden>Kennung lesen (Klon-Handshake)</button> <small>schreibt kurz auf BLAU, PTT dabei gesperrt; Dummy-Load beim ersten Mal</small>
 <pre id="nlog" style="max-height:14em;overflow:auto;background:#111;padding:.4em;font-size:.85em">–</pre></div></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
@@ -396,7 +396,7 @@ nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
-txs.className=s.mode?'warn':'';},300);
+txs.className=s.mode?'warn':'';cid.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
@@ -426,7 +426,7 @@ def _tailnet_ok(headers, tailnet) -> bool:
     return host_ok and headers.get("Tailscale-User-Login") == login
 
 
-def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None):
+def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False):
     if tailnet is not None and tx is not None and not tailnet_tx:
         raise ValueError("--tailnet with TX needs --tailnet-tx (operator decision 2026-12-29, ADR-0014)")
 
@@ -462,7 +462,8 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None):
                 lines = list(link.finder.log) if link is not None else []
                 return self._send(json.dumps(lines[::-1]).encode(), "application/json")
             if self.path == "/tx/status":
-                st = {"enabled": False} if tx is None else {"enabled": True, **tx.status}
+                st = {"enabled": False} if tx is None else {"enabled": True, **tx.status,
+                                                            "clone": bool(clone and link is not None)}
                 return self._send(json.dumps(st).encode(), "application/json")
             if self.path != "/pcm":
                 return self.send_error(404)
@@ -512,7 +513,9 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None):
                 ok = True
             elif path == "/radio/ident":
                 # clone handshake (#6): only from the node link, only while not transmitting
-                if link is None or tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
+                if not clone or link is None:
+                    return self._send(b"clone handshake not released (--k1-clone, #6)\n", "text/plain", 403)
+                if tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
                     return self._send(b"busy\n", "text/plain", 409)
                 try:
                     res = radio_clone.ident(link, log=lambda m: link.finder.log.append((time.time(), "HOST CLONE " + m)))
@@ -568,6 +571,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tailnet", metavar="NAME",
                     help="serve the page through `tailscale serve` on this MagicDNS name (receive only unless --tailnet-tx); "
                          "needs --tailnet-login. Without it the page answers loopback only")
+    ap.add_argument("--k1-clone", action="store_true",
+                    help="offer the clone handshake (read only) on the page; only after the operator's release in #6 "
+                         "(ADR-0019 amendment 1): it sends bytes on BLAU, the PTT line")
     ap.add_argument("--tailnet-tx", action="store_true",
                     help="with --tailnet and --tx-node/--tx-serial: the operator may key from the page on the "
                          "tailnet (operator decision 2026-12-29); every press is the GO")
@@ -586,6 +592,8 @@ def main(argv=None) -> int:
         ap.error("--tailnet and --tailnet-login go together")
     if a.tailnet and (a.tx_serial or a.tx_node) and not a.tailnet_tx:
         ap.error("--tailnet with TX needs --tailnet-tx (ADR-0014 amendment 2026-12-29)")
+    if a.k1_clone and not a.tx_node:
+        ap.error("--k1-clone needs --tx-node")
     if a.tailnet_tx and not (a.tailnet and (a.tx_serial or a.tx_node)):
         ap.error("--tailnet-tx needs --tailnet and --tx-node or --tx-serial")
     if a.tailnet_tx and not (g := release_gates.check("remote", "hf-tx")).open:
@@ -674,7 +682,8 @@ def main(argv=None) -> int:
         signal.signal(signal.SIGHUP, _term)
         signal.signal(signal.SIGINT, _term)
     tailnet = (a.tailnet, a.tailnet_login) if a.tailnet else None
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet, a.tailnet_tx, link if a.tx_node else None))
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet, a.tailnet_tx, link if a.tx_node else None,
+                                                             clone=a.k1_clone))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     what = "test tone" if a.test_tone else f"node {a.node}" if a.node else a.device or f"waiting for card {a.card_id}"

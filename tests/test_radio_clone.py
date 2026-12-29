@@ -94,6 +94,16 @@ class CloneLines(unittest.TestCase):
         self.assertIsNone(nodelink.parse_clone(KEY, self._line()[:-2] + b"00"))
 
 
+class Monitor(unittest.TestCase):
+    def test_clone_only_with_flag(self):
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertIn('if not clone or link is None:', src)
+        self.assertIn('"clone": bool(clone and link is not None)', src)
+        self.assertIn('<button id="cid" hidden>', src)
+        unit = (ROOT / "deploy/systemd/borg-monitor.service").read_text()
+        self.assertNotIn("--k1-clone", unit)                          # not released by default (#6)
+
+
 class Firmware(unittest.TestCase):
     def setUp(self):
         d = ROOT / "firmware/borg-node/main"
