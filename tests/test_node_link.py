@@ -343,6 +343,9 @@ class LinkSockets(unittest.TestCase):
         self.link.want_audio = True
         self.link._last_rx = now[0]
         self.link._r_last = 7                                         # R audio was flowing
+        self.link.finder.clock = lambda: now[0]
+        self.link.finder.last_seen = now[0]                           # telemetry on the same clock
+        self.link._tl_seen = None
         old = self.link.snonce
         self.link.tick()                                              # in session: a sub with the nonce
         m = self.node.until("sub")
@@ -366,6 +369,8 @@ class LinkSockets(unittest.TestCase):
         self.link.want_audio = True
         self.link._last_rx = now[0]
         self.link._r_last = 0
+        self.link.finder.last_seen = now[0]
+        self.link._tl_seen = None
         old = self.link.snonce
         for _ in range(10):
             now[0] += 1.0
@@ -379,6 +384,7 @@ class LinkSockets(unittest.TestCase):
         self.link.finder.clock = lambda: now[0]
         self.link.want_audio = False
         old = self.link.snonce
+        self.link._tl_seen = None
         self.link.finder.last_seen = now[0]
         self.link.tick()
         now[0] += L.TELEMETRY_GAP_S + 1
