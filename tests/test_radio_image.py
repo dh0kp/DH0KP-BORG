@@ -1,0 +1,216 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""UV-5R raw image -> channel list via upstream CHIRP (#207 A). Runs without CHIRP; the real
+decode test runs only where the pinned CHIRP is importable. Synthetic images only."""
+import builtins
+import contextlib
+import importlib.util
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import types
+import unittest
+import warnings
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tools"))
+
+from borg import radio_clone, radio_image  # noqa: E402
+import radio_image as radio_image_cli  # noqa: E402
+
+IDENT = bytes.fromhex("aa000000000000dd")        # synthetic, only the 0xDD end is checked
+HAVE_CHIRP = importlib.util.find_spec("chirp") is not None
+NO_CHIRP = {m: None for m in ("chirp", "chirp.directory", "chirp.memmap", "chirp.drivers",
+                              "chirp.drivers.uv5r")}
+
+
+def blank(fw=b"SYNTH-N5RV"):
+    img = bytearray(IDENT + b"\xff" * (radio_clone.IMAGE_SIZE - 8))
+    img[radio_image.FW_OFFSET:radio_image.FW_OFFSET + len(fw)] = fw
+    return bytes(img)
+
+
+@contextlib.contextmanager
+def keep_underscore():
+    had, old = hasattr(builtins, "_"), getattr(builtins, "_", None)
+    try:
+        yield
+    finally:
+        if had:
+            builtins._ = old
+        elif hasattr(builtins, "_"):
+            del builtins._
+
+
+def mem(number, empty=False, **kw):
+    m = dict(number=number, empty=empty, name="", freq=0, duplex="", offset=0, tmode="",
+             rtone=88.5, ctone=88.5, dtcs=23, rx_dtcs=23, dtcs_polarity="NN", cross_mode="Tone->Tone",
+             mode="FM", power=None, skip="")
+    m.update(kw)
+    return types.SimpleNamespace(**m)
+
+
+class FakeRadio:
+    VENDOR, MODEL = "Fake", "UV-5R"
+    MEMS = {0: mem(0, name="RPT   ", freq=145_600_000, duplex="-", offset=600_000, tmode="Tone",
+                   rtone=71.9, mode="NFM", power="Low", skip="S"),
+            1: mem(1, freq=433_500_000),
+            2: mem(2, empty=True),
+            3: mem(3, freq=145_500_000, duplex="split", offset=435_000_000, tmode="DTCS", dtcs=754,
+                   rx_dtcs=754, power="High"),
+            4: mem(4, freq=446_006_250, duplex="off", offset=0)}
+    seen = None
+
+    def __init__(self, mmap):
+        type(self).seen = mmap
+
+    @classmethod
+    def match_model(cls, data, filename):
+        return b"N5RV" in data
+
+    def get_features(self):
+        return types.SimpleNamespace(memory_bounds=(0, 4))
+
+    def get_memory(self, n):
+        return self.MEMS[n]
+
+
+class Other(FakeRadio):
+    MODEL = "UV-82"
+
+    @classmethod
+    def match_model(cls, data, filename):
+        raise RuntimeError("detection failed")    # must count as no match
+
+
+FAKE = types.SimpleNamespace(classes=[Other, FakeRadio], MemoryMapBytes=lambda b: ("mmap", b),
+                             commit=None)
+
+
+class RegistryTests(unittest.TestCase):
+    def test_pinned_commit_matches_registry_gate(self):
+        from borg import upstream
+        e, = [x for x in upstream.load()["entries"] if x["id"] == "kk7ds-chirp"]
+        self.assertTrue(upstream.may_integrate(e))       # ADR-0005: used only from approved-for-simulation
+        self.assertEqual(e["upstream"]["pinned_commit"], radio_image.CHIRP_COMMIT)
+        self.assertIn(radio_image.CHIRP_COMMIT, e["pinned_version"])
+
+
+class CheckImageTests(unittest.TestCase):
+    def test_valid_image_facts(self):
+        f = radio_image.check_image(blank())
+        self.assertEqual(f["size"], 0x1948)
+        self.assertEqual(f["ident"], IDENT.hex())
+        self.assertEqual(f["firmware"], "SYNTH-N5RV")
+        self.assertEqual(len(f["sha256"]), 64)
+        self.assertEqual(radio_image.FW_OFFSET, 0x1838)
+        self.assertIsNone(radio_image.check_image(blank(fw=b""))["firmware"])
+
+    def test_wrong_size_and_ident_rejected(self):
+        for data in (b"", blank()[:-1], blank() + b"\x00", blank()[:0x1808]):
+            with self.subTest(len(data)), self.assertRaisesRegex(radio_image.ImageError, "bytes"):
+                radio_image.check_image(data)
+        bad = b"\xaa" * 8 + blank()[8:]
+        with self.assertRaisesRegex(radio_image.ImageError, "ident"):
+            radio_image.check_image(bad)
+
+    def test_size_checked_before_chirp_is_needed(self):
+        with mock.patch.dict(sys.modules, NO_CHIRP), keep_underscore():
+            with self.assertRaises(radio_image.ImageError):
+                radio_image.decode(b"\xff" * 10)
+
+
+class ChirpMissingTests(unittest.TestCase):
+    def test_clear_message_with_pinned_install(self):
+        with mock.patch.dict(sys.modules, NO_CHIRP), keep_underscore():
+            with self.assertRaises(radio_image.ChirpMissing) as cm:
+                radio_image.decode(blank())
+        msg = str(cm.exception)
+        self.assertIn("CHIRP is not importable", msg)
+        self.assertIn("git+https://github.com/kk7ds/chirp@" + radio_image.CHIRP_COMMIT, msg)
+        self.assertIn("virtual environment", msg)
+
+    def test_cli_exit_2_without_chirp_and_on_bad_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "x.img"
+            p.write_bytes(blank())
+            for args in ([str(p)], [str(pathlib.Path(d) / "missing.img")]):
+                err = io.StringIO()
+                with self.subTest(args), mock.patch.dict(sys.modules, NO_CHIRP), keep_underscore(), \
+                        contextlib.redirect_stderr(err):
+                    self.assertEqual(radio_image_cli.main(args), 2)
+                self.assertTrue(err.getvalue().startswith("radio_image: "))
+
+
+class FakeDriverTests(unittest.TestCase):
+    def test_json_shape_is_configuration(self):
+        res = radio_image.decode(blank(), chirp=FAKE)
+        self.assertEqual(json.loads(json.dumps(res)), res)
+        self.assertEqual(res["schema"], "borg.radio-image.channels.v1")
+        self.assertEqual(res["kind"], "configuration")
+        self.assertIs(res["live"], False)
+        self.assertIn("Not the radio's active channel", res["note"])
+        self.assertEqual(res["decoder"], {"upstream": "kk7ds-chirp", "pinned": radio_image.CHIRP_COMMIT,
+                                          "installed": None, "driver": "chirp.drivers.uv5r",
+                                          "vendor": "Fake", "model": "UV-5R"})
+        self.assertEqual(FakeRadio.seen, ("mmap", blank()))
+        self.assertEqual(res["bounds"], [0, 4])
+        self.assertEqual(res["empty"], 1)
+        self.assertEqual([c["number"] for c in res["channels"]], [0, 1, 3, 4])
+        keys = {"number", "name", "rx_freq_hz", "duplex", "offset_hz", "tx_freq_hz", "tmode", "rtone_hz",
+                "ctone_hz", "dtcs", "rx_dtcs", "dtcs_polarity", "cross_mode", "mode", "power", "skip"}
+        for c in res["channels"]:
+            self.assertEqual(set(c), keys)
+        c0, c1, c3, c4 = res["channels"]
+        self.assertEqual((c0["name"], c0["rx_freq_hz"], c0["duplex"], c0["offset_hz"], c0["tx_freq_hz"]),
+                         ("RPT", 145_600_000, "-", 600_000, 145_000_000))
+        self.assertEqual((c0["tmode"], c0["rtone_hz"], c0["mode"], c0["power"], c0["skip"]),
+                         ("Tone", 71.9, "NFM", "Low", "S"))
+        self.assertEqual((c1["tx_freq_hz"], c1["power"], c1["skip"]), (433_500_000, None, ""))
+        self.assertEqual((c3["duplex"], c3["offset_hz"], c3["tx_freq_hz"], c3["dtcs"]),
+                         ("split", 0, 435_000_000, 754))
+        self.assertEqual((c4["duplex"], c4["tx_freq_hz"]), ("off", None))   # TX inhibited
+
+    def test_model_choice(self):
+        self.assertEqual(radio_image.decode(blank(), model="UV-82", chirp=FAKE)["decoder"]["model"], "UV-82")
+        with self.assertRaisesRegex(radio_image.ImageError, "no model 'X'.*UV-5R, UV-82"):
+            radio_image.decode(blank(), model="X", chirp=FAKE)
+        with self.assertRaisesRegex(radio_image.ImageError, "recognises no UV-5R model"):
+            radio_image.decode(blank(fw=b"UNKNOWN"), chirp=FAKE)
+
+
+@unittest.skipUnless(HAVE_CHIRP, "CHIRP not installed (optional, see docs/UPSTREAM.md)")
+class RealChirpTests(unittest.TestCase):
+    """Synthetic images only: a blank image, then one channel written into it by CHIRP itself."""
+
+    def test_blank_image_and_one_channel_roundtrip(self):
+        with keep_underscore(), warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)    # CHIRP's own byte-API notices
+            ch = radio_image.load_chirp()
+            res = radio_image.decode(blank(), chirp=ch)
+            self.assertEqual((res["decoder"]["vendor"], res["decoder"]["model"]), ("Baofeng", "UV-5R"))
+            self.assertEqual((res["bounds"], res["empty"], res["channels"]), ([0, 127], 128, []))
+
+            from chirp import chirp_common
+            cls = next(c for c in ch.classes if c.MODEL == "UV-5R")
+            radio = cls(ch.MemoryMapBytes(blank()))
+            m = chirp_common.Memory()
+            m.number, m.name, m.freq, m.duplex, m.offset = 5, "SYNTH", 145_600_000, "-", 600_000
+            m.tmode, m.rtone, m.mode, m.skip = "Tone", 71.9, "NFM", "S"
+            m.power = radio.get_features().valid_power_levels[1]
+            radio.set_memory(m)
+            res = radio_image.decode(radio.get_mmap().get_packed(), chirp=ch)
+        self.assertEqual(res["empty"], 127)
+        c, = res["channels"]
+        self.assertEqual((c["number"], c["name"], c["rx_freq_hz"], c["duplex"], c["offset_hz"],
+                          c["tx_freq_hz"], c["tmode"], c["rtone_hz"], c["mode"], c["power"], c["skip"]),
+                         (5, "SYNTH", 145_600_000, "-", 600_000, 145_000_000, "Tone", 71.9, "NFM", "Low", "S"))
+        self.assertEqual(res["kind"], "configuration")
+
+
+if __name__ == "__main__":
+    unittest.main()
