@@ -123,8 +123,11 @@ def local_ip_towards(ip: str) -> str:
         s.close()
 
 
+OTA_TCP_PORT = 47803   # fixed, so a host firewall can allow exactly this port from the node (ADR-0019)
+
+
 def serve(blob: bytes, link: "L.NodeLink", timeout: float = 30.0, retries: int = 5,
-          bind_ip: str | None = None, log=print) -> bool:
+          bind_ip: str | None = None, log=print, tcp_port: int = OTA_TCP_PORT) -> bool:
     """Send cmd=ota and serve blob once to the node's address. True when all bytes went out."""
     if not link.wait_session(timeout):
         log(f"node_ota: no session with {link.finder.node} (no signed 1S answer)")
@@ -133,7 +136,8 @@ def serve(blob: bytes, link: "L.NodeLink", timeout: float = 30.0, retries: int =
     sha = hashlib.sha256(blob).hexdigest()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        srv.bind((bind_ip or local_ip_towards(ip), 0))
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind((bind_ip or local_ip_towards(ip), tcp_port))
         srv.listen(1)
         srv.settimeout(timeout / retries)
         port = srv.getsockname()[1]
@@ -154,7 +158,8 @@ def serve(blob: bytes, link: "L.NodeLink", timeout: float = 30.0, retries: int =
                 conn.shutdown(socket.SHUT_WR)
             log(f"node_ota: served {len(blob)} bytes sha256={sha}")
             return True
-        log("node_ota: the node did not connect")
+        log(f"node_ota: the node did not connect to TCP port {port} "
+            "(does the host firewall let the node in on that port?)")
         return False
     finally:
         srv.close()
@@ -174,6 +179,8 @@ def main(argv=None) -> int:
     ap.add_argument("--node", help="node id, e.g. borg-4f7e04 (--serve)")
     ap.add_argument("--key-file", default=str(DEFAULT_NODE_KEY), help="node key, hex (--serve)")
     ap.add_argument("--wait", type=float, default=30.0, help="seconds to wait for the node's telemetry")
+    ap.add_argument("--tcp-port", type=int, default=OTA_TCP_PORT,
+                    help=f"TCP port the node fetches the image from (default {OTA_TCP_PORT}; 0: any free port)")
     a = ap.parse_args(argv)
 
     if a.keygen or a.build:
@@ -215,7 +222,7 @@ def main(argv=None) -> int:
             print(f"node_ota: no telemetry from {a.node} within {a.wait:g} s", file=sys.stderr)
             return 1
         print(f"node_ota: {a.node} at {cur[0]}, boot {cur[1]}")
-        if not serve(blob, link):
+        if not serve(blob, link, tcp_port=a.tcp_port):
             return 1
         back = finder.wait(120.0, newer_than=cur[1])
         if back is None:
