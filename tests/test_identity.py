@@ -273,8 +273,8 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(tx.authorize(src, 1.5))
         self.assertFalse(tx.ptt)
         self.assertIs(tx.state, TxState.INHIBITED)
-        for mode in rg.MODES:
-            self.assertFalse(rg.check(mode, "hf-tx").open, mode)
+        for mode in rg.MODES:                       # only the operator's remote release (#17) is open
+            self.assertEqual(rg.check(mode, "hf-tx").open, mode == "remote", mode)
         self.assertFalse(any(hasattr(s, n) for n in ("ptt", "key", "authorize", "tx")))
 
 

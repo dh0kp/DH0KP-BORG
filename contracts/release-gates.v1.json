@@ -14,7 +14,7 @@
     {"mode": "manual-attended", "purpose": "contest-scoring", "status": "closed"},
     {"mode": "assisted-attended", "purpose": "hf-tx", "status": "closed"},
     {"mode": "assisted-attended", "purpose": "contest-scoring", "status": "closed"},
-    {"mode": "remote", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "remote", "purpose": "hf-tx", "status": "released", "decided_by": "dh0kp (operator)", "decided_on": "2026-12-29", "evidence": ["https://github.com/dh0kp/DH0KP-BORG/issues/17#issuecomment-8173361028"], "scope": "operator keys the station from a tailnet device, Tailscale login check (#205, ADR-0014 amendment 2); every transmission its own GO (#30)"},
     {"mode": "remote", "purpose": "contest-scoring", "status": "closed"},
     {"mode": "unattended-automatic", "purpose": "hf-tx", "status": "closed"},
     {"mode": "unattended-automatic", "purpose": "contest-scoring", "status": "closed"},

@@ -85,16 +85,19 @@ class DeckServerTests(unittest.TestCase):
                 with self.subTest(method=m, path=path):
                     self.assertEqual(self.raw(path, method=m)[0], 405)
 
-    def test_gates_all_closed(self):
+    def test_gates_view_shows_the_shipped_register(self):
         code, hdr, body = self.raw("/v0/gates")
         d = json.loads(body)
         self.assertEqual(code, 200)
         self.assertEqual(d["contract"], "borg.core.gates-view")
         self.assertTrue(d["register_valid"])
-        self.assertTrue(d["all_closed"])
+        self.assertFalse(d["all_closed"])                     # remote/hf-tx released by the operator (#17)
         self.assertEqual(len(d["gates"]), len(release_gates.MODES) * len(release_gates.PURPOSES))
         for g in d["gates"]:
-            self.assertEqual((g["status"], g["open"], g["reason"]), ("closed", False, "gate closed"))
+            if (g["mode"], g["purpose"]) == ("remote", "hf-tx"):
+                self.assertEqual((g["status"], g["open"]), ("released", True))
+            else:
+                self.assertEqual((g["status"], g["open"], g["reason"]), ("closed", False, "gate closed"))
 
     def test_gates_missing_register_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

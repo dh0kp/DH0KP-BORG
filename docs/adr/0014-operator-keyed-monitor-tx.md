@@ -36,7 +36,7 @@ The operator asked to open the monitor page over Tailscale, identified by their 
 
 ## Amendment 2026-12-29 (2): keying from the tailnet page (#23)
 
-Operator decision of 29.12.2026 in the lane chat: "full release over the tailnet … Tailnet must be enough as the safeguard." This changes condition 3 above for the tailnet mode only.
+Operator decision of 29.12.2026, recorded in #17 (https://github.com/dh0kp/DH0KP-BORG/issues/17#issuecomment-8173361028), which also releases the gate `remote` / `hf-tx` (stage E, ADR-0016). It replaces conditions 1, 3 and 4 above for this mode: operation from a tailnet device, the operator need not be at the station. Wording in the lane chat: "full release over the tailnet … Tailnet must be enough as the safeguard." This changes condition 3 above for the tailnet mode only.
 - `--tailnet-tx` together with `--tailnet` and `--tx-node` or `--tx-serial`: TX POSTs are accepted from the page on the tailnet. Each must carry the operator's `Tailscale-User-Login`, the header `X-BORG-TX: 1` and `Origin: https://NAME`. Any other POST gets 403. Without `--tailnet-tx`, the tailnet mode stays receive only.
 - `--reconnect` works with `--tx-node`: waiting for the node's audio never keeps anything keyed, because the node guards PTT itself. With `--tx-serial` it stays a start error.
 - As on the loopback page, a local process on the host that forges Host and headers could key. The exposure is the same as before.

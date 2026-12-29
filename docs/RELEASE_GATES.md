@@ -1,6 +1,6 @@
 # Regulatory release gates (#17)
 
-Status: **all gates closed.** This register records operator decisions. It does not interpret law or contest rules.
+Status: **`remote` / `hf-tx` released** by the operator on 2026-12-29 (#17, decision comment linked in the register). Every other gate is closed. This register records operator decisions. It does not interpret law or contest rules.
 
 - **Register:** `contracts/release-gates.v1.json`, one gate for each operating mode × purpose:
   - Modes: `manual-attended`, `assisted-attended`, `remote`, `unattended-automatic`, `autonomous-ai`

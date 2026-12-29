@@ -25,13 +25,15 @@ class ReleaseGateTests(unittest.TestCase):
     def setUp(self):
         self.reg = rg.load()
 
-    def test_shipped_register_valid_and_all_closed(self):
+    def test_shipped_register_valid_and_only_remote_tx_released(self):
+        # operator decision 2026-12-29 in #17: remote/hf-tx released; every other gate closed
         self.assertEqual(rg.validate(self.reg), [])
         for m in rg.MODES:
             for p in rg.PURPOSES:
                 with self.subTest(mode=m, purpose=p):
-                    self.assertFalse(rg.check(m, p).open)
-        self.assertTrue(all(g["status"] == "closed" for g in self.reg["gates"]))
+                    self.assertEqual(rg.check(m, p).open, (m, p) == ("remote", "hf-tx"))
+        self.assertEqual([(g["mode"], g["purpose"]) for g in self.reg["gates"] if g["status"] != "closed"],
+                         [("remote", "hf-tx")])
 
     def test_complete_release_opens_only_that_gate(self):
         reg = released(self.reg, "manual-attended", "hf-tx")
