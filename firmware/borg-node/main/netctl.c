@@ -255,12 +255,19 @@ void netctl_clone_rx(const uint8_t *b, int n)
 {
     struct sockaddr_in peer;
     uint32_t sn;
-    if (n < 1 || n > 64 || s_sock < 0 || !netctl_peer(&peer, &sn)) {
+    uint32_t hb;
+    portENTER_CRITICAL(&s_lock);               /* peer, hboot and snonce of one and the same session */
+    bool ok = s_hboot != 0 && now_ms() < s_peer_until;
+    peer = s_peer;
+    sn = s_snonce;
+    hb = s_hboot;
+    portEXIT_CRITICAL(&s_lock);
+    if (n < 1 || n > 64 || s_sock < 0 || !ok) {
         return;
     }
     char line[300];
     int rn = snprintf(line, sizeof line, "BORG/1X node=%s nboot=%08lx hboot=%08lx snonce=%08lx seq=%lu hex=",
-                      wifi_node(), (unsigned long)wifi_boot(), (unsigned long)s_hboot, (unsigned long)sn,
+                      wifi_node(), (unsigned long)wifi_boot(), (unsigned long)hb, (unsigned long)sn,
                       (unsigned long)++s_xseq);
     for (int i = 0; i < n; i++) {
         rn += snprintf(line + rn, sizeof line - rn, "%02x", b[i]);

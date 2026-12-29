@@ -240,7 +240,7 @@ class NodeFinder:
         self.addr = None
         self.nboot = None
         self.boots = 0
-        self.log = collections.deque(maxlen=50)    # (unix time, payload) of non-heartbeat lines
+        self.log = collections.deque(maxlen=50)    # (unix time, payload) of non-heartbeat lines; read with log_lines()
         self.last_seen = None
         self.ptt_on = None
         self._cond = threading.Condition()
@@ -257,13 +257,22 @@ class NodeFinder:
             self.last_seen = self.clock()
             p = msg["payload"]
             if not p.startswith("BORG HB "):
-                self.log.append((time.time(), p[:200]))   # the page shows these (#6)
+                self.log.append((time.time(), p[:200]))   # the page shows these (#6); under _cond
             if p.startswith("BORG PTT on"):
                 self.ptt_on = True
             elif p.startswith("BORG PTT off"):
                 self.ptt_on = False
             self._cond.notify_all()
         return True
+
+    def note(self, text: str):
+        """A host line for the page's node log (clone steps)."""
+        with self._cond:
+            self.log.append((time.time(), text[:400]))
+
+    def log_lines(self) -> list:
+        with self._cond:
+            return list(self.log)
 
     def current(self):
         """(ip, nboot) of the node, or None if never seen."""
@@ -394,6 +403,7 @@ class NodeLink:
             self._dropped.append(self.snonce)     # a late ack of it must never re-open it
             del self._dropped[:-8]
         self.snonce, self._s_nboot, self._seq, self._t_seq, self._r_last = None, None, 0, 0, 0
+        self._x_last = 0                        # BORG/1X seq restarts with the node's boot (#6)
         self._wake.set()
 
     def drop_session(self):
@@ -473,7 +483,7 @@ class NodeLink:
                 self.rejected += 1
                 return False
             self.snonce, self._s_nboot = m["snonce"], m["nboot"]
-            self._seq, self._t_seq, self._r_last = 0, 0, 0
+            self._seq, self._t_seq, self._r_last, self._x_last = 0, 0, 0, 0
             self._last_rx = now
             self.sessions += 1
             self._cond.notify_all()

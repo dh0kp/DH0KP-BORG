@@ -4,6 +4,7 @@ import pathlib
 import queue
 import re
 import sys
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -102,6 +103,47 @@ class Monitor(unittest.TestCase):
         self.assertIn('<button id="cid" hidden>', src)
         unit = (ROOT / "deploy/systemd/borg-monitor.service").read_text()
         self.assertNotIn("--k1-clone", unit)                          # not released by default (#6)
+
+
+class LinkClone(unittest.TestCase):
+    """accept_clone: seq per node boot, reset with the session (review #208)."""
+
+    def test_seq_restarts_with_a_new_session_after_node_reboot(self):
+        f = nodelink.NodeFinder(KEY, "borg-8de8ac")
+        link = nodelink.NodeLink(KEY, f, bind=("127.0.0.1", 0), hboot=5, auto=False)
+        try:
+            def sess(nboot, snonce):
+                body = f"BORG/1S node=borg-8de8ac nboot={nboot} hboot=00000005 snonce={snonce:08x}"
+                return telemetry.sign(KEY, body).encode()
+
+            def x(nboot, snonce, seq):
+                body = (f"BORG/1X node=borg-8de8ac nboot={nboot} hboot=00000005 snonce={snonce:08x} "
+                        f"seq={seq} hex=06")
+                return telemetry.sign(KEY, body).encode()
+            addr = ("127.0.0.9", 47802)
+            with f._cond:
+                f.nboot, f.addr, f.last_seen = "0071ad87", addr[0], time.monotonic()
+            self.assertTrue(link.accept_session(sess("0071ad87", 0xabcd), addr))
+            self.assertTrue(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))
+            self.assertFalse(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))     # replay
+            # the node reboots: new boot id, its seq starts at 1 again
+            with f._cond:
+                f.nboot = "11111111"
+            with self.assertRaises(OSError):
+                link._session()                     # drops the old session
+            self.assertTrue(link.accept_session(sess("11111111", 0x1234), addr))
+            self.assertTrue(link.accept_clone(x("11111111", 0x1234, 1), addr))
+            self.assertEqual(link.clone_read(2, 0.1), b"\x06\x06")
+        finally:
+            link.close()
+
+    def test_node_log_is_read_under_the_lock(self):
+        f = nodelink.NodeFinder(KEY, "borg-8de8ac")
+        f.note("HOST CLONE x")
+        self.assertEqual(f.log_lines()[0][1], "HOST CLONE x")
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertNotIn("list(link.finder.log)", src)
+        self.assertNotIn("finder.log.append", src)
 
 
 class Firmware(unittest.TestCase):

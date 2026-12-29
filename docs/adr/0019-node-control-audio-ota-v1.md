@@ -72,6 +72,7 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
   - While clone mode runs, `ptt_k` cannot key, and `ota` is refused.
   - The pin goes back to the released PTT output on `cl_off`, after 10 s without a clone command, and on link loss (`netctl_link_down`).
 - **Use:** The host reads only (`borg.radio_clone`): the handshake, the ident block and one version block. Writing to the radio's memory is not part of this amendment.
+- **Scope:** This is the transport for #207 (CHIRP assimilation and K1 control): the clone channel over Wi-Fi and the read-only ident. #207 builds the CHIRP adapter, the full image read and the capability matrix on top of it, with no second radio path.
 - **Release:**
   - The clone handshake sends bytes on BLAU. ADR-0013 and the K1 adapter page allow UART TX on BLAU only with the operator's TX GO and the guard (#5), and ADR-0014 condition 5 leaves this path out of the monitor release. So the release, the dummy-load rule and the tailnet question are the operator's decision, to be recorded in #6.
   - Until then the monitor offers the handshake only when started with `--k1-clone`, and the deploy template does not set it. Without the flag `POST /radio/ident` answers 403 and the page hides the button.

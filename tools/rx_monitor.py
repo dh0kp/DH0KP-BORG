@@ -459,7 +459,7 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
             if self.path == "/status":
                 return self._send(json.dumps(hub.snapshot()).encode(), "application/json")
             if self.path == "/node/log":
-                lines = list(link.finder.log) if link is not None else []
+                lines = link.finder.log_lines() if link is not None else []
                 return self._send(json.dumps(lines[::-1]).encode(), "application/json")
             if self.path == "/tx/status":
                 st = {"enabled": False} if tx is None else {"enabled": True, **tx.status,
@@ -518,12 +518,12 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                 if tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
                     return self._send(b"busy\n", "text/plain", 409)
                 try:
-                    res = radio_clone.ident(link, log=lambda m: link.finder.log.append((time.time(), "HOST CLONE " + m)))
+                    res = radio_clone.ident(link, log=lambda m: link.finder.note("HOST CLONE " + m))
                 except OSError as e:
                     res = {"ok": False, "error": str(e)}
                 finally:
                     _clone_lock.release()
-                link.finder.log.append((time.time(), "HOST CLONE Ergebnis " + json.dumps(res)))
+                link.finder.note("HOST CLONE Ergebnis " + json.dumps(res))
                 return self._send(json.dumps(res).encode(), "application/json", 200 if res.get("ok") else 409)
             elif path == "/tx/tone":
                 try:
