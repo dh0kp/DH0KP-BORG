@@ -526,7 +526,7 @@ def main(argv=None) -> int:
     ap.add_argument("--key-file", default=str(pathlib.Path.home() / ".config/borg/node.key"),
                     help="node key, hex (--node)")
     ap.add_argument("--tailnet", metavar="NAME",
-                    help="serve the page through `tailscale serve` on this MagicDNS name (receive only); "
+                    help="serve the page through `tailscale serve` on this MagicDNS name (receive only unless --tailnet-tx); "
                          "needs --tailnet-login. Without it the page answers loopback only")
     ap.add_argument("--tailnet-tx", action="store_true",
                     help="with --tailnet and --tx-node/--tx-serial: the operator may key from the page on the "
@@ -553,8 +553,10 @@ def main(argv=None) -> int:
     policy = load_policy(a.rx_policy)
     if a.cw and (why := policy.why_not("live_processing", time.time())) is not None:
         ap.error(f"--cw needs --rx-policy with live_processing open (#20): {why}")
-    if a.reconnect and (a.tx_serial or a.tx_node):
-        ap.error("--reconnect is receive only: with TX a capture failure stops TX and the monitor")
+    if a.reconnect and a.tx_serial:
+        ap.error("--reconnect is receive only with --tx-serial: there a capture failure stops TX and the monitor")
+    # With --tx-node the node guards PTT itself (1 s watchdog, 16 s max, release on link loss,
+    # ADR-0019); waiting for its audio does not keep anything keyed (review of #205).
     if a.reconnect and a.test_tone:
         ap.error("--reconnect needs --device, --card-id or --node")
     if a.pcm_device != 0 and not a.card_id:

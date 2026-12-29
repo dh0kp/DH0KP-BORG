@@ -38,4 +38,6 @@ The operator asked to open the monitor page over Tailscale, identified by their 
 
 Operator decision of 29.12.2026 in the lane chat: "full release over the tailnet … Tailnet must be enough as the safeguard." This changes condition 3 above for the tailnet mode only.
 - `--tailnet-tx` together with `--tailnet` and `--tx-node` or `--tx-serial`: TX POSTs are accepted from the page on the tailnet. Each must carry the operator's `Tailscale-User-Login`, the header `X-BORG-TX: 1` and `Origin: https://NAME`. Any other POST gets 403. Without `--tailnet-tx`, the tailnet mode stays receive only.
+- `--reconnect` works with `--tx-node`: waiting for the node's audio never keeps anything keyed, because the node guards PTT itself. With `--tx-serial` it stays a start error.
+- As on the loopback page, a local process on the host that forges Host and headers could key. The exposure is the same as before.
 - **Unchanged:** Every press is the operator's GO, as is the operator's responsibility for the transmission. The node's local guards also stay: PTT watchdog 1 s, at most 16 s, release on link loss, no keying during OTA. A network failure never keys.

@@ -477,6 +477,20 @@ class WebTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             M.main(["--test-tone", "--tailnet", name, "--tailnet-login", login, "--tailnet-tx"])   # no TX option
 
+    def test_unit_command_line_with_borg_tx_parses(self):
+        # review of #205: the unit's ExecStart with BORG_TX set must get past every argument check
+        unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
+        start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        argv = start.split("rx_monitor.py", 1)[1].split()
+        env = {"${BORG_NODE}": "borg-000000", "${BORG_TAILNET}": "station.tail0.ts.net",
+               "${BORG_TAILNET_LOGIN}": "op@example.org"}
+        for tx in ([], ["--tx-node", "--tailnet-tx"]):
+            args = [env.get(x, x) for x in argv if x != "$BORG_TX"] + tx + ["--key-file", "/nonexistent/key"]
+            err = io.StringIO()
+            with self.subTest(tx=tx), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                M.main(args)
+            self.assertIn("--node:", err.getvalue())          # stopped only at the missing key file
+
     def test_tailnet_is_receive_only(self):
         with self.assertRaises(ValueError):
             M.handler(M.Hub(M.TestTone()), object(), ("n", "l"))

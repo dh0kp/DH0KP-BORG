@@ -11,7 +11,7 @@
 # keying from the tailnet page, every press a GO. Without BORG_TX the page is receive only.
 
 [Unit]
-Description=BORG RX monitor page (receive only, tailnet with login check)
+Description=BORG RX monitor page (tailnet with login check; TX only with BORG_TX)
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
