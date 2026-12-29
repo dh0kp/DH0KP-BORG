@@ -1,0 +1,46 @@
+{
+  "contract": "borg.radio.k1-capabilities",
+  "version": 1,
+  "device": {
+    "family": "Baofeng UV-5R family (CHIRP driver uv5r.py, CloneModeRadio)",
+    "unit": "UV-5R++ (operator's unit)",
+    "firmware": "unknown until the read-only ident (#6, #207)",
+    "interface": "K1 two-pin connector, serial clone protocol at 9600 baud"
+  },
+  "as_of": "2026-12-29",
+  "issue": "#207",
+  "note": "Research result, stage A. Nothing in this file is bench-verified. 'not-supported-per-sources' means the sources below say so; it is not a measurement on the operator's unit. Doc: docs/radio/uv5r-k1-capabilities.md.",
+  "statuses": ["documented", "implemented-simulated", "bench-verified", "not-supported-per-sources", "not-evidenced"],
+  "classes": ["clone-read", "configuration-write", "live-read", "live-control", "tx"],
+  "source_kinds": ["documented", "code", "statement", "repo"],
+  "sources": {
+    "chirp-uv5r": {"kind": "code", "url": "https://github.com/kk7ds/chirp/blob/fcfe966d4b2f2bcea3174370fb58afa0f3b89449/chirp/drivers/uv5r.py", "applies_to": "CHIRP UV-5R driver and its subclasses (BF-F8HP, UV-82, UV-82HP, UV-6, UV-5RX3 ...); firmware prefixes BFS, BFB, N5R-2, N5R2, N5RV, BTS, D5R2 ... (BASETYPE_UV5R)"},
+    "chirp-common": {"kind": "code", "url": "https://github.com/kk7ds/chirp/blob/fcfe966d4b2f2bcea3174370fb58afa0f3b89449/chirp/chirp_common.py", "applies_to": "CHIRP base classes CloneModeRadio and LiveRadio"},
+    "chirp-supported": {"kind": "documented", "url": "https://chirpmyradio.com/projects/chirp/wiki/Supported_Radios", "applies_to": "CHIRP model list; UV-5R, BF-F8HP, UV-82 listed without a live-mode entry"},
+    "chirp-list-2014": {"kind": "statement", "url": "https://lists.chirpmyradio.com/hyperkitty/list/users@lists.chirpmyradio.com/thread/I423JCFORNEAORGT6WDIM5A4KVBMJGV4/", "applies_to": "UV-5R, 2014, firmware not named; reply by the CHIRP UV-5R driver maintainer: no remote control over the serial port, clone only"},
+    "chirp-issue-5193": {"kind": "statement", "url": "https://chirpmyradio.com/issues/5193", "applies_to": "UV-5RA, firmware BFB-307 (user report): aborted upload, radio rebooted and kept its previous settings"},
+    "miklor-technical": {"kind": "documented", "url": "https://www.miklor.com/COM/UV_Technical.php", "applies_to": "UV-5R speaker-mic / programming plug pinout (community page)"},
+    "hackaday-2013": {"kind": "statement", "url": "https://hackaday.com/2013/02/28/hacking-a-ham-radio/", "applies_to": "UV-5R opened, MCU removed, RF chip driven over I2C; internal modification, out of scope"},
+    "borg-clone": {"kind": "repo", "url": "src/borg/radio_clone.py", "applies_to": "BORG read-only clone client, tested against a fake radio in tests/test_radio_clone.py"},
+    "borg-image": {"kind": "repo", "url": "src/borg/radio_image.py", "applies_to": "BORG offline image decoding via upstream CHIRP, tests/test_radio_image.py"}
+  },
+  "functions": [
+    {"id": "clone.ident", "class": "clone-read", "status": "implemented-simulated", "sources": ["chirp-uv5r", "borg-clone"], "notes": "Magic, 8/12-byte ident ending 0xDD (CHIRP _do_ident, _ident_radio)."},
+    {"id": "clone.firmware_version", "class": "clone-read", "status": "implemented-simulated", "sources": ["chirp-uv5r", "borg-clone"], "notes": "Version string in block 0x1EC0 (CHIRP _get_radio_firmware_version)."},
+    {"id": "clone.read_image", "class": "clone-read", "status": "implemented-simulated", "sources": ["chirp-uv5r", "borg-clone"], "notes": "Main 0x0000-0x17FF and aux 0x1EC0-0x1FFF (CHIRP _do_download)."},
+    {"id": "image.decode", "class": "clone-read", "status": "implemented-simulated", "sources": ["chirp-uv5r", "borg-image"], "notes": "Offline, no radio. Output is configuration, live=false."},
+    {"id": "clone.write_image", "class": "configuration-write", "status": "documented", "sources": ["chirp-uv5r", "chirp-issue-5193"], "notes": "CHIRP _do_upload with firmware/aux checks. Not implemented in BORG; needs a separate operator release."},
+    {"id": "config.channel_memories", "class": "configuration-write", "status": "documented", "sources": ["chirp-uv5r"], "notes": "RX/TX frequency, offset, CTCSS/DCS, bandwidth, power, name, scan skip per memory, via clone write."},
+    {"id": "config.startup_mode_and_channel", "class": "configuration-write", "status": "documented", "sources": ["chirp-uv5r"], "notes": "Stored VFO/MR work mode, MR A/B channel, VFO A/B frequency. Whether the radio applies them without a power cycle is not evidenced."},
+    {"id": "config.squelch_level", "class": "configuration-write", "status": "documented", "sources": ["chirp-uv5r"], "notes": "Stored carrier squelch level setting, via clone write."},
+    {"id": "live.active_channel_read", "class": "live-read", "status": "not-supported-per-sources", "sources": ["chirp-list-2014", "chirp-common", "chirp-supported"], "notes": "No live command known. A clone image shows stored values, not a confirmed live state."},
+    {"id": "live.active_channel_set", "class": "live-control", "status": "not-supported-per-sources", "sources": ["chirp-list-2014", "chirp-common", "chirp-supported"], "notes": "Only via configuration write, not live."},
+    {"id": "live.rx_frequency_read", "class": "live-read", "status": "not-supported-per-sources", "sources": ["chirp-list-2014", "chirp-common"]},
+    {"id": "live.rx_frequency_set", "class": "live-control", "status": "not-supported-per-sources", "sources": ["chirp-list-2014", "chirp-common"]},
+    {"id": "live.squelch_power_band_mode", "class": "live-control", "status": "not-supported-per-sources", "sources": ["chirp-list-2014", "chirp-common"]},
+    {"id": "live.rssi", "class": "live-read", "status": "not-evidenced", "sources": [], "notes": "No source names an S-meter/RSSI readout over K1."},
+    {"id": "live.carrier_squelch_status", "class": "live-read", "status": "not-evidenced", "sources": [], "notes": "No serial status known; BORG can only infer from RX audio."},
+    {"id": "live.tx_state_read", "class": "live-read", "status": "not-evidenced", "sources": [], "notes": "No serial status known."},
+    {"id": "tx.ptt_command", "class": "tx", "status": "not-supported-per-sources", "sources": ["chirp-uv5r", "chirp-list-2014", "miklor-technical"], "notes": "No PTT command in any source. The radio's data input shares the plug contact with PTT, so line activity can key electrically. Never to be tried."}
+  ]
+}

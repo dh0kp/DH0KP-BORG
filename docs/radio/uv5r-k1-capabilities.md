@@ -1,0 +1,60 @@
+# UV-5R family: what the K1 serial interface can do (#207, section B)
+
+Status: **research, stage A** (ADR-0016). Nothing here is bench-verified. No radio, serial port or RF was used for this page.
+Data: `contracts/radio/uv5r-k1-capabilities.v1.json` (checked by `tests/test_radio_capabilities.py`).
+
+## Scope
+- **Device:** Baofeng UV-5R family as covered by CHIRP's `uv5r.py` (`BaofengUV5R`, a `CloneModeRadio`, 9600 baud). The operator's unit is a **UV-5R++**. Its exact firmware is unknown until the read-only ident (#6, #207). "UV-5R++" is a seller name, not a CHIRP model. The model name alone does not prove protocol or level compatibility.
+- **Firmware variants named in CHIRP** (at the pinned commit, `BASETYPE_*` lists): UV-5R prefixes `BFS`, `BFB`, `N5R-2`/`N5R2`, `N5RV`, `BTS`, `D5R2` and more; BF-F8HP `BFP3V3 F`, `N5R-3`/`N5R3`, `F5R3`, `BFT`; UV-82X3 `HN5RV01`. CHIRP's driver warns that the maker keeps changing firmware in ways that are hard to track.
+- **Out of scope:** opening the radio, internal keypad/display/RF-chip access, firmware flashing. The one public "full control" UV-5R project found removed the MCU and drove the RF chip over I²C (hackaday-2013: [Hackaday 2013](https://hackaday.com/2013/02/28/hacking-a-ham-radio/)). That is an internal modification.
+
+## Sources
+| Id | Source | Applies to | Kind |
+|---|---|---|---|
+| chirp-uv5r | [CHIRP `uv5r.py` @ fcfe966d](https://github.com/kk7ds/chirp/blob/fcfe966d4b2f2bcea3174370fb58afa0f3b89449/chirp/drivers/uv5r.py) | UV-5R driver and subclasses (BF-F8HP, UV-82, UV-6 ...) | derived from code |
+| chirp-common | [CHIRP `chirp_common.py` @ fcfe966d](https://github.com/kk7ds/chirp/blob/fcfe966d4b2f2bcea3174370fb58afa0f3b89449/chirp/chirp_common.py) | `CloneModeRadio` vs `LiveRadio` base classes | derived from code |
+| chirp-supported | [CHIRP supported radios](https://chirpmyradio.com/projects/chirp/wiki/Supported_Radios) | UV-5R, BF-F8HP, UV-82 listed without a "live mode" entry (TH-D72, TS-480 have one) | documented |
+| chirp-list-2014 | [chirp_users, "UV-5r Serial Protocol & Commands", 19 Apr 2014](https://lists.chirpmyradio.com/hyperkitty/list/users%40lists.chirpmyradio.com/thread/I423JCFORNEAORGT6WDIM5A4KVBMJGV4/) | UV-5R, firmware not named. Reply by the CHIRP UV-5R driver maintainer: no remote control from the serial port, only clone (download/upload of channels and settings) | statement |
+| chirp-issue-5193 | [CHIRP issue #5193](https://chirpmyradio.com/issues/5193) | UV-5RA, BFB-307: upload stopped about a third of the way, radio rebooted and kept its previous settings | user report |
+| miklor-technical | [miklor.com UV technical](https://www.miklor.com/COM/UV_Technical.php) | Plug pinout: RX data (to the radio) on the 3.5 mm sleeve together with mic− and PTT; TX data on the 2.5 mm ring | community documentation |
+
+Also seen, no new capability: [bogde/uv5rtool](https://github.com/bogde/uv5rtool) (dump/upload only, tested on BFB297/BFB298), [casebeer/baoclone](https://github.com/casebeer/baoclone) (clone tool). No Hamlib backend for any Baofeng handheld was found. No CHIRP issue asking for or describing UV-5R live/CAT control was found.
+
+## Matrix
+Statuses: `documented`, `implemented-simulated` (in BORG, tested against a fake radio), `bench-verified` (not used: nothing is), `not-supported-per-sources`, `not-evidenced` (no source either way).
+
+| Function | Class | Status | Sources | Notes |
+|---|---|---|---|---|
+| Ident (magic, 8/12-byte ident) | clone read | implemented-simulated | chirp-uv5r `_do_ident`, `src/borg/radio_clone.py` | Read only. |
+| Firmware version block | clone read | implemented-simulated | chirp-uv5r `_get_radio_firmware_version`, `radio_clone.py` | Block 0x1EC0. |
+| Full image read | clone read | implemented-simulated | chirp-uv5r `_do_download`, `radio_clone.py` | Main 0x0000–0x17FF, aux 0x1EC0–0x1FFF. |
+| Image decode to channel list | clone read | implemented-simulated | `src/borg/radio_image.py` | Offline, `live: false`. |
+| Image write (upload) | configuration write | documented | chirp-uv5r `_do_upload`, chirp-issue-5193 | Not in BORG. Separate operator release only. |
+| Channel memories (RX/TX, offset, tones, bandwidth, power, name, skip) | configuration write | documented | chirp-uv5r | Via clone write. |
+| Stored VFO/MR mode, MR A/B channel, VFO A/B frequency | configuration write | documented | chirp-uv5r (work mode settings) | Stored values. Whether the radio applies them without a power cycle: not evidenced. |
+| Squelch level setting | configuration write | documented | chirp-uv5r (`squelch`) | Stored value. |
+| Active channel / VFO read | live read | not-supported-per-sources | chirp-list-2014, chirp-common, chirp-supported | An image shows stored values, not a confirmed live state. |
+| Active channel / VFO change | live control | not-supported-per-sources | same | Only as a configuration write. |
+| RX frequency read / change | live | not-supported-per-sources | chirp-list-2014, chirp-common | |
+| Squelch, power, band, mode live | live control | not-supported-per-sources | chirp-list-2014, chirp-common | |
+| RSSI / S-meter | live read | not-evidenced | – | No source names one. |
+| Carrier / squelch status | live read | not-evidenced | – | BORG can only infer activity from RX audio. |
+| TX state read-only | live read | not-evidenced | – | |
+| PTT over UART | tx | not-supported-per-sources | chirp-uv5r, chirp-list-2014, miklor-technical | No PTT command anywhere. The data input shares the contact with PTT, so line activity can key the radio electrically (see `radio_clone.py`, ADR-0019 amendment 1). Never to be tried. |
+
+**Separation.** *Live control* (normal operation, independent readback, no clone): nothing evidenced for any variant found. *Configuration change*: clone write of the whole image, documented in CHIRP, not implemented in BORG. *Not supported / not evidenced*: everything in the live rows. The negative finding rests on CHIRP's driver design and one 2014 maintainer statement. It does not cover every firmware sold since, so it is not a proof of "impossible" for the UV-5R++.
+
+## Clone mode side effects (sourced only)
+- CHIRP tells the user to switch the radio off, plug in the cable, switch on (volume possibly at 100 %) and tune to a channel without activity before download or upload (chirp-uv5r `get_prompts`). This implies that RX activity can disturb the clone; it does not say what the radio does with RX audio during clone.
+- An aborted upload made one UV-5RA (BFB-307) reboot with its previous settings (chirp-issue-5193, user report).
+- Whether normal operation stops during clone, whether RX audio stays on K1, how long the radio stays in clone mode after the last byte, and whether a power cycle is needed after download or upload: **not evidenced**.
+
+## Fallback
+CHIRP channel plan (read, decode, diff and, after a separate release, write) + manual channel selection on the radio + the existing K1 audio and guarded PTT path (#23, #5). BORG shows the radio's state as configuration only, never as live telemetry, and offers no fake CAT (#207 C).
+
+## Open bench questions (stage C, need a recorded bench GO)
+1. Exact ident and firmware string of the UV-5R++ (read-only ident, #6).
+2. During and after a read-only download: does the radio keep receiving, is RX audio present on K1, does the display change, does it return to normal by itself or need a power cycle? Duration.
+3. Does the downloaded image reflect the channel or VFO frequency set on the keypad just before (that is, does the radio store its current state)? This would be a configuration snapshot, still not live control.
+4. After a controlled write (separate release, diff, backup, readback): which settings take effect without a power cycle?
+5. Electrical: does the clone traffic on the shared data/PTT contact key the transmitter under the node's open-drain setup? Check with TX isolated into a dummy load and no free radiation.
