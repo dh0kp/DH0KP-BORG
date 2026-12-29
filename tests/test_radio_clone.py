@@ -18,10 +18,11 @@ KEY = bytes(range(32))
 
 
 class FakeRadio:
-    """Answers like a UV-5R in clone mode; records every write."""
+    """Answers like a UV-5R in clone mode (as CHIRP's uv5r.py expects it); records every write."""
 
-    def __init__(self, answer_magic=b"\x50\xbb\xff\x20\x12\x07\x25"):
+    def __init__(self, answer_magic=b"\x50\xbb\xff\x20\x12\x07\x25", ident12=False):
         self.magic, self.rx, self.writes, self.state = answer_magic, queue.Queue(), [], []
+        self.ident12, self.stage, self.blocks = ident12, "idle", 0
 
     def clone_on(self):
         self.state.append("on")
@@ -32,16 +33,22 @@ class FakeRadio:
     def clone_write(self, data, gap_ms=0):
         self.writes.append((data, gap_ms))
         out = b""
-        if data == self.magic:
-            out = b"\x06"
-        elif data == b"\x02":
-            out = bytes.fromhex("aa30760400000ddd"[:-2] + "dd")
-        elif data == b"\x06":
-            out = b"\x06"
-        elif data[:1] == b"S":
+        if data == self.magic and self.stage == "idle":
+            out, self.stage = b"\x06", "magic"
+        elif data == b"\x02" and self.stage == "magic":
+            out = (bytes.fromhex("aa01010401300176000dd0dd") if self.ident12
+                   else bytes.fromhex("aa30760400000ddd")[:-1] + b"\xdd")
+            self.stage = "ident"
+        elif data == b"\x06" and self.stage == "ident":
+            out, self.stage = b"\x06", "clone"
+        elif data == b"\x06" and self.stage == "clone":
+            out = b""                                  # a block ack: answered before the next block
+        elif data[:1] == b"S" and self.stage == "clone":
             blk = bytearray(b"\xff" * 64)
-            blk[48:62] = b"BFB297\x00\x00\x00\x00\x00\x00\x00\x00"
-            out = b"X" + data[1:4] + bytes(blk)
+            if data[1:3] == b"\x1e\xc0":
+                blk[48:62] = b"BFB297\x00\x00\x00\x00\x00\x00\x00\x00"
+            out = (b"\x06" if self.blocks else b"") + b"X" + data[1:4] + bytes(blk)
+            self.blocks += 1
         for b in out:
             self.rx.put(b)
 
@@ -58,7 +65,7 @@ class FakeRadio:
 class Ident(unittest.TestCase):
     def test_handshake_reads_ident_and_version_never_writes_memory(self):
         r = FakeRadio()
-        res = radio_clone.ident(r, settle=0)
+        res = radio_clone.ident(r, settle=0, retry_s=0)
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["model"], "uv5r-291")
         self.assertEqual(res["version"], "BFB297")
@@ -68,14 +75,28 @@ class Ident(unittest.TestCase):
         self.assertFalse(any(d[:1] == b"W" for d, _ in r.writes))
 
     def test_older_magic_tried_and_clone_mode_always_ends(self):
-        r = FakeRadio(answer_magic=bytes.fromhex("50bbff01259854"))
-        res = radio_clone.ident(r, settle=0)
+        r = FakeRadio(answer_magic=bytes.fromhex("50bbff0125984d"))
+        res = radio_clone.ident(r, settle=0, retry_s=0)
         self.assertTrue(res["ok"])
         self.assertEqual(res["model"], "uv5r-orig")
         silent = FakeRadio(answer_magic=b"never")
-        res = radio_clone.ident(silent, settle=0)
+        res = radio_clone.ident(silent, settle=0, retry_s=0)
         self.assertFalse(res["ok"])
         self.assertEqual(silent.state, ["on", "off"])
+
+    def test_magics_are_chirps(self):
+        # chirp/drivers/uv5r.py at fcfe966d: UV5R_MODEL_291, UV5R_MODEL_ORIG (review #208)
+        self.assertEqual(dict(radio_clone.MAGICS), {
+            "uv5r-291": b"\x50\xBB\xFF\x20\x12\x07\x25", "uv5r-orig": b"\x50\xBB\xFF\x01\x25\x98\x4D"})
+
+    def test_dummy_block_first_and_twelve_byte_ident(self):
+        r = FakeRadio(ident12=True)
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(bytes.fromhex(res["ident"])), 8)
+        self.assertEqual(res["version"], "BFB297")
+        reads = [d[1:3] for d, _ in r.writes if d[:1] == b"S"]
+        self.assertEqual(reads, [b"\x1e\x80", b"\x1e\xc0"])
 
     def test_module_has_no_write_frame(self):
         src = (ROOT / "src/borg/radio_clone.py").read_text()
