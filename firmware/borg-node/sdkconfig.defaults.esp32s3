@@ -27,3 +27,7 @@ CONFIG_USB_HOST_HUBS_SUPPORTED=y
 CONFIG_BORG_BOARD_PROFILE="borg-node-esp32s3-n16r8-ota"
 # OTA rollback: a new image must mark itself valid (main.c, 30 s with Wi-Fi up), else the old one boots.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Bench 2026-12-29 (#23): the C-Media card's playback endpoint has MPS 200 (48 kHz stereo); with the
+# balanced FIFO split the periodic TX FIFO allows only 128 bytes ("EP MPS (200) exceeds supported
+# limit (128)"). Periodic-OUT bias: periodic TX about 800 bytes, IN still 128 bytes (capture MPS 100).
+CONFIG_USB_HOST_HW_BUFFER_BIAS_PERIODIC_OUT=y
