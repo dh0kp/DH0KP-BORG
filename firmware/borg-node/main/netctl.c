@@ -245,6 +245,22 @@ static void ota_task(void *arg)
 
 /* --- control lines --------------------------------------------------------------------- */
 
+/* "BORG/1S node= nboot= hboot= snonce= mac=": the answer to an opening sub, and the signed ack
+   of every sub in the session (ADR-0019), so a host notices at once when the session is gone. */
+static void session_reply(const struct sockaddr_in *to, uint32_t hboot, uint32_t nonce)
+{
+    char reply[200];
+    int rn = snprintf(reply, sizeof reply, "BORG/1S node=%s nboot=%08lx hboot=%08lx snonce=%08lx", wifi_node(),
+                      (unsigned long)wifi_boot(), (unsigned long)hboot, (unsigned long)nonce);
+    uint8_t rm[32];
+    hmac((const uint8_t *)reply, (size_t)rn, rm);
+    rn += snprintf(reply + rn, sizeof reply - rn, " mac=");
+    for (int i = 0; i < 32; i++) {
+        rn += snprintf(reply + rn, sizeof reply - rn, "%02x", rm[i]);
+    }
+    sendto(s_sock, reply, (size_t)rn, 0, (const struct sockaddr *)to, sizeof *to);
+}
+
 static void control(char *line, int n, const struct sockaddr_in *from)
 {
     /* "<body> mac=<64 hex>" */
@@ -297,16 +313,7 @@ static void control(char *line, int n, const struct sockaddr_in *from)
         s_peer = *from;
         s_peer_until = now_ms() + PEER_MS;
         portEXIT_CRITICAL(&s_lock);
-        char reply[200];
-        int rn = snprintf(reply, sizeof reply, "BORG/1S node=%s nboot=%08lx hboot=%08lx snonce=%08lx", wifi_node(),
-                          (unsigned long)wifi_boot(), hboot, (unsigned long)nonce);
-        uint8_t rm[32];
-        hmac((const uint8_t *)reply, (size_t)rn, rm);
-        rn += snprintf(reply + rn, sizeof reply - rn, " mac=");
-        for (int i = 0; i < 32; i++) {
-            rn += snprintf(reply + rn, sizeof reply - rn, "%02x", rm[i]);
-        }
-        sendto(s_sock, reply, (size_t)rn, 0, (const struct sockaddr *)from, sizeof *from);
+        session_reply(from, (uint32_t)hboot, nonce);
         printf("BORG NET session=new\n");
         return;
     }
@@ -315,6 +322,7 @@ static void control(char *line, int n, const struct sockaddr_in *from)
     }
     s_seq = (uint32_t)seq;
     if (strcmp(cmd, "sub") == 0 && *args == 0) {
+        session_reply(from, (uint32_t)hboot, s_snonce);   /* signed ack: the host sees the session is alive */
         portENTER_CRITICAL(&s_lock);
         bool was = now_ms() < s_peer_until;
         s_peer = *from;

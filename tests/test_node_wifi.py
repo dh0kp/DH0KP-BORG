@@ -199,6 +199,11 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertIn('strcmp(cmd, "sub") != 0 || *args != 0 || ptt_keyed() || s_ota', NETCTL_C)
         self.assertIn("sn != s_snonce", NETCTL_C)               # T audio bound to the session too
 
+    def test_every_sub_in_session_is_acked(self):
+        # review of #203: the host learns at once when the node dropped the session
+        i = NETCTL_C.index('if (strcmp(cmd, "sub") == 0 && *args == 0) {')
+        self.assertIn("session_reply(from, (uint32_t)hboot, s_snonce);", NETCTL_C[i:i + 200])
+
     def test_link_loss_keeps_locks(self):
         self.assertIn("ptt_net('R');", NETCTL_C)
         self.assertIn('ptt_release("link", &keyed);', MAIN_C)

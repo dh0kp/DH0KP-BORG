@@ -342,6 +342,8 @@ class LinkSockets(unittest.TestCase):
         self.link.clock = lambda: now[0]
         self.link.want_audio = True
         self.link._last_rx = now[0]
+        self.link.finder.clock = lambda: now[0]
+        self.link.finder.last_seen = now[0]
         old = self.link.snonce
         self.link.tick()                                              # in session: a sub with the nonce
         m = self.node.until("sub")
@@ -355,6 +357,65 @@ class LinkSockets(unittest.TestCase):
         self.assertNotEqual(self.link.snonce, old)
         self.link.send("PTT K")
         self.assertEqual(self.node.until("ptt_k")["seq"], 1)          # seq restarts in the new session
+
+
+    def _fake_clock(self):
+        now = [1000.0]
+        self.link.clock = lambda: now[0]
+        self.link.finder.clock = lambda: now[0]
+        self.link.finder.last_seen = now[0]
+        self.link.want_audio = True
+        self.link._last_rx = now[0]
+        return now
+
+    def _tick_and_ack(self):
+        self.link.tick()                                              # sends sub
+        self.node.until("sub")                                        # the fake node acks it
+        end = time.monotonic() + 2
+        n = self.link.acks
+        while self.link.acks == n and time.monotonic() < end:
+            time.sleep(0.01)
+
+    def test_no_card_no_reopen(self):
+        # bench 2026-12-29 (#23): without a sound card no R ever comes; the acks keep the session
+        now = self._fake_clock()
+        old = self.link.snonce
+        for _ in range(10):
+            now[0] += 1.0
+            self._tick_and_ack()
+        self.assertEqual(self.link.snonce, old)
+        self.assertGreaterEqual(self.link.acks, 10)
+
+    def test_node_lost_session_is_reopened(self):
+        # review of #203: a short Wi-Fi loss ends the node's session (netctl_link_down) without
+        # a long telemetry gap; the missing acks must make the host open a new one
+        now = self._fake_clock()
+        old = self.link.snonce
+        self.node.acc.snonce = None                                   # the node dropped the session
+        self.link.tick()                                              # sub with the old nonce: no ack
+        self.assertIsNone(self.node.step()[0])
+        now[0] += L.SESSION_TIMEOUT_S + 0.1
+        self.link.tick()                                              # no ack for 3 s: ptt_u, re-open
+        d, _ = self.node.sock.recvfrom(2048)                          # ptt_u with the old nonce
+        self.assertIn(b"cmd=ptt_u", d)
+        self.assertIn(("snonce=%08x" % old).encode(), d)
+        m, _ = self.node.step()
+        self.assertEqual((m["cmd"], m["snonce"]), ("sub", 0))
+        self.assertTrue(self.link.wait_session(2))
+        self.assertNotEqual(self.link.snonce, old)
+
+    def test_late_ack_of_a_dropped_session_never_reopens_it(self):
+        old = self.link.snonce
+        with self.link._lock:
+            self.link._drop_locked()
+        late = L.session_reply(KEY, NODE, NBOOT, HBOOT, old).encode()
+        self.assertFalse(self.link.accept_session(late, LO))
+        self.assertIsNone(self.link.snonce)
+
+    def test_replayed_ack_of_another_session_ignored(self):
+        other = L.session_reply(KEY, NODE, NBOOT, HBOOT, (self.link.snonce or 1) ^ 0x5A5A).encode()
+        self.link._opened_at = -100.0
+        self.assertFalse(self.link.accept_session(other, LO))
 
 
 class SinkTests(unittest.TestCase):
