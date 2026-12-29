@@ -377,6 +377,37 @@ class WebTests(unittest.TestCase):
                     self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
                 c.close()
 
+    def test_tailnet_needs_the_operator_login(self):
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), None,
+                                                                 ("station.tail0.ts.net", "op@example.org")))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        good = {"Host": "station.tail0.ts.net", "Tailscale-User-Login": "op@example.org"}
+        for method, h, code in (("GET", good, 200),
+                                ("GET", {**good, "Host": f"127.0.0.1:{port}"}, 200),   # proxy rewrote Host
+                                ("GET", {**good, "Tailscale-User-Login": "other@example.org"}, 403),
+                                ("GET", {"Host": "station.tail0.ts.net"}, 403),        # tagged device, no login
+                                ("GET", {"Host": f"127.0.0.1:{port}"}, 403),           # no login at all
+                                ("GET", {**good, "Host": "evil.example"}, 403),
+                                ("POST", {**good, "X-BORG-TX": "1"}, 403)):            # never TX
+            with self.subTest(method=method, h=h):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, "/status" if method == "GET" else "/tx/stop", body=b"" if method == "POST" else None,
+                          headers=h)
+                self.assertEqual(c.getresponse().status, code)
+                c.close()
+
+    def test_tailnet_is_receive_only(self):
+        with self.assertRaises(ValueError):
+            M.handler(M.Hub(M.TestTone()), object(), ("n", "l"))
+        for argv in (["--test-tone", "--tailnet", "n"], ["--test-tone", "--tailnet-login", "l"],
+                     ["--node", "borg-000000", "--tx-node", "--tailnet", "n", "--tailnet-login", "l"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                M.main(argv)
+
     def test_page_has_switchable_notch_filter(self):
         page = M.PAGE
         self.assertIn("NOTCH=1000", page)
