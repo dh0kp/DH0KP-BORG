@@ -1,9 +1,12 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 from io import StringIO
+import pathlib
+import sys
 import unittest
 
-from tools.co601_csv import readings
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))   # also under python -I
+from tools.co601_csv import readings  # noqa: E402
 
 
 class OfflineTests(unittest.TestCase):
