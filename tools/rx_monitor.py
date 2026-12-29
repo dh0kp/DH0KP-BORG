@@ -49,6 +49,7 @@ from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.node import link as nodelink  # noqa: E402
+from borg import release_gates  # noqa: E402  (stage E: --tailnet-tx only with remote/hf-tx open)
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
@@ -456,7 +457,12 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False):
             port = self.server.server_address[1]
             if tailnet is not None:
                 # --tailnet-tx: only the operator's login, only from the page on the tailnet name
+                # TX needs the Host of the tailnet name (not loopback) and the gate remote/hf-tx open
+                # at this very request: closing or breaking the register stops keying at once.
+                path0 = self.path.partition("?")[0]
+                gate_ok = path0 == "/tx/stop" or release_gates.check("remote", "hf-tx").open
                 if (tx is None or not tailnet_tx or not _tailnet_ok(self.headers, tailnet)
+                        or self.headers.get("Host") != tailnet[0] or not gate_ok
                         or self.headers.get("X-BORG-TX") != "1"
                         or self.headers.get("Origin") != f"https://{tailnet[0]}"):
                     return self._send(b"forbidden\n", "text/plain", 403)
@@ -548,6 +554,8 @@ def main(argv=None) -> int:
         ap.error("--tailnet with TX needs --tailnet-tx (ADR-0014 amendment 2026-12-29)")
     if a.tailnet_tx and not (a.tailnet and (a.tx_serial or a.tx_node)):
         ap.error("--tailnet-tx needs --tailnet and --tx-node or --tx-serial")
+    if a.tailnet_tx and not (g := release_gates.check("remote", "hf-tx")).open:
+        ap.error(f"--tailnet-tx needs the release gate remote/hf-tx open (docs/RELEASE_GATES.md): {g.reason}")
     if a.cw and not a.squelch:
         ap.error("--cw needs --squelch (it decodes squelch segments)")
     policy = load_policy(a.rx_policy)

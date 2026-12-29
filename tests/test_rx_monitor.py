@@ -491,6 +491,54 @@ class WebTests(unittest.TestCase):
                 M.main(args)
             self.assertIn("--node:", err.getvalue())          # stopped only at the missing key file
 
+    def test_tailnet_tx_enforces_the_release_gate(self):
+        # review of #205: a closed, missing or broken register stops keying at once, stop stays possible
+        from unittest import mock
+        from borg import release_gates as rg
+
+        class Tx:
+            status = {"state": "idle"}
+
+            def __init__(self):
+                self.calls = []
+
+            def stop(self, press):
+                self.calls.append(("stop", press))
+
+            def start_tone(self, level):
+                self.calls.append(("tone", level))
+                return True
+
+        tx = Tx()
+        name, login = "station.tail0.ts.net", "op@example.org"
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, (name, login), True))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        good = {"Host": name, "Tailscale-User-Login": login, "X-BORG-TX": "1", "Origin": f"https://{name}"}
+
+        def post(path, h=good):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("POST", path, body=b"", headers=h)
+            code = c.getresponse().status
+            c.close()
+            return code
+
+        self.assertEqual(post("/tx/tone?level=-20"), 200)                       # shipped register: open
+        self.assertEqual(post("/tx/tone?level=-20", {**good, "Host": f"127.0.0.1:{port}"}), 403)  # TX: name only
+        closed = rg.check("remote", "hf-tx", {})                                  # broken register: closed
+        self.assertFalse(closed.open)
+        with mock.patch.object(M.release_gates, "check", return_value=closed):
+            self.assertEqual(post("/tx/tone?level=-20"), 403)
+            self.assertEqual(post("/tx/stop?press=2"), 200)                       # releasing always works
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                M.main(["--node", "borg-000000", "--tx-node", "--tailnet", name, "--tailnet-login", login,
+                        "--tailnet-tx", "--key-file", "/nonexistent/key"])
+            self.assertIn("release gate remote/hf-tx", err.getvalue())
+        self.assertEqual(tx.calls, [("tone", -20.0), ("stop", 2)])
+
     def test_tailnet_is_receive_only(self):
         with self.assertRaises(ValueError):
             M.handler(M.Hub(M.TestTone()), object(), ("n", "l"))
