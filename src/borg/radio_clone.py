@@ -4,8 +4,8 @@
 The radio's data input shares BLAU with PTT, so every byte sent to it pulls BLAU low for its start
 bit. The node does this only in clone mode (firmware 0.6.11, `cl_on`; first tried as bench build 0.6.9): PTT is locked, the pin is
 UART TX as open drain, and it falls back to the released PTT after 10 s without a command or on
-link loss. This module only *reads*: the handshake, the radio's ident block and, if wanted, the
-firmware version block. It never writes the radio's memory.
+link loss. This module only *reads*: the handshake, the radio's ident block, the firmware version
+block and (#207) the whole memory as CHIRP's raw image. It never writes the radio's memory.
 
 Protocol: as the CHIRP driver chirp/drivers/uv5r.py implements it (GPL-2.0-or-later; checked
 against upstream commit fcfe966d4b2f2bcea3174370fb58afa0f3b89449 of 2026-12-23; values and steps
@@ -34,6 +34,7 @@ MAGICS = (
 DUMMY_ADDR = 0x1E80          # read and discarded first (CHIRP _get_radio_firmware_version)
 VERSION_ADDR = 0x1EC0        # firmware version string block
 RETRY_S = 2.0                # pause before the next magic (CHIRP _ident_radio)
+BLOCK_PAUSE_S = 0.05         # after each block ack (CHIRP _read_block)
 
 
 def _ident_ok(ident: bytes) -> bool:
@@ -57,19 +58,19 @@ def _read_ident(link, timeout: float) -> bytes:
     return bytes(out)
 
 
-def read_block(link, addr: int, first: bool, timeout: float = 1.0) -> bytes | None:
-    """One 64-byte block, or None. Read only: 'S' is the radio's read request."""
-    link.clone_write(bytes([0x53, addr >> 8, addr & 0xFF, 0x40]))
+def read_block(link, addr: int, first: bool, timeout: float = 1.0, size: int = 0x40) -> bytes | None:
+    """One block of size bytes (0x40 or 0x10), or None. Read only: 'S' is the radio's read request."""
+    link.clone_write(bytes([0x53, addr >> 8, addr & 0xFF, size]))
     if not first and link.clone_read(1, timeout) != ACK:
         return None
     head = link.clone_read(4, timeout)
-    if head != bytes([0x58, addr >> 8, addr & 0xFF, 0x40]):
+    if head != bytes([0x58, addr >> 8, addr & 0xFF, size]):
         return None
-    data = link.clone_read(64, timeout)
-    if len(data) != 64:
+    data = link.clone_read(size, timeout)
+    if len(data) != size:
         return None
     link.clone_write(ACK)
-    time.sleep(0.05)
+    time.sleep(BLOCK_PAUSE_S)
     return data
 
 
@@ -116,3 +117,109 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0
             link.clone_off()
         except OSError:
             pass                         # the node leaves clone mode by itself after 10 s
+
+
+# --- full image, read only (#207) ---------------------------------------------------------
+MAIN = (0x0000, 0x1800)          # CHIRP _do_download: main block
+AUX = (0x1EC0, 0x2000)           # aux block (settings, version)
+IMAGE_SIZE = 8 + (MAIN[1] - MAIN[0]) + (AUX[1] - AUX[0])   # 0x1948, the size CHIRP saves for a UV-5R
+
+
+class CloneError(Exception):
+    pass
+
+
+def _handshake(link, step, retry_s):
+    for name, magic in MAGICS:
+        link.clone_write(magic, gap_ms=10)
+        ack = link.clone_read(1, 1.0)
+        step(f"{name}: magic -> {ack.hex() or 'keine Antwort'}")
+        if ack != ACK:
+            time.sleep(retry_s)
+            continue
+        link.clone_write(b"\x02")
+        raw = _read_ident(link, 1.0)
+        if not _ident_ok(raw):
+            raise CloneError(f"unerwartete Kennung {raw.hex() or '-'}")
+        link.clone_write(ACK)
+        if link.clone_read(1, 1.0) != ACK:
+            raise CloneError("Funkgerät verweigert den Klon-Modus")
+        return name, _ident8(raw)
+    raise CloneError("keine Antwort auf die Magic-Folgen (Kabel, Funkgerät aus, falsches Modell?)")
+
+
+def download(link, log=lambda m: None, settle: float = 0.3, retry_s: float = RETRY_S,
+             progress=lambda done, total: None) -> dict:
+    """The radio's whole memory as CHIRP's raw image (8-byte ident + main + aux), read only.
+
+    Steps as CHIRP's _do_download for the UV-5R: ident; version (0x1E80 discarded, 0x1EC0, 0x1FC0
+    for the dropped-byte check); main 0x0000-0x17FF in 0x40 blocks; aux 0x1EC0-0x1FBF in 0x40 and,
+    on radios that drop byte 0x1FCF, 0x1FC0-0x1FFF in 0x10 blocks. Raises CloneError; the node
+    leaves clone mode in any case.
+    """
+    steps = []
+
+    def step(m):
+        steps.append(m)
+        log(m)
+
+    total = (MAIN[1] - MAIN[0]) + (AUX[1] - AUX[0])
+    link.clone_on()
+    time.sleep(settle)
+    try:
+        model, idb = _handshake(link, step, retry_s)
+        first = True
+
+        def blk(addr, size=0x40):
+            nonlocal first
+            b = read_block(link, addr, first, size=size)
+            first = False
+            if b is None:
+                raise CloneError(f"Block {addr:04x} nicht gelesen")
+            return b
+
+        blk(0x1E80)                                    # discarded
+        vblk = blk(0x1EC0)
+        dropped = blk(0x1FC0)[15:16] == b"\xff"
+        version = vblk[48:62].rstrip(b"\x00\xff").decode("ascii", "replace")
+        step(f"Version {version!r}, dropped byte: {dropped}")
+        data = bytearray(idb)
+        for a in range(MAIN[0], MAIN[1], 0x40):
+            data += blk(a)
+            progress(len(data) - 8, total)
+        aux_end = 0x1FC0 if dropped else AUX[1]
+        for a in range(AUX[0], aux_end, 0x40):
+            data += blk(a)
+        if dropped:
+            for a in range(0x1FC0, AUX[1], 0x10):
+                data += blk(a, 0x10)
+        progress(total, total)
+        if len(data) != IMAGE_SIZE:
+            raise CloneError(f"Abbild hat {len(data)} statt {IMAGE_SIZE} Bytes")
+        import hashlib
+        return {"model": model, "ident": idb.hex(), "version": version, "dropped_byte": dropped,
+                "image": bytes(data), "sha256": hashlib.sha256(data).hexdigest(), "steps": steps}
+    finally:
+        try:
+            link.clone_off()
+        except OSError:
+            pass
+
+
+def save_image(res: dict, directory) -> "pathlib.Path":
+    """Store a downloaded image as <UTC time>-<sha8>.img (mode 0600, directory 0700) with a JSON note."""
+    import json
+    import os
+    import pathlib
+    d = pathlib.Path(directory)
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stem = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + res["sha256"][:8]
+    p = d / (stem + ".img")
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(res["image"])
+    meta = {k: v for k, v in res.items() if k != "image"}
+    fd = os.open(d / (stem + ".json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(meta, f, indent=1)
+    return p

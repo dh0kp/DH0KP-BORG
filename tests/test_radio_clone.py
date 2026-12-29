@@ -23,6 +23,9 @@ class FakeRadio:
     def __init__(self, answer_magic=b"\x50\xbb\xff\x20\x12\x07\x25", ident12=False):
         self.magic, self.rx, self.writes, self.state = answer_magic, queue.Queue(), [], []
         self.ident12, self.stage, self.blocks = ident12, "idle", 0
+        self.mem = bytearray(i & 0xFF for i in range(0x2000))     # a recognisable pattern
+        self.mem[0x1EC0:0x2000] = b"\xff" * 0x140
+        self.mem[0x1EC0 + 48:0x1EC0 + 62] = b"BFB297" + b"\x00" * 8
 
     def clone_on(self):
         self.state.append("on")
@@ -44,10 +47,9 @@ class FakeRadio:
         elif data == b"\x06" and self.stage == "clone":
             out = b""                                  # a block ack: answered before the next block
         elif data[:1] == b"S" and self.stage == "clone":
-            blk = bytearray(b"\xff" * 64)
-            if data[1:3] == b"\x1e\xc0":
-                blk[48:62] = b"BFB297\x00\x00\x00\x00\x00\x00\x00\x00"
-            out = (b"\x06" if self.blocks else b"") + b"X" + data[1:4] + bytes(blk)
+            addr, size = int.from_bytes(data[1:3], "big"), data[3]
+            blk = bytes(self.mem[addr:addr + size])
+            out = (b"\x06" if self.blocks else b"") + b"X" + data[1:4] + blk
             self.blocks += 1
         for b in out:
             self.rx.put(b)
@@ -124,6 +126,65 @@ class Monitor(unittest.TestCase):
         self.assertIn('<button id="cid" hidden>', src)
         unit = (ROOT / "deploy/systemd/borg-monitor.service").read_text()
         self.assertNotIn("--k1-clone", unit)                          # not released by default (#6)
+
+
+class Image(unittest.TestCase):
+    """#207: the whole memory, read only, as CHIRP's raw image."""
+
+    def setUp(self):
+        self.saved, radio_clone.BLOCK_PAUSE_S = radio_clone.BLOCK_PAUSE_S, 0
+
+    def tearDown(self):
+        radio_clone.BLOCK_PAUSE_S = self.saved
+
+    def test_download_is_chirps_layout_and_read_only(self):
+        r = FakeRadio()
+        r.mem[0x1FC0 + 15] = 0x42                           # no dropped byte: aux in 0x40 blocks
+        res = radio_clone.download(r, settle=0, retry_s=0)
+        img = res["image"]
+        self.assertEqual(len(img), 0x1948)
+        self.assertEqual(img[8:8 + 0x1800], bytes(r.mem[0:0x1800]))
+        self.assertEqual(img[8 + 0x1800:], bytes(r.mem[0x1EC0:0x2000]))
+        self.assertEqual(res["version"], "BFB297")
+        self.assertFalse(res["dropped_byte"])
+        self.assertEqual(r.state, ["on", "off"])
+        frames = {d[:1] for d, _ in r.writes}
+        self.assertNotIn(b"X", frames)                      # never a write frame to the radio
+        self.assertNotIn(b"W", frames)
+        sizes = {d[3] for d, _ in r.writes if d[:1] == b"S"}
+        self.assertEqual(sizes, {0x40})
+
+    def test_dropped_byte_radio_reads_tail_in_16_byte_blocks(self):
+        r = FakeRadio()                                     # 0x1FCF is 0xff: dropped-byte radio
+        res = radio_clone.download(r, settle=0, retry_s=0)
+        self.assertTrue(res["dropped_byte"])
+        self.assertEqual(len(res["image"]), 0x1948)
+        tail = [int.from_bytes(d[1:3], "big") for d, _ in r.writes if d[:1] == b"S" and d[3] == 0x10]
+        self.assertEqual(tail, [0x1FC0, 0x1FD0, 0x1FE0, 0x1FF0])
+
+    def test_silent_radio_raises_and_leaves_clone_mode(self):
+        r = FakeRadio(answer_magic=b"never")
+        with self.assertRaises(radio_clone.CloneError):
+            radio_clone.download(r, settle=0, retry_s=0)
+        self.assertEqual(r.state, ["on", "off"])
+
+    def test_save_image_is_private(self):
+        import os
+        import tempfile
+        res = radio_clone.download(FakeRadio(), settle=0, retry_s=0)
+        with tempfile.TemporaryDirectory() as t:
+            p = radio_clone.save_image(res, pathlib.Path(t) / "imgs")
+            self.assertEqual(p.read_bytes(), res["image"])
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(p.parent).st_mode & 0o777, 0o700)
+            self.assertIn(res["sha256"][:8], p.name)
+
+    def test_monitor_gates_image_like_ident(self):
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        part = src[src.index('elif path == "/radio/image":'):src.index('elif path == "/radio/ident":')]
+        self.assertIn("if not clone or link is None:", part)
+        self.assertIn("_clone_lock.acquire(blocking=False)", part)
+        self.assertIn('if k not in ("image", "steps")', part)          # the image never goes to the page
 
 
 class LinkClone(unittest.TestCase):
