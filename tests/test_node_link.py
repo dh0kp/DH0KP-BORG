@@ -342,6 +342,7 @@ class LinkSockets(unittest.TestCase):
         self.link.clock = lambda: now[0]
         self.link.want_audio = True
         self.link._last_rx = now[0]
+        self.link._r_last = 7                                         # R audio was flowing
         old = self.link.snonce
         self.link.tick()                                              # in session: a sub with the nonce
         m = self.node.until("sub")
@@ -355,6 +356,35 @@ class LinkSockets(unittest.TestCase):
         self.assertNotEqual(self.link.snonce, old)
         self.link.send("PTT K")
         self.assertEqual(self.node.until("ptt_k")["seq"], 1)          # seq restarts in the new session
+
+
+    def test_no_card_no_reopen(self):
+        # bench 2026-12-29 (#23): without a sound card no R ever comes; the session must hold
+        now = [1000.0]
+        self.link.clock = lambda: now[0]
+        self.link.finder.clock = lambda: now[0]
+        self.link.want_audio = True
+        self.link._last_rx = now[0]
+        self.link._r_last = 0
+        old = self.link.snonce
+        for _ in range(10):
+            now[0] += 1.0
+            self.link.finder.last_seen = now[0]                       # telemetry keeps coming
+            self.link.tick()
+        self.assertEqual(self.link.snonce, old)
+
+    def test_telemetry_gap_reopens(self):
+        now = [1000.0]
+        self.link.clock = lambda: now[0]
+        self.link.finder.clock = lambda: now[0]
+        self.link.want_audio = False
+        old = self.link.snonce
+        self.link.finder.last_seen = now[0]
+        self.link.tick()
+        now[0] += L.TELEMETRY_GAP_S + 1
+        self.link.finder.last_seen = now[0]                           # back after a gap
+        self.link.tick()
+        self.assertNotEqual(self.link.snonce, old)
 
 
 class SinkTests(unittest.TestCase):

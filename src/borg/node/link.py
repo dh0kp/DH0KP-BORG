@@ -46,7 +46,8 @@ ALIVE_S = 6.0                       # heartbeat every 2 s: three missed ones = n
 AUDIO_TIMEOUT_S = 3.0
 MAX_GAP_PACKETS = 100               # at most 1 s of silence is filled per gap
 SINK_LEAD_S = 0.04
-SESSION_TIMEOUT_S = 3.0             # no R and no 1S for this long while subscribed: re-open
+SESSION_TIMEOUT_S = 3.0             # R audio stopped for this long while subscribed: re-open
+TELEMETRY_GAP_S = 5.0               # a gap this long in the node's telemetry: its session may be gone
 OPEN_GRACE_S = 2.0                  # a 1S this soon after our opening sub replaces the nonce
 
 _NODE = re.compile(r"borg-[0-9a-f]{6}")
@@ -299,8 +300,11 @@ class NodeLink:
     """One UDP socket to the node: signed control lines out, 1S and R audio in, T audio out.
 
     Opens a session (sub with snonce 0) until the node's signed 1S arrives, then signs every
-    line and T datagram with that snonce. A new boot of the node, or no R and no 1S for
-    SESSION_TIMEOUT_S while subscribed, drops the session and opens a new one.
+    line and T datagram with that snonce. The session is dropped and opened again on a new boot
+    of the node, when R audio that was flowing in this session stops for SESSION_TIMEOUT_S, or
+    after a gap of TELEMETRY_GAP_S in the node's telemetry (its Wi-Fi went down, which ends its
+    session). Without a sound card no R audio ever comes: that alone never re-opens (bench
+    2026-12-29, #23: it re-opened every 3 s and would have cut every transmission).
     `send("PTT K")`/`send("PTT U")` as the Transmitter expects. "PTT K" without a session
     raises OSError (the Transmitter aborts); "PTT U" without a session is a no-op, because the
     node accepts nothing from us then and its 1000 ms watchdog releases."""
@@ -325,6 +329,7 @@ class NodeLink:
         self._s_nboot = None                    # boot the session belongs to
         self._opened_at = None                  # when the last opening sub went out
         self._last_rx = 0.0                     # last valid 1S or R
+        self._tl_seen = None                    # the finder's last_seen at the previous tick
         self._seq = 0
         self._t_seq = 0
         self._r_last = 0
@@ -484,10 +489,15 @@ class NodeLink:
         if cur is None:
             return
         with self._lock:
+            seen, prev = self.finder.last_seen, self._tl_seen
+            self._tl_seen = seen
+            gap = (seen is not None and prev is not None and seen - prev > TELEMETRY_GAP_S) or \
+                  (seen is not None and self.clock() - seen > TELEMETRY_GAP_S)
+            r_stopped = (self.want_audio and self._r_last > 0
+                         and self.clock() - self._last_rx > SESSION_TIMEOUT_S)
             if self.snonce is not None and self._s_nboot != cur[1]:
                 self._drop_locked()
-            elif (self.snonce is not None and self.want_audio
-                  and self.clock() - self._last_rx > SESSION_TIMEOUT_S):
+            elif self.snonce is not None and (r_stopped or gap):
                 # Release first with the old session (harmless if the node already dropped it).
                 try:
                     self._seq += 1
