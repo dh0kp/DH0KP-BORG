@@ -183,6 +183,48 @@ class FakeDriverTests(unittest.TestCase):
             radio_image.decode(blank(fw=b"UNKNOWN"), chirp=FAKE)
 
 
+class DiffTests(unittest.TestCase):
+    """#207 A: compare two images offline, read only."""
+
+    def test_byte_ranges_map_to_radio_addresses(self):
+        a = blank()
+        b = bytearray(a)
+        b[8 + 0x0010:8 + 0x0014] = b"\x00" * 4            # main area, radio 0x0010..0x0013
+        b[8 + 0x1800 + 0x20] = 0x01                          # aux area, radio 0x1EE0
+        r = radio_image.byte_ranges(a, bytes(b))
+        self.assertEqual(r, [{"offset": 0x18, "length": 4, "address": 0x0010},
+                             {"offset": 0x1828, "length": 1, "address": 0x1EE0}])
+        self.assertEqual(radio_image.byte_ranges(a, a), [])
+        with self.assertRaises(radio_image.ImageError):
+            radio_image.byte_ranges(a, a[:-1])
+
+    def test_channel_diff(self):
+        old = radio_image.decode(blank(), chirp=FAKE)
+        new = json.loads(json.dumps(old))
+        new["image"]["sha256"] = "n"
+        new["channels"] = [c for c in new["channels"] if c["number"] != 1]           # removed 1
+        new["channels"][0]["rx_freq_hz"] = 145_625_000                               # changed 0
+        new["channels"].append(dict(new["channels"][-1], number=9))                  # added 9
+        d = radio_image.diff(old, new)
+        self.assertEqual((d["kind"], d["live"]), ("configuration", False))
+        self.assertEqual([c["number"] for c in d["added"]], [9])
+        self.assertEqual([c["number"] for c in d["removed"]], [1])
+        self.assertEqual(d["changed"], [{"number": 0, "fields": {"rx_freq_hz": [145_600_000, 145_625_000]}}])
+        self.assertEqual(radio_image.diff(old, old)["changed"], [])
+
+    def test_cli_byte_diff_needs_no_chirp(self):
+        cli = radio_image_cli
+        with tempfile.TemporaryDirectory() as d:
+            a, b = pathlib.Path(d) / "a.img", pathlib.Path(d) / "b.img"
+            a.write_bytes(blank())
+            b.write_bytes(blank(fw=b"SYNTH-N5RW"))
+            out = io.StringIO()
+            with mock.patch.dict(sys.modules, NO_CHIRP), contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main([str(a), "--diff", str(b), "--bytes"]), 0)
+            r, = json.loads(out.getvalue())["ranges"]
+            self.assertEqual(r["address"], 0x1EC0 + 48 + 9)
+
+
 @unittest.skipUnless(HAVE_CHIRP, "CHIRP not installed (optional, see docs/UPSTREAM.md)")
 class RealChirpTests(unittest.TestCase):
     """Synthetic images only: a blank image, then one channel written into it by CHIRP itself."""
@@ -212,6 +254,10 @@ class RealChirpTests(unittest.TestCase):
                           c["tx_freq_hz"], c["tmode"], c["rtone_hz"], c["mode"], c["power"], c["skip"]),
                          (5, "SYNTH", 145_600_000, "-", 600_000, 145_000_000, "Tone", 71.9, "NFM", "Low", "S"))
         self.assertEqual(res["kind"], "configuration")
+        with keep_underscore(), warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            d = radio_image.diff(radio_image.decode(blank(), chirp=ch), res)
+        self.assertEqual(([c["number"] for c in d["added"]], d["removed"], d["changed"]), ([5], [], []))
 
 
 if __name__ == "__main__":

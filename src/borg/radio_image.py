@@ -143,9 +143,57 @@ def decode(data: bytes, model=None, chirp=None) -> dict:
             "bounds": [lo, hi], "empty": len(mems) - len(channels), "channels": channels}
 
 
-def decode_file(path, model=None, chirp=None) -> dict:
+def read_file(path) -> bytes:
     p = pathlib.Path(path)
     size = p.stat().st_size                     # refuse a wrong file before reading it
     if size != radio_clone.IMAGE_SIZE:
         raise ImageError(f"image has {size} bytes, a UV-5R raw image has {radio_clone.IMAGE_SIZE}")
-    return decode(p.read_bytes(), model=model, chirp=chirp)
+    return p.read_bytes()
+
+
+def decode_file(path, model=None, chirp=None) -> dict:
+    return decode(read_file(path), model=model, chirp=chirp)
+
+
+# --- diff of two images, read only (#207 A: diff / preview) -----------------------------------
+def byte_ranges(a: bytes, b: bytes) -> list:
+    """Changed byte ranges [start, end) as image offsets and radio addresses; needs no CHIRP."""
+    check_image(a)
+    check_image(b)
+    out, i, n = [], 0, len(a)
+    while i < n:
+        if a[i] == b[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and a[j] != b[j]:
+            j += 1
+        out.append({"offset": i, "length": j - i, "address": _address(i)})
+        i = j
+    return out
+
+
+def _address(offset: int):
+    """Radio address of an image offset, or None inside the 8-byte ident."""
+    main = radio_clone.MAIN[1] - radio_clone.MAIN[0]
+    if offset < 8:
+        return None
+    if offset < 8 + main:
+        return radio_clone.MAIN[0] + offset - 8
+    return radio_clone.AUX[0] + offset - 8 - main
+
+
+def diff(old: dict, new: dict) -> dict:
+    """Channel-level difference of two decode() results: added, removed, changed fields."""
+    a = {c["number"]: c for c in old["channels"]}
+    b = {c["number"]: c for c in new["channels"]}
+    changed = []
+    for n in sorted(a.keys() & b.keys()):
+        fields = {k: [a[n][k], b[n][k]] for k in a[n] if a[n][k] != b[n].get(k)}
+        if fields:
+            changed.append({"number": n, "fields": fields})
+    return {"schema": "borg.radio-image.diff.v1", "kind": "configuration", "live": False,
+            "old": old["image"]["sha256"], "new": new["image"]["sha256"],
+            "added": [b[n] for n in sorted(b.keys() - a.keys())],
+            "removed": [a[n] for n in sorted(a.keys() - b.keys())],
+            "changed": changed}
