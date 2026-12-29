@@ -118,8 +118,10 @@ static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi con
 
 bool ptt_keyed(void) { return s_keyed; }
 
-static volatile int64_t s_signal_ms;        /* last T audio with a signal (netctl task) */
-void ptt_signal(void) { s_signal_ms = esp_timer_get_time() / 1000; }
+/* Last T audio with a signal, written by the netctl task, read by the PTT task: 32-bit, so the
+   access is atomic on Xtensa; compared by unsigned difference (wraps after 49 days). */
+static volatile uint32_t s_signal_ms;
+void ptt_signal(void) { s_signal_ms = (uint32_t)(esp_timer_get_time() / 1000); }
 
 void ptt_net(char cmd)
 {
@@ -199,7 +201,7 @@ static void ptt_task(void *arg)
             if (nc == 'K') {
                 if (!keyed) {
                     by_net = true;
-                    s_signal_ms = t;           /* the pause counts from keying */
+                    s_signal_ms = (uint32_t)t; /* the pause counts from keying */
                 }
                 ptt_key(&keyed, locked, t, &since, &last_k, "net");
             } else if (nc == 'U') {
@@ -218,7 +220,7 @@ static void ptt_task(void *arg)
         } else if (keyed && now - since > PTT_MAX_MS) {
             ptt_release("max", &keyed);
             locked = true;
-        } else if (keyed && by_net && now - s_signal_ms > PTT_NOSIGNAL_MS) {
+        } else if (keyed && by_net && (uint32_t)now - s_signal_ms > PTT_NOSIGNAL_MS) {
             ptt_release("nosignal", &keyed);
             locked = true;
         }

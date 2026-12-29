@@ -56,7 +56,7 @@
 
 **No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU. **Whenever the radio is on: dummy load on the antenna socket.**
 
-0. **VOX off and TOT at most 15 s.** (Raised to at most 180 s by the operator on 2026-12-29, #23.) TOT is the only limit on a transmission caused by a powerless ESP32 (ADR-0013). It is the operator's setting on the radio. **VOX off:** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
+0. **VOX off and TOT at most 180 s.** (ADR-0013 amendment of 2026-12-29, #23; 15 s before.) TOT is the only limit on a transmission caused by a powerless ESP32 (ADR-0013). It is the operator's setting on the radio. **VOX off:** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
 
 1. **Continuity (radio off, nothing connected).** Each 2.5 mm and 3.5 mm contact to its wire colour. No two wires shorted; GELB touches nothing.
 2. **Levels (radio on, receiving, dummy load; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve. Careful with the probes: a slipped probe between BLAU and ground keys the radio.

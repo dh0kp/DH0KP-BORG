@@ -8,7 +8,7 @@ Status: accepted by the operator (dh0kp), 2026-12-26 ([TX GO, #30](https://githu
 
 ## Decision
 `tools/rx_monitor.py --tx-serial … --tx-device …` with `borg.radio_tx` and firmware 0.3.1 may key the radio **without** `TxGuard`, under these binding conditions:
-1. **Only an operator's press keys.** A fixed 1750 Hz burst (5 s) or voice while the talk button is held. No schedule, no script, no remote API, no autonomous TX.
+1. **Only an operator's press keys.** A fixed 1750 Hz burst (5 s) or voice while the talk button is held; since amendment 3 the page's 1750 Hz also sounds only while held. No schedule, no script, no remote API, no autonomous TX.
 2. **Layers that release:**
    - **Firmware:** GPIO27 open-drain, released at boot and reset, 1 s watchdog, 16 s maximum (up to firmware 0.6.7; 185 s from 0.6.8, amendment 3).
    - **Host:** keepalive only during a transmission; it ends after 0.6 s without audio and after 15 s (180 s, `VOICE_MAX_S`, since amendment 3). Both ends need a new press. Every error and SIGTERM/SIGHUP sends `PTT U`.
@@ -58,4 +58,4 @@ Operator decision of 29.12.2026, [recorded in #23](https://github.com/dh0kp/DH0K
   - The host ends a transmission after 20 s in which the audio it receives from the page has no sample of at least `SIGNAL_MIN` (16, about −66 dBFS). It then needs a new press (`NO_SIGNAL_S`).
   - From firmware 0.6.10 the node does the same as a second stage after 25 s (`PTT_NOSIGNAL_MS`), for transmissions keyed over Wi-Fi only. On the serial path the host plays its own audio, and the node does not see it.
   - The threshold is below the quietest 1750 Hz level of the page. It is not measured against a real microphone: a noisy room can count as signal, and then the 180 s maximum still applies.
-- **Order:** no signal 20 s (host), 25 s (node); maximum 180 s (host), 185 s (node); radio TOT 180 s; watchdog 1 s. Every press stays a GO.
+- **Order:** no signal 20 s (host), 25 s (node); maximum 180 s (host, together with the radio TOT of 180 s at the latest), 185 s (node, a fallback behind the TOT); watchdog 1 s. Every press stays a GO.
