@@ -77,6 +77,12 @@ def main(argv=None) -> int:
         line = prov_line(ssid, psk, load_or_create_key(pathlib.Path(a.key_file).expanduser()), open_net=a.open)
         del psk
     link = SerialLink(a.port)
+    # Opening the port can reset the board (DTR/RTS on the S3's CH343 bridge, bench 2026-12-29):
+    # a line sent during the boot is lost. Wait for the PTT task's start line, at most 4 s.
+    boot_end = time.monotonic() + 4
+    while time.monotonic() < boot_end and not any(t.startswith("BORG PTT state=") for t in link.lines):
+        time.sleep(0.1)
+    time.sleep(0.3)
     link.send(line)
     del line
     end = time.monotonic() + 5
@@ -89,7 +95,8 @@ def main(argv=None) -> int:
                     print("Schon eingerichtet: erst mit --clear löschen, dann neu einrichten.")
                 return 0 if "result=ok" in answer or "result=cleared" in answer else 1
         time.sleep(0.1)
-    print("no answer from the node (firmware 0.4.0 or newer?)")
+    print("no answer from the node (firmware 0.4.0 or newer?). It may still have been set: a node "
+          "that restarts with 'BORG WIFI state=starting' is provisioned; check with tools/node_listen.py.")
     return 1
 
 

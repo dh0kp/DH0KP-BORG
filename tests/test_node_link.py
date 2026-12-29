@@ -499,7 +499,7 @@ class OtaToolTests(unittest.TestCase):
         th = threading.Thread(target=fake_node)
         th.start()
         try:
-            ok = self.M.serve(blob, link, timeout=5, retries=1, bind_ip="127.0.0.1", log=lambda m: None)
+            ok = self.M.serve(blob, link, timeout=5, retries=1, bind_ip="127.0.0.1", log=lambda m: None, tcp_port=0)
             th.join(5)
         finally:
             link.close()
