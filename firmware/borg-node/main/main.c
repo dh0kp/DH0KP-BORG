@@ -120,7 +120,8 @@ bool ptt_keyed(void) { return s_keyed; }
 void ptt_net(char cmd)
 {
     if (s_netq != NULL) {
-        xQueueSend(s_netq, &cmd, 0);          /* never wait; a full queue drops: the watchdog releases */
+        /* keying never waits (a lost K only lets the watchdog release); a release waits briefly */
+        xQueueSend(s_netq, &cmd, cmd == 'K' ? 0 : pdMS_TO_TICKS(20));
     }
 }
 
@@ -192,6 +193,8 @@ static void ptt_task(void *arg)
             } else if (nc == 'U') {
                 ptt_release("net", &keyed);
                 locked = false;
+            } else if (nc == 'R') {
+                ptt_release("link", &keyed);
             } else if (nc == 'L') {
                 ptt_release("lock", &keyed);
                 locked = true;
@@ -244,10 +247,17 @@ void app_main(void)
     uint32_t total = 0;
     int64_t next_hb = esp_timer_get_time() / 1000;
     bool checked = false;
+    int64_t up_since = -1;
     for (uint32_t n = 1;;) {
         int64_t now = esp_timer_get_time() / 1000;
-        if (!checked && wifi_up() && now > 30000) {
-            /* OTA rollback (ADR-0019): a new image counts only after 30 s with Wi-Fi up. */
+        if (!wifi_up() || netctl_socket() < 0) {
+            up_since = -1;
+        } else if (up_since < 0) {
+            up_since = now;
+        }
+        if (!checked && up_since >= 0 && now - up_since > 30000) {
+            /* OTA rollback (ADR-0019): a new image counts only after 30 s without a break with
+               Wi-Fi up and the control channel listening; a reset before that boots the old image. */
             checked = true;
             esp_ota_img_states_t st;
             if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK &&

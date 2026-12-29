@@ -545,7 +545,11 @@ def main(argv=None) -> int:
             link.close()
             finder.close()
             ap.error(f"no telemetry from {a.node} within {a.node_wait:g} s (key, network, port 47801?)")
-        print(f"rx_monitor: node {a.node} at {cur[0]}, boot {cur[1]}", flush=True)
+        if not link.wait_session(10.0):
+            link.close()
+            finder.close()
+            ap.error(f"{a.node} did not answer the session opening (signed BORG/1S) within 10 s")
+        print(f"rx_monitor: node {a.node} at {cur[0]}, boot {cur[1]}, session open", flush=True)
     if a.test_tone:
         source = TestTone()
     elif link is not None:

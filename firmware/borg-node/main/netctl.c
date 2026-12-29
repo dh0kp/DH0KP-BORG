@@ -14,6 +14,7 @@
 
 #include "esp_app_format.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -39,6 +40,7 @@ extern const char ota_pubkey_end[] asm("_binary_ota_pubkey_pem_end");
 
 static int s_sock = -1;
 static volatile uint32_t s_hboot;          /* 0 = no session */
+static volatile uint32_t s_snonce;         /* drawn by the node for each new session, never 0 */
 static uint32_t s_seq, s_tseq;
 static struct sockaddr_in s_peer;
 static volatile int64_t s_peer_until;
@@ -50,14 +52,14 @@ static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 int netctl_socket(void) { return s_sock; }
 bool netctl_ota_busy(void) { return s_ota; }
 
-bool netctl_peer(struct sockaddr_in *peer, uint32_t *hboot)
+bool netctl_peer(struct sockaddr_in *peer, uint32_t *snonce)
 {
     bool ok;
     portENTER_CRITICAL(&s_lock);
     ok = s_hboot != 0 && now_ms() < s_peer_until;
     if (ok) {
         *peer = s_peer;
-        *hboot = s_hboot;
+        *snonce = s_snonce;
     }
     portEXIT_CRITICAL(&s_lock);
     return ok;
@@ -65,9 +67,10 @@ bool netctl_peer(struct sockaddr_in *peer, uint32_t *hboot)
 
 void netctl_link_down(void)
 {
-    ptt_net('U');
+    ptt_net('R');                          /* release; a max or OTA lock stays */
     portENTER_CRITICAL(&s_lock);
     s_hboot = 0;
+    s_snonce = 0;
     s_peer_until = 0;
     portEXIT_CRITICAL(&s_lock);
 }
@@ -259,38 +262,56 @@ static void control(char *line, int n, const struct sockaddr_in *from)
     }
     line[body_len] = 0;
     char node[16] = {0}, cmd[8] = {0};
-    unsigned long nboot, hboot, seq;
+    unsigned long nboot, hboot, snonce, seq;
     int used = 0;
-    if (sscanf(line, "BORG/1C node=%15s nboot=%8lx hboot=%8lx seq=%10lu cmd=%7s%n", node, &nboot, &hboot,
-               &seq, cmd, &used) != 5) {
+    if (sscanf(line, "BORG/1C node=%15s nboot=%8lx hboot=%8lx snonce=%8lx seq=%10lu cmd=%7s%n", node, &nboot,
+               &hboot, &snonce, &seq, cmd, &used) != 6) {
         return;
     }
     /* canonical form only: the same fields printed again must give the same prefix */
-    char canon[96];
-    int cn = snprintf(canon, sizeof canon, "BORG/1C node=%s nboot=%08lx hboot=%08lx seq=%lu cmd=%s", node,
-                      nboot, hboot, seq, cmd);
+    char canon[112];
+    int cn = snprintf(canon, sizeof canon, "BORG/1C node=%s nboot=%08lx hboot=%08lx snonce=%08lx seq=%lu cmd=%s",
+                      node, nboot, hboot, snonce, seq, cmd);
     if (cn != used || strncmp(canon, line, (size_t)used) != 0 || strcmp(node, wifi_node()) != 0 ||
         (uint32_t)nboot != wifi_boot() || hboot == 0 || seq == 0) {
         return;
     }
     const char *args = line + used;
-    portENTER_CRITICAL(&s_lock);
-    bool fresh = (uint32_t)hboot != s_hboot;
-    portEXIT_CRITICAL(&s_lock);
-    if (fresh) {
-        if (ptt_keyed() || s_ota) {
-            return;                        /* one session; a new host only while released */
+    /* Session opening (ADR-0019): "sub" with snonce=0. The node draws a fresh session nonce and
+       answers it signed to the sender; every other line and every T datagram must carry it. A
+       recorded session is worthless later: its nonce is never drawn again (2^-32), so a replay can
+       at most open a session that the replayer cannot use (no key). */
+    if (snonce == 0) {
+        if (strcmp(cmd, "sub") != 0 || *args != 0 || ptt_keyed() || s_ota) {
+            return;                        /* only sub opens; never while keyed or updating */
         }
+        uint32_t nonce;
+        do {
+            nonce = esp_random();
+        } while (nonce == 0);
         portENTER_CRITICAL(&s_lock);
         s_hboot = (uint32_t)hboot;
+        s_snonce = nonce;
         s_seq = 0;
         s_tseq = 0;
-        s_peer_until = 0;
+        s_peer = *from;
+        s_peer_until = now_ms() + PEER_MS;
         portEXIT_CRITICAL(&s_lock);
+        char reply[200];
+        int rn = snprintf(reply, sizeof reply, "BORG/1S node=%s nboot=%08lx hboot=%08lx snonce=%08lx", wifi_node(),
+                          (unsigned long)wifi_boot(), hboot, (unsigned long)nonce);
+        uint8_t rm[32];
+        hmac((const uint8_t *)reply, (size_t)rn, rm);
+        rn += snprintf(reply + rn, sizeof reply - rn, " mac=");
+        for (int i = 0; i < 32; i++) {
+            rn += snprintf(reply + rn, sizeof reply - rn, "%02x", rm[i]);
+        }
+        sendto(s_sock, reply, (size_t)rn, 0, (const struct sockaddr *)from, sizeof *from);
         printf("BORG NET session=new\n");
+        return;
     }
-    if ((uint32_t)seq <= s_seq) {
-        return;                            /* replay or out of order */
+    if ((uint32_t)snonce != s_snonce || (uint32_t)hboot != s_hboot || (uint32_t)seq <= s_seq) {
+        return;                            /* other session, replay or out of order */
     }
     s_seq = (uint32_t)seq;
     if (strcmp(cmd, "sub") == 0 && *args == 0) {
@@ -350,8 +371,8 @@ static void audio_in(const uint8_t *b, int n)
     }
     uint8_t good[32];
     hmac(b, (size_t)(n - 16), good);
-    uint32_t hb = rd32(b + 8), seq = rd32(b + 12);
-    if (!ct_equal(good, b + n - 16, 16) || rd32(b + 4) != wifi_boot() || hb == 0 || hb != s_hboot ||
+    uint32_t sn = rd32(b + 8), seq = rd32(b + 12);
+    if (!ct_equal(good, b + n - 16, 16) || rd32(b + 4) != wifi_boot() || sn == 0 || sn != s_snonce ||
         seq <= s_tseq || (b[16] | b[17] << 8) != 48000) {
         return;
     }

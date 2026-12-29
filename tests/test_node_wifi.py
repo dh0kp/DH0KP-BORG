@@ -192,9 +192,22 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertIn('ptt_key(&keyed, locked, t, &since, &last_k, "net")', MAIN_C)
         self.assertEqual(MAIN_C.count("now - last_k > PTT_WATCHDOG_MS"), 1)
 
+    def test_session_nonce_drawn_by_the_node(self):
+        # review of #201: a recorded session must not be replayable into a later one
+        self.assertIn("nonce = esp_random();", NETCTL_C)
+        self.assertIn("(uint32_t)snonce != s_snonce", NETCTL_C)
+        self.assertIn('strcmp(cmd, "sub") != 0 || *args != 0 || ptt_keyed() || s_ota', NETCTL_C)
+        self.assertIn("sn != s_snonce", NETCTL_C)               # T audio bound to the session too
+
+    def test_link_loss_keeps_locks(self):
+        self.assertIn("ptt_net('R');", NETCTL_C)
+        self.assertIn('ptt_release("link", &keyed);', MAIN_C)
+
     def test_tx_audio_only_while_keyed(self):
         audio = (ROOT / "firmware/borg-node/main/audio.c").read_text()
         self.assertIn("!ptt_keyed()) {\n        return;", audio)   # VOX: no audio into the mic path
+        self.assertIn("uac_host_device_suspend(h);   /* flushes driver ring buffer and endpoint */", audio)
+        self.assertIn("if (h == NULL || !ptt_keyed()) {", audio)
 
     def test_log_check_accepts_wifi_not_bluetooth(self):
         good = ("BORG BOOT fw=0.4.2 idf=v5.5.7 model=1 rev=301 cores=2 features=0x00000032 "

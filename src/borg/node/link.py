@@ -3,7 +3,10 @@
 """Host side of the node control, audio and OTA channel, ADR-0019 (#23). Stage A.
 
 - Control, host -> node, UDP 47802, one signed text line:
-      BORG/1C node=<id> nboot=<8 hex> hboot=<8 hex> seq=<n> cmd=<cmd>[ <args>] mac=<64 hex>
+      BORG/1C node=<id> nboot=<8 hex> hboot=<8 hex> snonce=<8 hex> seq=<n> cmd=<cmd>[ <args>] mac=<64 hex>
+  A session opens with cmd=sub and snonce=00000000; the node answers, signed,
+      BORG/1S node=<id> nboot=<8 hex> hboot=<8 hex> snonce=<8 hex> mac=<64 hex>
+  and every later line and T datagram carries that node-drawn snonce (replay protection).
 - Audio, both directions, binary (`pack_audio` / `unpack_audio`), 10 ms per datagram,
   16-byte truncated HMAC-SHA256.
 - OTA file: app image || fixed 118-byte trailer (`build_ota` / `parse_ota`).
@@ -43,15 +46,20 @@ ALIVE_S = 6.0                       # heartbeat every 2 s: three missed ones = n
 AUDIO_TIMEOUT_S = 3.0
 MAX_GAP_PACKETS = 100               # at most 1 s of silence is filled per gap
 SINK_LEAD_S = 0.04
+SESSION_TIMEOUT_S = 3.0             # no R and no 1S for this long while subscribed: re-open
+OPEN_GRACE_S = 2.0                  # a 1S this soon after our opening sub replaces the nonce
 
 _NODE = re.compile(r"borg-[0-9a-f]{6}")
 _HEX8 = re.compile(r"[0-9a-f]{8}")
-_CMD = re.compile(r"[a-z_]{1,16}")
+_CMD = re.compile(r"[a-z_]{1,7}")
 _ARGS = re.compile(r"[a-z]{1,8}=[0-9a-z]{1,64}( [a-z]{1,8}=[0-9a-z]{1,64}){0,7}")
 _CONTROL = re.compile(r"BORG/1C node=(borg-[0-9a-f]{6}) nboot=([0-9a-f]{8}) hboot=([0-9a-f]{8}) "
-                      r"seq=(\d{1,10}) cmd=([a-z_]{1,16})((?: [a-z]{1,8}=[0-9a-z]{1,64}){0,8}) mac=([0-9a-f]{64})")
+                      r"snonce=([0-9a-f]{8}) seq=([1-9]\d{0,9}) cmd=([a-z_]{1,7})"
+                      r"((?: [a-z]{1,8}=[0-9a-z]{1,64}){0,8}) mac=([0-9a-f]{64})")
+_SESSION = re.compile(r"BORG/1S node=(borg-[0-9a-f]{6}) nboot=([0-9a-f]{8}) hboot=([0-9a-f]{8}) "
+                      r"snonce=([0-9a-f]{8}) mac=([0-9a-f]{64})")
 
-AUDIO_HEAD = struct.Struct("<2sccIIIHH")         # magic, type, version, nboot, hboot, seq, rate, n
+AUDIO_HEAD = struct.Struct("<2sccIIIHH")         # magic, type, version, nboot, snonce, seq, rate, n
 AUDIO_MAC = 16
 AUDIO_VERSION = 1
 
@@ -63,86 +71,122 @@ OTA_TRAILER = len(OTA_MAGIC) + OTA_BOARD_LEN + 4 + 2 + OTA_SIG_MAX     # 118
 
 # ---- control ---------------------------------------------------------------------------
 
-def control_line(key: bytes, node: str, nboot: str, hboot: int, seq: int, cmd: str, args: str = "") -> str:
+def control_line(key: bytes, node: str, nboot: str, hboot: int, snonce: int, seq: int, cmd: str,
+                 args: str = "") -> str:
     """The signed control line. Raises ValueError on fields the node would refuse."""
     if not _NODE.fullmatch(node) or not _HEX8.fullmatch(nboot):
         raise ValueError("bad node id or nboot")
-    if not 0 <= hboot <= 0xFFFFFFFF or not 1 <= seq <= 9999999999:
-        raise ValueError("bad hboot or seq")
+    if not 1 <= hboot <= 0xFFFFFFFF or not 0 <= snonce <= 0xFFFFFFFF or not 1 <= seq <= 0xFFFFFFFF:
+        raise ValueError("bad hboot, snonce or seq")
     if not _CMD.fullmatch(cmd) or (args and not _ARGS.fullmatch(args)):
         raise ValueError("bad command or arguments")
-    body = f"BORG/1C node={node} nboot={nboot} hboot={hboot:08x} seq={seq} cmd={cmd}" + (f" {args}" if args else "")
+    body = (f"BORG/1C node={node} nboot={nboot} hboot={hboot:08x} snonce={snonce:08x} seq={seq} cmd={cmd}"
+            + (f" {args}" if args else ""))
     line = telemetry.sign(key, body)
     if len(line) > MAX_CONTROL:
         raise ValueError("control line longer than 400 bytes")
     return line
 
 
-def parse_control(key: bytes, datagram):
-    """dict(node, nboot, hboot, seq, cmd, args) of a correctly signed line, else None."""
-    if not isinstance(datagram, (bytes, bytearray)) or len(datagram) > MAX_CONTROL:
+def _ascii(datagram, limit):
+    if not isinstance(datagram, (bytes, bytearray)) or len(datagram) > limit:
         return None
     try:
-        text = bytes(datagram).decode("ascii")
+        return bytes(datagram).decode("ascii")
     except UnicodeDecodeError:
         return None
-    m = _CONTROL.fullmatch(text)
-    if not m:
-        return None
+
+
+def _mac_ok(key, text, mac_hex) -> bool:
     body = text[: text.rindex(" mac=")]
-    if not hmac.compare_digest(hmac.new(key, body.encode(), hashlib.sha256).hexdigest(), m.group(7)):
+    return hmac.compare_digest(hmac.new(key, body.encode(), hashlib.sha256).hexdigest(), mac_hex)
+
+
+def parse_control(key: bytes, datagram):
+    """dict(node, nboot, hboot, snonce, seq, cmd, args) of a correctly signed line, else None."""
+    text = _ascii(datagram, MAX_CONTROL)
+    m = _CONTROL.fullmatch(text) if text is not None else None
+    if not m or not _mac_ok(key, text, m.group(8)) or int(m.group(5)) > 0xFFFFFFFF:
         return None
-    args = dict(kv.split("=", 1) for kv in m.group(6).split())
-    return {"node": m.group(1), "nboot": m.group(2), "hboot": int(m.group(3), 16), "seq": int(m.group(4)),
-            "cmd": m.group(5), "args": args}
+    args = dict(kv.split("=", 1) for kv in m.group(7).split())
+    return {"node": m.group(1), "nboot": m.group(2), "hboot": int(m.group(3), 16), "snonce": int(m.group(4), 16),
+            "seq": int(m.group(5)), "cmd": m.group(6), "args": args}
+
+
+def session_reply(key: bytes, node: str, nboot: str, hboot: int, snonce: int) -> str:
+    """The node's signed answer to an opening sub (for tests and simulation)."""
+    return telemetry.sign(key, f"BORG/1S node={node} nboot={nboot} hboot={hboot:08x} snonce={snonce:08x}")
+
+
+def parse_session(key: bytes, datagram):
+    """dict(node, nboot, hboot, snonce) of a correctly signed BORG/1S line, else None."""
+    text = _ascii(datagram, MAX_CONTROL)
+    m = _SESSION.fullmatch(text) if text is not None else None
+    if not m or not _mac_ok(key, text, m.group(5)):
+        return None
+    return {"node": m.group(1), "nboot": m.group(2), "hboot": int(m.group(3), 16), "snonce": int(m.group(4), 16)}
 
 
 class ControlAcceptor:
-    """Reference model of the node's acceptance rule (ADR-0019), for tests and simulation.
+    """Reference model of the node's rule (ADR-0019, firmware netctl.c), for tests and simulation.
 
-    One host session; a new hboot replaces the old one only while PTT is released."""
+    snonce=0 opens a session: only a bare cmd=sub, never while keyed or during OTA; the
+    node draws a fresh non-zero nonce and answers `reply`. Every other line needs the
+    session's hboot and snonce and a newer seq. One session; a new one replaces the old."""
 
-    def __init__(self, key: bytes, node: str, nboot: str):
+    def __init__(self, key: bytes, node: str, nboot: str, rand=None):
         self.key, self.node, self.nboot = key, node, nboot
-        self.hboot, self.last_seq, self.keyed = None, 0, False
+        self.rand = rand or (lambda: int.from_bytes(os.urandom(4), "big"))
+        self.hboot, self.snonce, self.last_seq = 0, 0, 0
+        self.keyed = self.ota = False
+        self.reply = None
 
     def accept(self, datagram):
+        self.reply = None
         m = parse_control(self.key, datagram)
-        if m is None or m["node"] != self.node or m["nboot"] != self.nboot:
+        if m is None or m["node"] != self.node or m["nboot"] != self.nboot or m["hboot"] == 0:
             return None
-        if m["hboot"] != self.hboot:
-            if self.keyed:
+        if m["snonce"] == 0:
+            if m["cmd"] != "sub" or m["args"] or self.keyed or self.ota:
                 return None
-            self.hboot, self.last_seq = m["hboot"], 0
-        if m["seq"] <= self.last_seq:
+            nonce = 0
+            while nonce == 0:
+                nonce = self.rand() & 0xFFFFFFFF
+            self.hboot, self.snonce, self.last_seq = m["hboot"], nonce, 0
+            self.reply = session_reply(self.key, self.node, self.nboot, m["hboot"], nonce)
+            return m
+        if m["snonce"] != self.snonce or m["hboot"] != self.hboot or m["seq"] <= self.last_seq:
             return None
         self.last_seq = m["seq"]
-        if m["cmd"] == "ptt_k":
-            self.keyed = True
-        elif m["cmd"] in ("ptt_u", "ota"):
+        if m["cmd"] == "ptt_k" and not m["args"]:
+            if not self.ota:
+                self.keyed = True
+        elif m["cmd"] == "ptt_u" and not m["args"]:
             self.keyed = False
+        elif m["cmd"] == "ota" and not self.keyed and not self.ota:
+            self.ota = True
         return m
 
 
 # ---- audio -----------------------------------------------------------------------------
 
-def pack_audio(key: bytes, typ: str, nboot: int, hboot: int, seq: int, pcm: bytes, rate: int = RATE) -> bytes:
+def pack_audio(key: bytes, typ: str, nboot: int, snonce: int, seq: int, pcm: bytes, rate: int = RATE) -> bytes:
     """One audio datagram; pcm is mono S16LE, 1..480 samples."""
     n = len(pcm) // 2
     if typ not in ("R", "T") or len(pcm) % 2 or not 1 <= n <= SAMPLES:
         raise ValueError("audio type R/T and 1..480 samples")
-    head = AUDIO_HEAD.pack(b"BA", typ.encode(), bytes([AUDIO_VERSION]), nboot, hboot, seq, rate, n)
+    head = AUDIO_HEAD.pack(b"BA", typ.encode(), bytes([AUDIO_VERSION]), nboot, snonce, seq, rate, n)
     body = head + bytes(pcm)
     return body + hmac.new(key, body, hashlib.sha256).digest()[:AUDIO_MAC]
 
 
 def unpack_audio(key: bytes, data):
-    """dict(type, nboot, hboot, seq, rate, pcm) of a well-formed, correctly signed datagram, else None."""
+    """dict(type, nboot, snonce, seq, rate, pcm) of a well-formed, correctly signed datagram, else None."""
     try:
         if not isinstance(data, (bytes, bytearray)) or len(data) < AUDIO_HEAD.size + 2 + AUDIO_MAC:
             return None
         data = bytes(data)
-        magic, typ, ver, nboot, hboot, seq, rate, n = AUDIO_HEAD.unpack_from(data)
+        magic, typ, ver, nboot, snonce, seq, rate, n = AUDIO_HEAD.unpack_from(data)
         if magic != b"BA" or typ not in (b"R", b"T") or ver[0] != AUDIO_VERSION or not 1 <= n <= SAMPLES:
             return None
         end = AUDIO_HEAD.size + 2 * n
@@ -151,7 +195,7 @@ def unpack_audio(key: bytes, data):
         good = hmac.new(key, data[:end], hashlib.sha256).digest()[:AUDIO_MAC]
         if not hmac.compare_digest(good, data[end:]):
             return None
-        return {"type": typ.decode(), "nboot": nboot, "hboot": hboot, "seq": seq, "rate": rate,
+        return {"type": typ.decode(), "nboot": nboot, "snonce": snonce, "seq": seq, "rate": rate,
                 "pcm": data[AUDIO_HEAD.size:end]}
     except (struct.error, TypeError, ValueError):
         return None
@@ -252,36 +296,51 @@ class NodeFinder:
 # ---- the link --------------------------------------------------------------------------
 
 class NodeLink:
-    """One UDP socket to the node: signed control lines out, R audio in, T audio out.
+    """One UDP socket to the node: signed control lines out, 1S and R audio in, T audio out.
 
-    `send("PTT K")`/`send("PTT U")` as the Transmitter expects. "PTT K" with no known
-    node raises OSError (the Transmitter aborts); "PTT U" with no known node is a no-op,
-    because there is nothing this host could have keyed and the node's watchdog releases."""
+    Opens a session (sub with snonce 0) until the node's signed 1S arrives, then signs every
+    line and T datagram with that snonce. A new boot of the node, or no R and no 1S for
+    SESSION_TIMEOUT_S while subscribed, drops the session and opens a new one.
+    `send("PTT K")`/`send("PTT U")` as the Transmitter expects. "PTT K" without a session
+    raises OSError (the Transmitter aborts); "PTT U" without a session is a no-op, because the
+    node accepts nothing from us then and its 1000 ms watchdog releases."""
 
     def __init__(self, key: bytes, finder: NodeFinder, want_audio: bool = True,
-                 control_port: int = CONTROL_PORT, bind=("", 0), hboot: int | None = None):
+                 control_port: int = CONTROL_PORT, bind=("", 0), hboot: int | None = None,
+                 clock=time.monotonic, auto: bool = True):
+        """auto=False: no background session keeping; the caller calls tick() (tests)."""
         if len(key) != 32:
             raise ValueError("node key must have 32 bytes")
-        self.key, self.finder, self.control_port = key, finder, control_port
-        self.hboot = int.from_bytes(os.urandom(4), "big") if hboot is None else hboot
+        self.key, self.finder, self.control_port, self.clock = key, finder, control_port, clock
+        while hboot is None or hboot == 0:
+            hboot = int.from_bytes(os.urandom(4), "big")
+        self.hboot = hboot
         self.want_audio = want_audio
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(bind)
         self.sock.settimeout(0.5)
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self.snonce = None                      # node-drawn nonce of the current session
+        self._s_nboot = None                    # boot the session belongs to
+        self._opened_at = None                  # when the last opening sub went out
+        self._last_rx = 0.0                     # last valid 1S or R
         self._seq = 0
         self._t_seq = 0
-        self._r_last = {}                       # nboot -> last accepted R seq
-        self.audio = queue.Queue(maxsize=300)   # (nboot, seq, pcm), ~3 s
+        self._r_last = 0
+        self.sessions = 0
+        self.audio = queue.Queue(maxsize=300)   # ((nboot, snonce), seq, pcm), ~3 s
         self.rejected = 0
         self.audio_drops = 0
         self.closed = False
+        self._wake = threading.Event()
         threading.Thread(target=self._receive, daemon=True).start()
-        threading.Thread(target=self._subscribe, daemon=True).start()
+        if auto:
+            threading.Thread(target=self._keep_session, daemon=True).start()
 
     @property
     def alive(self) -> bool:
-        return not self.closed and self.finder.alive
+        return not self.closed and self.finder.alive and self.snonce is not None
 
     @property
     def ptt_confirmed(self):
@@ -293,14 +352,52 @@ class NodeLink:
             raise OSError(f"node {self.finder.node} not known yet (no telemetry)")
         return cur
 
-    def command(self, cmd: str, args: str = "") -> int:
-        """Sign and send one control line; returns its seq. OSError if the node is unknown."""
-        if self.closed:
-            raise OSError("node link closed")
+    def _session(self):
+        """(ip, nboot, snonce) of the current session; OSError without one."""
         ip, nboot = self._target()
         with self._lock:
+            if self.snonce is not None and self._s_nboot != nboot:
+                self._drop_locked()             # the node rebooted: its session is gone
+            if self.snonce is None:
+                raise OSError(f"no session with {self.finder.node} yet")
+            return ip, nboot, self.snonce
+
+    def _drop_locked(self):
+        self.snonce, self._s_nboot, self._seq, self._t_seq, self._r_last = None, None, 0, 0, 0
+        self._wake.set()
+
+    def drop_session(self):
+        with self._lock:
+            self._drop_locked()
+
+    def wait_session(self, timeout: float) -> bool:
+        end = time.monotonic() + timeout
+        with self._cond:
+            while self.snonce is None:
+                left = end - time.monotonic()
+                if left <= 0 or self.closed:
+                    return False
+                self._cond.wait(min(left, 0.5))
+            return True
+
+    def open_session(self):
+        """Send one opening sub (snonce 0). OSError if the node is unknown."""
+        ip, nboot = self._target()
+        line = control_line(self.key, self.finder.node, nboot, self.hboot, 0, 1, "sub")
+        with self._lock:
+            self._opened_at = self.clock()
+            self.sock.sendto(line.encode(), (ip, self.control_port))
+
+    def command(self, cmd: str, args: str = "") -> int:
+        """Sign and send one control line in the session; returns its seq. OSError without a session."""
+        if self.closed:
+            raise OSError("node link closed")
+        ip, nboot, snonce = self._session()
+        with self._lock:
+            if self.snonce != snonce:
+                raise OSError("session changed")
             self._seq += 1
-            line = control_line(self.key, self.finder.node, nboot, self.hboot, self._seq, cmd, args)
+            line = control_line(self.key, self.finder.node, nboot, self.hboot, snonce, self._seq, cmd, args)
             self.sock.sendto(line.encode(), (ip, self.control_port))
             return self._seq
 
@@ -308,7 +405,11 @@ class NodeLink:
         if line == "PTT K":
             self.command("ptt_k")
         elif line == "PTT U":
-            if self.finder.current() is None or self.closed:
+            if self.closed:
+                return
+            try:
+                self._session()
+            except OSError:
                 return
             self.command("ptt_u")
         else:
@@ -316,24 +417,50 @@ class NodeLink:
 
     def send_audio(self, pcm_mono: bytes):
         """One T datagram (1..480 mono samples)."""
-        ip, nboot = self._target()
+        ip, nboot, snonce = self._session()
         with self._lock:
             self._t_seq += 1
-            pkt = pack_audio(self.key, "T", int(nboot, 16), self.hboot, self._t_seq, pcm_mono)
+            pkt = pack_audio(self.key, "T", int(nboot, 16), snonce, self._t_seq, pcm_mono)
             self.sock.sendto(pkt, (ip, self.control_port))
 
-    def accept_audio(self, data: bytes, addr) -> bool:
-        """Checks an R datagram: sender, MAC, boot, session, rate, seq newer. Queues it."""
-        m = unpack_audio(self.key, data)
+    def accept_session(self, data: bytes, addr) -> bool:
+        """A signed 1S for our hboot from the node's address: take its snonce (new session)."""
+        m = parse_session(self.key, data)
         cur = self.finder.current()
-        if (m is None or cur is None or m["type"] != "R" or addr[0] != cur[0]
-                or m["nboot"] != int(cur[1], 16) or m["hboot"] != self.hboot or m["rate"] != RATE
-                or m["seq"] <= self._r_last.get(m["nboot"], 0)):
+        if (m is None or cur is None or addr[0] != cur[0] or m["node"] != self.finder.node
+                or m["nboot"] != cur[1] or m["hboot"] != self.hboot or m["snonce"] == 0):
             self.rejected += 1
             return False
-        self._r_last = {m["nboot"]: m["seq"]}
+        with self._cond:
+            now = self.clock()
+            awaiting = self.snonce is None
+            fresh = self._opened_at is not None and now - self._opened_at <= OPEN_GRACE_S
+            if not (awaiting or fresh) or m["snonce"] == self.snonce:
+                self.rejected += 1
+                return False
+            self.snonce, self._s_nboot = m["snonce"], m["nboot"]
+            self._seq, self._t_seq, self._r_last = 0, 0, 0
+            self._last_rx = now
+            self.sessions += 1
+            self._cond.notify_all()
+        return True
+
+    def accept_audio(self, data: bytes, addr) -> bool:
+        """Checks an R datagram: sender, MAC, boot, session nonce, rate, seq newer. Queues it."""
+        m = unpack_audio(self.key, data)
+        cur = self.finder.current()
+        with self._lock:
+            ok = (m is not None and cur is not None and m["type"] == "R" and addr[0] == cur[0]
+                  and self.snonce is not None and self._s_nboot == cur[1]
+                  and m["nboot"] == int(cur[1], 16) and m["snonce"] == self.snonce and m["rate"] == RATE
+                  and m["seq"] > self._r_last)
+            if not ok:
+                self.rejected += 1
+                return False
+            self._r_last = m["seq"]
+            self._last_rx = self.clock()
         try:
-            self.audio.put_nowait((m["nboot"], m["seq"], m["pcm"]))
+            self.audio.put_nowait(((m["nboot"], m["snonce"]), m["seq"], m["pcm"]))
         except queue.Full:
             self.audio_drops += 1
         return True
@@ -346,16 +473,44 @@ class NodeLink:
                 continue
             except OSError:
                 return
-            self.accept_audio(data, addr)
+            if data.startswith(b"BORG/1S "):
+                self.accept_session(data, addr)
+            else:
+                self.accept_audio(data, addr)
 
-    def _subscribe(self):
-        while not self.closed:
-            if self.want_audio and self.finder.current() is not None:
+    def tick(self):
+        """One step of session keeping (the background thread calls it every SUB_EVERY_S)."""
+        cur = self.finder.current()
+        if cur is None:
+            return
+        with self._lock:
+            if self.snonce is not None and self._s_nboot != cur[1]:
+                self._drop_locked()
+            elif (self.snonce is not None and self.want_audio
+                  and self.clock() - self._last_rx > SESSION_TIMEOUT_S):
+                # Release first with the old session (harmless if the node already dropped it).
                 try:
-                    self.command("sub")
+                    self._seq += 1
+                    line = control_line(self.key, self.finder.node, cur[1], self.hboot, self.snonce,
+                                        self._seq, "ptt_u")
+                    self.sock.sendto(line.encode(), (cur[0], self.control_port))
                 except OSError:
                     pass
-            time.sleep(SUB_EVERY_S)
+                self._drop_locked()
+            has = self.snonce is not None
+        try:
+            if not has:
+                self.open_session()
+            elif self.want_audio:
+                self.command("sub")
+        except OSError:
+            pass
+
+    def _keep_session(self):
+        while not self.closed:
+            self.tick()
+            self._wake.wait(SUB_EVERY_S)
+            self._wake.clear()
 
     def close(self):
         if self.closed:
@@ -365,6 +520,7 @@ class NodeLink:
         except OSError:
             pass
         self.closed = True
+        self._wake.set()
         self.sock.close()
 
 
@@ -375,20 +531,20 @@ class NodeAudioSource:
 
     def __init__(self, link: NodeLink, timeout: float = AUDIO_TIMEOUT_S):
         self.link, self.timeout = link, timeout
-        self._last = None                       # (nboot, seq)
+        self._last = None                       # ((nboot, snonce), seq)
         self.gaps = 0
 
     def read(self) -> bytes:
         try:
-            nboot, seq, pcm = self.link.audio.get(timeout=self.timeout)
+            stream, seq, pcm = self.link.audio.get(timeout=self.timeout)
         except queue.Empty:
             raise OSError(f"no audio from {self.link.finder.node} for {self.timeout:g} s") from None
         fill = b""
-        if self._last is not None and self._last[0] == nboot and seq > self._last[1] + 1:
+        if self._last is not None and self._last[0] == stream and seq > self._last[1] + 1:
             missing = min(seq - self._last[1] - 1, MAX_GAP_PACKETS)
             self.gaps += 1
             fill = bytes(missing * SAMPLES * 2)
-        self._last = (nboot, seq)
+        self._last = (stream, seq)
         return fill + pcm
 
     @property
@@ -405,7 +561,7 @@ class NodeSink:
     Paces itself to real time: at most SINK_LEAD_S of audio ahead of the clock."""
 
     def __init__(self, link: NodeLink, clock=time.monotonic, sleep=time.sleep, lead: float = SINK_LEAD_S):
-        link._target()                          # OSError now if the node is unknown
+        link._session()                         # OSError now without a session
         self.link, self.clock, self.sleep, self.lead = link, clock, sleep, lead
         self._buf = b""
         self._t0 = None

@@ -75,6 +75,31 @@ For the S3 the flash layout starts at **0x0** (bootloader), not 0x1000; write ex
 
 Flashing is covered by the operator's general flash approval of 2026-12-26 ([#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8100441686); before that each flash needed its own GO) and needs a lab allocation with the purpose of writing (JAR-JAR #15). **Before writing, check the four files against the SHA-256 in the table below** (`sha256sum -c`); a different file is not flashed. Exactly the four files of the flash layout below are written: bootloader (0x1000), partition table (0x8000), OTA data (0xd000) and app (0x10000), nothing else and no full erase. eFuses, secure boot and flash encryption are never touched.
 
+## Build record, firmware 0.6.1 (2026-12-29, ADR-0019)
+Control, PTT, audio (USB Audio Class) and OTA over Wi-Fi, with a session nonce drawn by the node. Built in the pinned image (`--network=none`), `Project build complete` for both profiles.
+
+**ESP32-S3, `hardware/builds/borg-node-esp32s3-n16r8-ota.json`** (PSRAM off, USB host with UAC and hubs, OTA rollback in the bootloader); `borg-node.bin` 920 448 bytes:
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x0 | bootloader/bootloader.bin | ec48a0bc67e0f41478ba51b68311594416e91ffed1bad084ab6c9e3c1dfc916e |
+| 0x8000 | partition_table/partition-table.bin | 3c3d4c8858fe7f3c28514e5a378f818bfab3e8c46166500530d2ef3445b9b063 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | c3419ad9f3857167edeeea2c20e2c3ebb5adc3007ee128d3d96e4e7e577776c2 |
+
+**ESP32 classic, `hardware/builds/borg-node-esp32-classic-ota.json`** (control, PTT and OTA over Wi-Fi; no USB audio, no rollback in the bootloader); `borg-node.bin` 828 064 bytes:
+
+| Offset | File | SHA-256 |
+|--------|------|---------|
+| 0x1000 | bootloader/bootloader.bin | 49c3e924d7363fe529b7f2ef6b1490eaeb307d6fa747e9611af2d58071dab2ce |
+| 0x8000 | partition_table/partition-table.bin | 02950cdff530958049631ea5715df4c3580ab7bfa59681b239b352772241b0c8 |
+| 0xd000 | ota_data_initial.bin | 7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f |
+| 0x10000 | borg-node.bin | 4cb0ac7ad1990e13e3bf23ddddbfb290cd84599f9817dff3f2d73e37553ff69b |
+
+**Bench so far:**
+- 0.6.0, the predecessor without the session nonce, was flashed on BORG-01 (S3) on 2026-12-29 at 00:14. The bootloader hash is the same as above. The boot log shows `fw=0.6.0`, `USB state=host mode=uac`, `AUDIO state=waiting`, PTT released, not provisioned (#23).
+- 0.6.1 is not yet on hardware; it is to come by OTA once the node is provisioned. The classic build is not flashed.
+
 ## Build record and bench, firmware 0.5.1 for the ESP32-S3 (2026-12-28)
 Like 0.5.0 below, but **PSRAM off** (`CONFIG_SPIRAM=n`) and version 0.5.1. `Project build complete`; `borg-node.bin` is 791 344 bytes. Bootloader, partition table and otadata are identical to 0.5.0.
 

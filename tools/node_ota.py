@@ -52,6 +52,14 @@ def known_profiles():
     return out
 
 
+def need_cryptography():
+    try:
+        import cryptography  # noqa: F401
+    except ImportError:
+        raise SystemExit("node_ota: the Python package 'cryptography' is missing; it is needed to create keys "
+                         "and sign images (Debian: apt install python3-cryptography)") from None
+
+
 def public_pem(private_key) -> bytes:
     from cryptography.hazmat.primitives import serialization
     return private_key.public_key().public_bytes(serialization.Encoding.PEM,
@@ -59,6 +67,7 @@ def public_pem(private_key) -> bytes:
 
 
 def keygen(path: pathlib.Path):
+    need_cryptography()
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     path = path.expanduser()
@@ -75,6 +84,7 @@ def keygen(path: pathlib.Path):
 
 
 def load_signing_key(path: pathlib.Path):
+    need_cryptography()
     from cryptography.hazmat.primitives import serialization
     path = path.expanduser()
     if _inside_repo(path):
@@ -116,6 +126,9 @@ def local_ip_towards(ip: str) -> str:
 def serve(blob: bytes, link: "L.NodeLink", timeout: float = 30.0, retries: int = 5,
           bind_ip: str | None = None, log=print) -> bool:
     """Send cmd=ota and serve blob once to the node's address. True when all bytes went out."""
+    if not link.wait_session(timeout):
+        log(f"node_ota: no session with {link.finder.node} (no signed 1S answer)")
+        return False
     ip, nboot = link._target()
     sha = hashlib.sha256(blob).hexdigest()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -163,6 +176,8 @@ def main(argv=None) -> int:
     ap.add_argument("--wait", type=float, default=30.0, help="seconds to wait for the node's telemetry")
     a = ap.parse_args(argv)
 
+    if a.keygen or a.build:
+        need_cryptography()
     if a.keygen:
         key = keygen(pathlib.Path(a.keygen))
         pub = public_pem(key)

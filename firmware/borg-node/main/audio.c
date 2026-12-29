@@ -5,8 +5,9 @@
 // (Apache-2.0, components/usb_host_uac). The card runs at 48 kHz, 16 bit, mono or stereo.
 // - RX: the card's capture stream (the radio's speaker) is mixed to mono and sent in 10 ms
 //   R datagrams to the audio peer of the current host session. No peer: nothing is sent.
-// - TX: verified T audio is queued only while PTT is keyed, and the card's playback stream
-//   gets silence otherwise, so a radio with VOX is never keyed by audio alone.
+// - TX: verified T audio is queued only while PTT is keyed. The card's playback stream is
+//   suspended (alt setting 0, driver buffer and endpoint flushed) whenever PTT is not keyed and
+//   resumed only at key-up, so no audio reaches the mic of a released radio (VOX).
 
 #include "audio.h"
 
@@ -30,6 +31,7 @@
 #define RATE 48000
 #define FRAME 480                       /* 10 ms */
 #define TX_RING (RATE * 2 / 5)          /* 200 ms mono S16 */
+#define PTT_POLL_MS 5
 
 typedef struct {
     uint8_t addr, iface;
@@ -98,7 +100,7 @@ static void open_stream(const drv_evt_t *e)
     const bool rx = e->ev == UAC_HOST_DRIVER_EVENT_RX_CONNECTED;
     const uac_host_device_config_t cfg = {
         .addr = e->addr, .iface_num = e->iface,
-        .buffer_size = rx ? 19200 : 9600, .buffer_threshold = rx ? 0 : 4800,
+        .buffer_size = rx ? 19200 : 3840, .buffer_threshold = rx ? 0 : 1920,
         .callback = dev_cb,
     };
     uac_host_device_handle_t h = NULL;
@@ -124,6 +126,7 @@ static void open_stream(const drv_evt_t *e)
     } else {
         s_tx_ch = p.channels;
         uac_host_device_set_mute(h, false);
+        uac_host_device_suspend(h);        /* playback only while keyed (tx_task) */
         s_tx = h;
     }
     printf("BORG AUDIO state=streaming dir=%s rate=%d bits=16 ch=%u\n", rx ? "rx" : "tx", RATE, p.channels);
@@ -151,9 +154,9 @@ static void put32(uint8_t *p, uint32_t v)
 static void send_r(const int16_t *mono)
 {
     struct sockaddr_in peer;
-    uint32_t hboot;
+    uint32_t snonce;
     const int s = netctl_socket();
-    if (s < 0 || !netctl_peer(&peer, &hboot)) {
+    if (s < 0 || !netctl_peer(&peer, &snonce)) {
         return;
     }
     static uint8_t pkt[20 + 2 * FRAME + 16];
@@ -162,7 +165,7 @@ static void send_r(const int16_t *mono)
     pkt[2] = 'R';
     pkt[3] = 1;
     put32(pkt + 4, wifi_boot());
-    put32(pkt + 8, hboot);
+    put32(pkt + 8, snonce);
     put32(pkt + 12, ++s_rseq);
     pkt[16] = (uint8_t)(RATE & 0xff);
     pkt[17] = (uint8_t)(RATE >> 8);
@@ -218,46 +221,61 @@ void audio_tx_pcm(const int16_t *pcm, int samples)
     }
 }
 
+static void drain(void)
+{
+    size_t n;
+    void *it;
+    while ((it = xRingbufferReceiveUpTo(s_ring, &n, 0, TX_RING)) != NULL) {
+        vRingbufferReturnItem(s_ring, it);
+    }
+}
+
 static void tx_task(void *arg)
 {
     (void)arg;
     static int16_t mono[FRAME], out[2 * FRAME];
-    bool primed = false;
+    bool playing = false, primed = false;
+    uac_host_device_handle_t was = NULL;
     for (;;) {
         uac_host_device_handle_t h = s_tx;
-        if (h == NULL) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+        if (h != was) {
+            playing = false;               /* a newly opened stream starts suspended */
+            was = h;
+        }
+        if (h == NULL || !ptt_keyed()) {
+            if (playing && h != NULL) {
+                uac_host_device_suspend(h);   /* flushes driver ring buffer and endpoint */
+            }
+            playing = primed = false;
+            drain();                       /* nothing old plays at the next key-up */
+            vTaskDelay(pdMS_TO_TICKS(PTT_POLL_MS));
             continue;
+        }
+        if (!playing) {
+            if (uac_host_device_resume(h) != ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(PTT_POLL_MS));
+                continue;
+            }
+            playing = true;
         }
         size_t need = sizeof mono, filled = 0;
         UBaseType_t waiting = 0;
         vRingbufferGetInfo(s_ring, NULL, NULL, NULL, NULL, &waiting);
-        if (!ptt_keyed()) {
-            primed = false;                /* drain: nothing old plays at the next key-up */
-            size_t n;
-            void *it;
-            while ((it = xRingbufferReceiveUpTo(s_ring, &n, 0, need)) != NULL) {
-                vRingbufferReturnItem(s_ring, it);
-            }
-        } else if (!primed && waiting >= 4 * sizeof mono) {
+        if (!primed && waiting >= 4 * sizeof mono) {
             primed = true;                 /* 40 ms of jitter buffer before playing */
         }
-        if (primed) {
-            while (filled < need) {
-                size_t n;
-                void *it = xRingbufferReceiveUpTo(s_ring, &n, 0, need - filled);
-                if (it == NULL) {
-                    break;
-                }
-                memcpy((uint8_t *)mono + filled, it, n);
-                vRingbufferReturnItem(s_ring, it);
-                filled += n;
+        while (primed && filled < need) {
+            size_t n;
+            void *it = xRingbufferReceiveUpTo(s_ring, &n, 0, need - filled);
+            if (it == NULL) {
+                primed = false;            /* underrun: build the jitter buffer again */
+                break;
             }
+            memcpy((uint8_t *)mono + filled, it, n);
+            vRingbufferReturnItem(s_ring, it);
+            filled += n;
         }
         memset((uint8_t *)mono + filled, 0, need - filled);
-        if (filled < need) {
-            primed = primed && filled > 0;
-        }
         const int16_t *buf = mono;
         uint32_t bytes = sizeof mono;
         if (s_tx_ch == 2) {
