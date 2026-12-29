@@ -2,7 +2,7 @@
 """Clone-mode handshake with a Baofeng UV-5R family radio over the K1 data lines (#6, #23).
 
 The radio's data input shares BLAU with PTT, so every byte sent to it pulls BLAU low for its start
-bit. The node does this only in clone mode (firmware 0.6.9, `cl_on`): PTT is locked, the pin is
+bit. The node does this only in clone mode (firmware 0.6.11, `cl_on`; first tried as bench build 0.6.9): PTT is locked, the pin is
 UART TX as open drain, and it falls back to the released PTT after 10 s without a command or on
 link loss. This module only *reads*: the handshake, the radio's ident block and, if wanted, the
 firmware version block. It never writes the radio's memory.
