@@ -22,7 +22,7 @@ APPROVED = {
 
 
 class UpstreamRegistryTests(unittest.TestCase):
-    def test_shipped_registry_valid_and_only_esp_idf_integrable(self):
+    def test_shipped_registry_valid_and_only_checked_entries_integrable(self):
         reg = up.load()
         self.assertEqual(up.validate(reg), [])
         self.assertGreaterEqual(len(reg["entries"]), 25)
@@ -32,6 +32,11 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertEqual(e["status"], "approved-for-simulation")
                     self.assertTrue(up.may_integrate(e))
                     self.assertEqual(e["license"]["spdx_detected"], "Apache-2.0")
+                    continue
+                if e["id"] == "kk7ds-chirp":     # #207: optional library, licence checked, no CI
+                    self.assertEqual(e["status"], "approved-for-simulation")
+                    self.assertTrue(up.may_integrate(e))
+                    self.assertNotIn("ci", {x["kind"] for x in e["evidence"]})
                     continue
                 self.assertEqual(e["status"], "discovered")
                 self.assertFalse(up.may_integrate(e))

@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Decode a UV-5R raw clone image offline into a channel list, by reusing upstream CHIRP (#207 A).
+
+The image is the one `borg.radio_clone.download` reads (8-byte ident + main 0x1800 + aux 0x140 =
+0x1948 bytes, CHIRP's raw UV-5R image). This module checks size and ident itself; the memory
+format is decoded only by CHIRP's own driver `chirp.drivers.uv5r`, loaded headless as a library
+(no GUI, no serial port, no CLI). Nothing of CHIRP's code or memory layout is copied here.
+
+CHIRP is an optional dependency (registry entry `kk7ds-chirp`, pinned to CHIRP_COMMIT). Without
+it, `decode` raises ChirpMissing with the install command; the rest of the repo does not need it.
+
+The result is *configuration*: the channels stored in the image file. It says nothing about the
+radio's active channel, VFO or any live state (#207 C).
+
+    python3 tools/radio_image.py IMAGE.img [--model UV-5R]
+"""
+from __future__ import annotations
+
+import hashlib
+import pathlib
+import types
+import warnings
+
+from borg import radio_clone
+
+CHIRP_COMMIT = "fcfe966d4b2f2bcea3174370fb58afa0f3b89449"     # kk7ds/chirp master, 2026-12-23
+INSTALL_HINT = ('install the pinned CHIRP in a separate virtual environment: '
+                f'pip install "chirp @ git+https://github.com/kk7ds/chirp@{CHIRP_COMMIT}" '
+                '(no other packages are needed for decoding; see docs/UPSTREAM.md)')
+DRIVER = "chirp.drivers.uv5r"
+SCHEMA = "borg.radio-image.channels.v1"
+NOTE = ("Channels stored in the image file (configuration). Not the radio's active channel, "
+        "VFO or live state.")
+# Firmware version: bytes 48..61 of the aux block 0x1EC0 (see radio_clone), at this file offset.
+FW_OFFSET = 8 + (radio_clone.MAIN[1] - radio_clone.MAIN[0]) + (radio_clone.VERSION_ADDR - radio_clone.AUX[0]) + 48
+FW_LEN = 14
+
+
+class ImageError(ValueError):
+    """The file is not a UV-5R raw image as radio_clone writes it."""
+
+
+class ChirpMissing(RuntimeError):
+    """CHIRP is not importable."""
+
+
+def check_image(data: bytes) -> dict:
+    """Size and ident check without CHIRP. Returns facts about the file; raises ImageError."""
+    if len(data) != radio_clone.IMAGE_SIZE:
+        raise ImageError(f"image has {len(data)} bytes, a UV-5R raw image has {radio_clone.IMAGE_SIZE} "
+                         "(8-byte ident + main + aux, as radio_clone saves it)")
+    ident = data[:8]
+    if ident[7] != 0xDD:
+        raise ImageError(f"no UV-5R ident at the start of the image ({ident.hex()}; it ends with dd)")
+    fw = data[FW_OFFSET:FW_OFFSET + FW_LEN].rstrip(b"\x00\xff").decode("ascii", "replace")
+    return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "ident": ident.hex(),
+            "firmware": fw or None}
+
+
+def _installed_commit():
+    """The commit pip recorded for an install from git (PEP 610), or None."""
+    try:
+        import importlib.metadata as md
+        import json
+        info = json.loads(md.distribution("chirp").read_text("direct_url.json") or "{}")
+        return info.get("vcs_info", {}).get("commit_id")
+    except Exception:            # not installed by pip, or no direct_url.json
+        return None
+
+
+def load_chirp():
+    """Import CHIRP's UV-5R driver headless. Returns a namespace (classes, MemoryMapBytes, commit)."""
+    import builtins
+    if not hasattr(builtins, "_"):
+        builtins._ = lambda s: s     # CHIRP's gettext hook; its own CLI installs the same
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            from chirp import directory, memmap
+            import importlib
+            drv = importlib.import_module(DRIVER)
+    except ImportError as e:
+        raise ChirpMissing(f"CHIRP is not importable ({e}); {INSTALL_HINT}") from None
+    classes = [c for c in directory.DRV_TO_RADIO.values() if c.__module__ == drv.__name__]
+    return types.SimpleNamespace(classes=classes, MemoryMapBytes=memmap.MemoryMapBytes,
+                                 commit=_installed_commit())
+
+
+def _pick(classes, data: bytes, model):
+    if model is not None:
+        for c in classes:
+            if c.MODEL == model:
+                return c
+        raise ImageError(f"CHIRP's {DRIVER} has no model {model!r} "
+                         f"(known: {', '.join(sorted({c.MODEL for c in classes}))})")
+    for c in classes:
+        try:
+            if c.match_model(data, "image.img"):
+                return c
+        except Exception:        # as chirp.directory.get_radio_by_image: a failing class is no match
+            continue
+    raise ImageError("CHIRP recognises no UV-5R model in this image (firmware string unknown); "
+                     "give the model explicitly, e.g. --model UV-5R")
+
+
+def _num(v):
+    return None if v is None else (int(v) if float(v).is_integer() else float(v))
+
+
+def channel(mem) -> dict:
+    """One non-empty CHIRP Memory as a plain dict (configuration, not live state)."""
+    rx = int(mem.freq)
+    duplex = mem.duplex or ""
+    tx = {"": rx, "+": rx + int(mem.offset), "-": rx - int(mem.offset), "split": int(mem.offset),
+          "off": None}.get(duplex)
+    return {
+        "number": int(mem.number), "name": str(mem.name).rstrip(),
+        "rx_freq_hz": rx, "duplex": duplex,
+        "offset_hz": int(mem.offset) if duplex in ("+", "-") else 0, "tx_freq_hz": tx,
+        "tmode": mem.tmode or "", "rtone_hz": _num(mem.rtone), "ctone_hz": _num(mem.ctone),
+        "dtcs": int(mem.dtcs), "rx_dtcs": int(mem.rx_dtcs), "dtcs_polarity": mem.dtcs_polarity,
+        "cross_mode": mem.cross_mode, "mode": mem.mode,
+        "power": None if mem.power is None else str(mem.power), "skip": mem.skip or "",
+    }
+
+
+def decode(data: bytes, model=None, chirp=None) -> dict:
+    """Channel list of a UV-5R raw image, decoded by CHIRP. Raises ImageError or ChirpMissing."""
+    facts = check_image(data)
+    chirp = chirp or load_chirp()
+    cls = _pick(chirp.classes, data, model)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        radio = cls(chirp.MemoryMapBytes(bytes(data)))
+        lo, hi = radio.get_features().memory_bounds
+        mems = [radio.get_memory(n) for n in range(lo, hi + 1)]
+    channels = [channel(m) for m in mems if not m.empty]
+    return {"schema": SCHEMA, "kind": "configuration", "live": False, "note": NOTE,
+            "image": facts,
+            "decoder": {"upstream": "kk7ds-chirp", "pinned": CHIRP_COMMIT, "installed": chirp.commit,
+                        "driver": DRIVER, "vendor": cls.VENDOR, "model": cls.MODEL},
+            "bounds": [lo, hi], "empty": len(mems) - len(channels), "channels": channels}
+
+
+def decode_file(path, model=None, chirp=None) -> dict:
+    return decode(pathlib.Path(path).read_bytes(), model=model, chirp=chirp)

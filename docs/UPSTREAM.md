@@ -2,7 +2,11 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-26, **37 of 38 entries are `discovered`.** The exception is **ESP-IDF** (`approved-for-simulation`, #124): its licence (Apache-2.0) is checked against the LICENSE file of the pinned tree v5.5.7, and it is used unmodified from the official container image, at build time only. No other upstream code is used.
+As of 2026-12-29, **37 of 40 entries are `discovered`.** Three are `approved-for-simulation`:
+- **ESP-IDF** (#124) and **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
+- **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
+
+No other upstream code is used.
 
 ## How the data was collected
 - **Source:** GitHub REST API (`repos/{owner}/{repo}`, `releases/latest`), read-only.
@@ -30,6 +34,20 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | 3 | Offline APRS/AX.25 from recorded audio | direwolf (`atest`) | #9, #23 | CLI with audio files, RX only |
 | 4 | Virtual IQ source and synthetic filter | SoapySDR, liquid-dsp | #10, #11, #15 | library in a worker, synthetic data |
 
+## CHIRP: offline UV-5R image decoding (#207)
+`borg.radio_image` (CLI: `tools/radio_image.py IMAGE.img [--model UV-5R]`) turns the raw image that `borg.radio_clone` reads into a JSON channel list. The image is 0x1948 bytes: an 8-byte ident, then the main and aux areas. For each stored channel the list gives the number, name, RX frequency, duplex/offset (and the TX frequency derived from them), tone mode, CTCSS/DCS, mode, power and skip. The result is marked `"kind": "configuration", "live": false`. It lists the memories stored in the file, not the radio's active channel or any live state.
+
+- **Reuse, no copy:** BORG checks only the size and the ident. The memory format is decoded by CHIRP's own driver `chirp.drivers.uv5r`, imported unmodified as a library. There is no fork, and no CHIRP code or `MEM_FORMAT` is in this repo.
+- **Headless:** the adapter imports only `chirp.directory`, `chirp.memmap` and `chirp.drivers.uv5r`. It does not use the wx GUI, the `chirpc` CLI (which imports every driver and pyserial) or any serial port. It puts the radio class on a `MemoryMapBytes` built from the file's bytes. CHIRP expects a gettext `_` builtin; if none is set, the adapter installs an identity function, as CHIRP's own CLI does.
+- **Pinned version:** kk7ds/chirp commit `fcfe966d4b2f2bcea3174370fb58afa0f3b89449` (master, 2026-12-23). The output records both the pinned commit and the commit pip recorded at install time (`decoder.installed`, null if unknown).
+- **Optional dependency:** the test suite does not need CHIRP. Without it, the adapter stops with the install command. Install it in a separate virtual environment, never system-wide:
+  `pip install "chirp @ git+https://github.com/kk7ds/chirp@fcfe966d4b2f2bcea3174370fb58afa0f3b89449"`
+  Decoding imports no third-party package. CHIRP declares pyserial, requests, yattag, suds and lark as dependencies, and they are installed unless you pass `--no-deps`. Both variants were tried.
+- **Licence:** the repository COPYING is GPL-3.0. The modules this path loads carry GPL-3.0-or-later or GPL-2.0-or-later headers (`uv5r.py`, `baofeng_common.py`, `settings.py`). Both combine with GPL-3.0-or-later. The bundled `chirp/pyPEG.py` has no header of its own; check its origin before redistributing CHIRP. BORG does not redistribute it.
+- **Model detection:** CHIRP picks the model from the firmware string in the image. If it does not recognise the string, give the model with `--model`.
+- **Evidence:** `tests/test_radio_image.py`. Without CHIRP, it checks the size and ident, the error message and the JSON shape, using a fake driver. With CHIRP installed, `RealChirpTests` decodes synthetic images: a blank image, then one channel written by CHIRP itself. That test passed on 2026-12-29 in a throwaway venv. It is skipped in CI, so the entry has no CI evidence. Never commit a real radio image.
+- **Not covered:** writing to the radio, import/export, diff, settings decoding, and images that CHIRP saved with its metadata trailer (only the raw 0x1948-byte image is accepted).
+
 ## Table
 | id | area | licence (detected) | latest release | issues |
 |----|------|--------------------|----------------|--------|
@@ -51,7 +69,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `jketterl-openwebrx` | sdr-ui | AGPL-3.0 | – | #2, #11, #15 |
 | `js8call` | digital-modes | – | – | #9, #19 |
 | `kj7lnw-xnec2c` | antenna-satellite | GPL-3.0 | – | #8, #14, #15 |
-| `kk7ds-chirp` | programming | GPL-3.0 | – | #6, #23 |
+| `kk7ds-chirp` | programming | GPL-3.0-or-later (verified, #207) | – | #6, #23, #207 |
 | `lcwo-net` | academy | – | – | #52, #46 |
 | `lora-aprs` | lora | – | – | #4, #22, #15 |
 | `m0nka-mchf` | open-trx | GPL-3.0 | – | #10, #11, #15 |

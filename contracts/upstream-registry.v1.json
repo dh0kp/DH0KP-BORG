@@ -550,26 +550,38 @@
    "area": "programming",
    "issues": [
     6,
-    23
+    23,
+    207
    ],
-   "status": "discovered",
+   "status": "approved-for-simulation",
    "canonical_url": "https://github.com/kk7ds/chirp",
    "listed_as": "https://github.com/kk7ds/chirp",
    "license": {
-    "spdx_detected": "GPL-3.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "COPYING of the pinned tree fcfe966d4b2f2bcea3174370fb58afa0f3b89449 (GNU GPL version 3 text, sha256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903) and the headers of the 16 modules that importing chirp.drivers.uv5r loads",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
-    "last_push": "2026-12-24",
+    "pinned_commit": "fcfe966d4b2f2bcea3174370fb58afa0f3b89449",
+    "pinned_commit_date": "2026-12-23",
     "latest_release": null,
     "archived": false
    },
-   "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "pinned_version": "git commit fcfe966d4b2f2bcea3174370fb58afa0f3b89449 (master, 2026-12-23)",
+   "integration": "package",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "COPYING at fcfe966d4b2f2bcea3174370fb58afa0f3b89449: GNU GPL v3. Module headers of what chirp.drivers.uv5r loads: GPL-3.0-or-later in chirp/__init__, bandplan, bandplan_iaru_r2, bandplan_na, bitwise, bitwise_grammar, chirp_common, directory, errors, memmap, util; GPL-2.0-or-later in chirp/settings.py, chirp/drivers/baofeng_common.py, chirp/drivers/uv5r.py; no header in chirp/pyPEG.py (bundled 'YPL parser 1.5') and chirp/drivers/__init__.py, covered only by the repository COPYING. All compatible with GPL-3.0-or-later as a combination."
+    },
+    {
+     "kind": "simulation",
+     "ref": "tests/test_radio_image.py RealChirpTests on 2026-12-29 in a throwaway venv (Python 3.13.5, pip install of the pinned commit from git, once with --no-deps and once with its declared dependencies): OK. Synthetic images only (blank 0xFF image, one channel written by CHIRP itself). Not run in CI; skipped where CHIRP is missing."
+    }
+   ],
+   "notes": "Optional dependency of borg.radio_image (#207 A): UV-5R raw image -> channel list, offline. Used unmodified as a library (chirp.directory, chirp.memmap, chirp.drivers.uv5r), headless: no wx GUI, no serial port, no chirpc CLI; no fork, no CHIRP code or memory format copied, nothing redistributed. Decoding needs no third-party package (pyserial, requests, yattag, suds, lark are declared but not imported on this path). Not in CI and no bench evidence: approved-for-simulation is not a hardware acceptance. Open: chirp/pyPEG.py has no licence header of its own; check its origin before redistributing CHIRP."
   },
   {
    "id": "lcwo-net",
