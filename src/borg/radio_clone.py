@@ -15,11 +15,15 @@ only, no code taken over):
   ident is reduced to 8 as CHIRP does). The host sends 0x06, the radio answers 0x06.
 - `_ident_radio`: the magics of the UV-5R class in its order (`UV5R_MODEL_291`, then
   `UV5R_MODEL_ORIG`), 2 s apart after a failure.
-- `_read_block`: "S" addr_hi addr_lo 0x40. From the second block on the radio first answers 0x06
+- `_read_block`: "S" addr_hi addr_lo size (0x40; 0x10 for the tail 0x1FC0-0x1FFF on radios that
+  drop byte 0x1FCF, see `_do_download`). From the second block on the radio first answers 0x06
   (for the ack of the previous block). Then "X" addr_hi addr_lo 0x40 and 64 bytes; the host acks
   with 0x06 and waits 50 ms.
 - `_get_radio_firmware_version`: read 0x1E80 first and discard it (newer radios answer the aux area
-  wrongly otherwise), then 0x1EC0; the version is bytes 48..61 of that block.
+  wrongly otherwise), then 0x1EC0 and 0x1FC0; the version is bytes 48..61 of 0x1EC0, and byte 15 of
+  0x1FC0 being 0xFF marks a radio that drops byte 0x1FCF in 0x40 reads.
+- `_do_download`: ident, version, main 0x0000-0x17FF, aux 0x1EC0-0x1FFF (tail in 0x10 blocks on a
+  dropped-byte radio); the image is the 8-byte ident followed by the data.
 """
 from __future__ import annotations
 
@@ -213,6 +217,7 @@ def save_image(res: dict, directory) -> "pathlib.Path":
     import pathlib
     d = pathlib.Path(directory)
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(d, 0o700)                          # also if it existed with looser rights
     stem = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + res["sha256"][:8]
     p = d / (stem + ".img")
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
