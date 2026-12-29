@@ -393,7 +393,7 @@ t1750.oncontextmenu=e=>e.preventDefault();
 cid.onclick=async()=>{cid.disabled=true;try{await post('/radio/ident?press='+Date.now());}finally{cid.disabled=false;}};
 cimg.onclick=async()=>{cimg.disabled=true;try{await post('/radio/image?press='+Date.now());}finally{cimg.disabled=false;}};
 setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch(e){return;}
-nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
+nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
