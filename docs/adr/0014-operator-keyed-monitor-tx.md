@@ -33,3 +33,9 @@ The operator asked to open the monitor page over Tailscale, identified by their 
 - **Receive only.** Every POST is refused, and `--tailnet` together with `--tx-serial` or `--tx-node` is a start error. TX stays as decided above: only from 127.0.0.1, every press a GO. Keying over the tailnet would need its own decision.
 - As before, a local process on the host can forge the header. Its exposure is the same as the existing loopback page (receive only).
 - `--reconnect` now also works with `--node`: if no audio comes (no sound card, Wi-Fi gone), the page waits on the same link, which keeps its session, instead of exiting. The link is not closed between attempts (review of #204).
+
+## Amendment 2026-12-29 (2): keying from the tailnet page (#23)
+
+Operator decision of 29.12.2026 in the lane chat: "full release over the tailnet … Tailnet must be enough as the safeguard." This changes condition 3 above for the tailnet mode only.
+- `--tailnet-tx` together with `--tailnet` and `--tx-node` or `--tx-serial`: TX POSTs are accepted from the page on the tailnet. Each must carry the operator's `Tailscale-User-Login`, the header `X-BORG-TX: 1` and `Origin: https://NAME`. Any other POST gets 403. Without `--tailnet-tx`, the tailnet mode stays receive only.
+- **Unchanged:** Every press is the operator's GO, as is the operator's responsibility for the transmission. The node's local guards also stay: PTT watchdog 1 s, at most 16 s, release on link loss, no keying during OTA. A network failure never keys.

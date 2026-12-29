@@ -406,9 +406,9 @@ def _tailnet_ok(headers, tailnet) -> bool:
     return host_ok and headers.get("Tailscale-User-Login") == login
 
 
-def handler(hub, tx=None, tailnet=None):
-    if tailnet is not None and tx is not None:
-        raise ValueError("--tailnet is receive only (ADR-0014: TX only from 127.0.0.1)")
+def handler(hub, tx=None, tailnet=None, tailnet_tx=False):
+    if tailnet is not None and tx is not None and not tailnet_tx:
+        raise ValueError("--tailnet with TX needs --tailnet-tx (operator decision 2026-12-29, ADR-0014)")
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -455,12 +455,16 @@ def handler(hub, tx=None, tailnet=None):
         def do_POST(self):
             port = self.server.server_address[1]
             if tailnet is not None:
-                return self._send(b"forbidden\n", "text/plain", 403)
-            if not _host_header_ok(self.headers.get("Host"), port):
+                # --tailnet-tx: only the operator's login, only from the page on the tailnet name
+                if (tx is None or not tailnet_tx or not _tailnet_ok(self.headers, tailnet)
+                        or self.headers.get("X-BORG-TX") != "1"
+                        or self.headers.get("Origin") != f"https://{tailnet[0]}"):
+                    return self._send(b"forbidden\n", "text/plain", 403)
+            elif not _host_header_ok(self.headers.get("Host"), port):
                 return self._send(b"misdirected request\n", "text/plain", 421)
             # The custom header forces a CORS preflight that this server never answers,
             # so another web page in the operator's browser cannot key the radio.
-            if (tx is None or self.headers.get("X-BORG-TX") != "1"
+            elif (tx is None or self.headers.get("X-BORG-TX") != "1"
                     or not _origin_ok(self.headers.get("Origin"), port)):
                 return self._send(b"forbidden\n", "text/plain", 403)
             path, _, query = self.path.partition("?")
@@ -524,6 +528,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tailnet", metavar="NAME",
                     help="serve the page through `tailscale serve` on this MagicDNS name (receive only); "
                          "needs --tailnet-login. Without it the page answers loopback only")
+    ap.add_argument("--tailnet-tx", action="store_true",
+                    help="with --tailnet and --tx-node/--tx-serial: the operator may key from the page on the "
+                         "tailnet (operator decision 2026-12-29); every press is the GO")
     ap.add_argument("--tailnet-login", metavar="LOGIN",
                     help="the operator's Tailscale login: every request must carry it (Tailscale-User-Login)")
     ap.add_argument("--node-wait", type=float, default=30.0,
@@ -537,8 +544,10 @@ def main(argv=None) -> int:
         ap.error("--tx-node and --tx-serial/--tx-device exclude each other")
     if bool(a.tailnet) != bool(a.tailnet_login):
         ap.error("--tailnet and --tailnet-login go together")
-    if a.tailnet and (a.tx_serial or a.tx_node):
-        ap.error("--tailnet is receive only: TX stays on 127.0.0.1 (ADR-0014)")
+    if a.tailnet and (a.tx_serial or a.tx_node) and not a.tailnet_tx:
+        ap.error("--tailnet with TX needs --tailnet-tx (ADR-0014 amendment 2026-12-29)")
+    if a.tailnet_tx and not (a.tailnet and (a.tx_serial or a.tx_node)):
+        ap.error("--tailnet-tx needs --tailnet and --tx-node or --tx-serial")
     if a.cw and not a.squelch:
         ap.error("--cw needs --squelch (it decodes squelch segments)")
     policy = load_policy(a.rx_policy)
@@ -621,7 +630,7 @@ def main(argv=None) -> int:
         signal.signal(signal.SIGHUP, _term)
         signal.signal(signal.SIGINT, _term)
     tailnet = (a.tailnet, a.tailnet_login) if a.tailnet else None
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet))
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx, tailnet, a.tailnet_tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     what = "test tone" if a.test_tone else f"node {a.node}" if a.node else a.device or f"waiting for card {a.card_id}"
