@@ -11,3 +11,4 @@ dist/
 *.pem
 local/
 /build-fw/
+!firmware/borg-node/main/ota_pubkey.pem

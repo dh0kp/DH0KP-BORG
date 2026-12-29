@@ -26,7 +26,8 @@
 //   the PHY calibration is not stored. "PROV CLEAR" erases the whole NVS
 //   partition, so remains of older images (nvs.net80211, phy) go too.
 // - Broadcast to UDP port BORG_UDP_PORT, so no host address is configured.
-// - Nothing received from the network is acted on: no socket is read.
+// - Received: only the signed control channel of netctl.c (ADR-0019, replaces the
+//   "no socket is read" rule of ADR-0015).
 #include "wifi.h"
 
 #include <stdio.h>
@@ -44,6 +45,7 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "mbedtls/md.h"
+#include "netctl.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -98,6 +100,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         s_up = false;
+        netctl_link_down();                            /* PTT released, audio peer dropped */
         int delay_s = 1 << (s_attempt < 5 ? s_attempt : 5);      /* 1, 2, 4 … 32 s */
         s_attempt++;
         printf("BORG WIFI state=down retry_s=%d\n", delay_s);
@@ -107,10 +110,19 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_up = true;
         s_attempt = 0;
         printf("BORG WIFI state=up udp=%d\n", BORG_UDP_PORT);  /* no address in the log */
+        netctl_start();                                /* signed control channel (ADR-0019) */
     }
 }
 
 bool wifi_provisioned(void) { return s_prov; }
+bool wifi_up(void) { return s_up; }
+const char *wifi_node(void) { return s_node; }
+uint32_t wifi_boot(void) { return s_boot; }
+const uint8_t *wifi_key(size_t *len)
+{
+    *len = s_key_len;
+    return s_key;
+}
 bool wifi_radio_on(void) { return s_on; }
 
 void wifi_start(void)

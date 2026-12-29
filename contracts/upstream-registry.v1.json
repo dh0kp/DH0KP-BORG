@@ -266,6 +266,36 @@
    "notes": "Official, unmodified container image, used only at build time; no fork, nothing redistributed. No Wi-Fi/BT binary blobs are linked in the skeleton; once they are, their licences need their own check. Bench evidence still missing: approved-for-simulation is not a hardware acceptance."
   },
   {
+   "id": "espressif-esp-usb-uac",
+   "name": "ESP-USB usb_host_uac",
+   "area": "firmware",
+   "issues": [
+    23
+   ],
+   "status": "approved-for-simulation",
+   "canonical_url": "https://github.com/espressif/esp-usb",
+   "license": {
+    "spdx_detected": "Apache-2.0",
+    "source": "LICENSE file of the registry archive espressif__usb_host_uac-v1.5.1.zip (sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30, identical to the ESP-IDF LICENSE)",
+    "verified": true,
+    "gpl3_compatible": "compatible"
+   },
+   "upstream": "espressif/esp-usb, path host/class/uac/usb_host_uac, commit 023718fea39ce36f6af3299a1a9e28cff059fc06",
+   "pinned_version": "1.5.1, archive espressif__usb_host_uac-v1.5.1.zip sha256 99a2cce9231c5afd4a24a6b7b5a0bc6349a595305fd7683ff41006d76e408965",
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "LICENSE in the archive: Apache License 2.0, kept unchanged in firmware/borg-node/components/usb_host_uac/LICENSE; compatible one-way with GPL-3.0-or-later"
+    },
+    {
+     "kind": "simulation",
+     "ref": "hardware-free build of firmware/borg-node for the ESP32-S3 in the pinned ESP-IDF image (--network=none), #23"
+    }
+   ],
+   "notes": "Sources unchanged except CMakeLists.txt (no cmake_utilities offline; version macros set directly), see components/usb_host_uac/README.BORG.md. Used only by audio.c of the S3 build (ADR-0019). Bench evidence still missing."
+  },
+  {
    "id": "f4exb-sdrangel",
    "name": "sdrangel",
    "area": "sdr-ui",

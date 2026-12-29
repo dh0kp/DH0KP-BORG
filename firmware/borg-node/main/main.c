@@ -43,7 +43,12 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include "usb.h"
 #include "wifi.h"
+#include "netctl.h"
+#include "audio.h"
+#include "esp_ota_ops.h"
+#include "freertos/queue.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -107,6 +112,19 @@ static bool rxd_start(void)
                         UART_PIN_NO_CHANGE) == ESP_OK;
 }
 
+static volatile bool s_keyed;               /* mirror of keyed in ptt_task, for other tasks */
+static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi control channel */
+
+bool ptt_keyed(void) { return s_keyed; }
+
+void ptt_net(char cmd)
+{
+    if (s_netq != NULL) {
+        /* keying never waits (a lost K only lets the watchdog release); a release waits briefly */
+        xQueueSend(s_netq, &cmd, cmd == 'K' ? 0 : pdMS_TO_TICKS(20));
+    }
+}
+
 static void ptt_release(const char *why, bool *keyed)
 {
     gpio_set_level(PTT_GPIO, 1);              /* open-drain high = high-impedance */
@@ -114,6 +132,19 @@ static void ptt_release(const char *why, bool *keyed)
         out("BORG PTT off reason=%s up_ms=%" PRId64, why, esp_timer_get_time() / 1000);
     }
     *keyed = false;
+    s_keyed = false;
+}
+
+static void ptt_key(bool *keyed, bool locked, int64_t now, int64_t *since, int64_t *last_k, const char *src)
+{
+    if (!*keyed && !locked) {
+        gpio_set_level(PTT_GPIO, 0);
+        *keyed = true;
+        s_keyed = true;
+        *since = now;
+        out("BORG PTT on up_ms=%" PRId64 " src=%s", now, src);
+    }
+    *last_k = now;
 }
 
 static void ptt_task(void *arg)
@@ -142,13 +173,7 @@ static void ptt_task(void *arg)
             len = 0;
             int64_t now = esp_timer_get_time() / 1000;
             if (strcmp(line, "PTT K") == 0) {
-                if (!keyed && !locked) {
-                    gpio_set_level(PTT_GPIO, 0);
-                    keyed = true;
-                    since = now;
-                    out("BORG PTT on up_ms=%" PRId64, now);
-                }
-                last_k = now;
+                ptt_key(&keyed, locked, now, &since, &last_k, "usb");
             } else if (strcmp(line, "PTT U") == 0) {
                 ptt_release("host", &keyed);
                 locked = false;
@@ -158,6 +183,21 @@ static void ptt_task(void *arg)
                 ptt_release("prov", &keyed);
                 locked = true;
                 wifi_console_line(line);   /* USB console only (N5); answered there */
+            }
+        }
+        char nc;
+        while (xQueueReceive(s_netq, &nc, 0) == pdTRUE) {
+            int64_t t = esp_timer_get_time() / 1000;
+            if (nc == 'K') {
+                ptt_key(&keyed, locked, t, &since, &last_k, "net");
+            } else if (nc == 'U') {
+                ptt_release("net", &keyed);
+                locked = false;
+            } else if (nc == 'R') {
+                ptt_release("link", &keyed);
+            } else if (nc == 'L') {
+                ptt_release("lock", &keyed);
+                locked = true;
             }
         }
         int64_t now = esp_timer_get_time() / 1000;
@@ -180,7 +220,8 @@ static bool ptt_start(void)
         .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
-    return gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
+    s_netq = xQueueCreate(16, 1);
+    return s_netq != NULL && gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
            uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
            xTaskCreate(ptt_task, "ptt", 6144, NULL, 10, NULL) == pdPASS;
 }
@@ -193,11 +234,38 @@ void app_main(void)
            PTT_WATCHDOG_MS, PTT_MAX_MS);
     const bool rxd = rxd_start();
     printf("BORG RXD state=%s\n", rxd ? "listening" : "failed");
+#if CONFIG_BORG_USB_HOST
+    const bool usb = usb_enum_start();
+    printf("BORG USB state=%s mode=%s\n", usb ? "host" : "failed", BORG_AUDIO ? "uac" : "enumerate_only");
+    if (usb && BORG_AUDIO) {
+        printf("BORG AUDIO state=%s\n", audio_start() ? "waiting" : "failed");
+    }
+#else
+    printf("BORG USB state=off\n");
+#endif
     uint8_t buf[RXD_CHUNK];
     uint32_t total = 0;
     int64_t next_hb = esp_timer_get_time() / 1000;
+    bool checked = false;
+    int64_t up_since = -1;
     for (uint32_t n = 1;;) {
         int64_t now = esp_timer_get_time() / 1000;
+        if (!wifi_up() || netctl_socket() < 0) {
+            up_since = -1;
+        } else if (up_since < 0) {
+            up_since = now;
+        }
+        if (!checked && up_since >= 0 && now - up_since > 30000) {
+            /* OTA rollback (ADR-0019): a new image counts only after 30 s without a break with
+               Wi-Fi up and the control channel listening; a reset before that boots the old image. */
+            checked = true;
+            esp_ota_img_states_t st;
+            if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK &&
+                st == ESP_OTA_IMG_PENDING_VERIFY) {
+                esp_ota_mark_app_valid_cancel_rollback();
+                out("BORG OTA state=valid");
+            }
+        }
         if (now >= next_hb) {
             out("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32,
                 n++, now, esp_get_free_heap_size(), total);
@@ -222,3 +290,11 @@ void app_main(void)
         }
     }
 }
+
+#if !BORG_AUDIO
+void audio_tx_pcm(const int16_t *pcm, int samples)
+{
+    (void)pcm;
+    (void)samples;                     /* no USB audio in this build: T audio is dropped */
+}
+#endif

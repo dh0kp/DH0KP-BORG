@@ -10,8 +10,11 @@
     ... --squelch --cw --rx-policy FILE                 # also decode CW per segment (#20), candidates only;
                                                         # FILE must open the live_processing gate
     ... --tx-serial /dev/ttyUSB0 --tx-device /dev/snd/pcmC1D0p   # adds the TX buttons
+    python3 tools/rx_monitor.py --node borg-xxxxxx [--tx-node]    # audio (and TX) over Wi-Fi (ADR-0019)
 
-Without --tx-serial and --tx-device it is receive only. With them the page gets
+With --node the receive audio comes from the node over Wi-Fi (signed R datagrams,
+key from --key-file); --tx-node then sends PTT and TX audio over the same signed link.
+Without --tx-serial and --tx-device (or --tx-node) it is receive only. With them the page gets
 a 1750 Hz button (5 s) and a talk button that transmits only while it is held
 (operator decision #30: every press is a GO). Safety layers: borg.radio_tx.
 
@@ -45,6 +48,7 @@ from borg.ear.events import cw_event  # noqa: E402
 from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
+from borg.node import link as nodelink  # noqa: E402
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
 RATE, PERIOD = 48000, 1024
@@ -475,6 +479,7 @@ def main(argv=None) -> int:
     src.add_argument("--device", help="ALSA capture device, e.g. /dev/snd/pcmC1D0c")
     src.add_argument("--card-id", help="capture card by its stable ALSA id (/proc/asound/cards, e.g. Device) instead of the index")
     src.add_argument("--test-tone", action="store_true", help="test signal, no device")
+    src.add_argument("--node", help="node id (borg-xxxxxx): receive audio over Wi-Fi (ADR-0019)")
     ap.add_argument("--pcm-device", type=int, default=0, help="PCM device number on --card-id (default 0)")
     ap.add_argument("--port", type=int, default=8073)
     ap.add_argument("--log", help="append one JSON line of levels per second")
@@ -492,17 +497,27 @@ def main(argv=None) -> int:
                          "placeholder thresholds, not measured")
     ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
     ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
+    ap.add_argument("--tx-node", action="store_true",
+                    help="with --node: PTT and TX audio over the signed Wi-Fi link to the node")
+    ap.add_argument("--key-file", default=str(pathlib.Path.home() / ".config/borg/node.key"),
+                    help="node key, hex (--node)")
+    ap.add_argument("--node-wait", type=float, default=30.0,
+                    help="seconds to wait for the node's telemetry at start (--node)")
     a = ap.parse_args(argv)
     if bool(a.tx_serial) != bool(a.tx_device):
         ap.error("TX needs both --tx-serial and --tx-device")
+    if a.tx_node and not a.node:
+        ap.error("--tx-node needs --node")
+    if a.tx_node and a.tx_serial:
+        ap.error("--tx-node and --tx-serial/--tx-device exclude each other")
     if a.cw and not a.squelch:
         ap.error("--cw needs --squelch (it decodes squelch segments)")
     policy = load_policy(a.rx_policy)
     if a.cw and (why := policy.why_not("live_processing", time.time())) is not None:
         ap.error(f"--cw needs --rx-policy with live_processing open (#20): {why}")
-    if a.reconnect and a.tx_serial:
+    if a.reconnect and (a.tx_serial or a.tx_node):
         ap.error("--reconnect is receive only: with TX a capture failure stops TX and the monitor")
-    if a.reconnect and a.test_tone:
+    if a.reconnect and (a.test_tone or a.node):
         ap.error("--reconnect needs --device or --card-id")
     if a.pcm_device != 0 and not a.card_id:
         ap.error("--pcm-device only works with --card-id")
@@ -516,8 +531,29 @@ def main(argv=None) -> int:
             if not (a.reconnect and _card_missing(e)):
                 ap.error(str(e))
             print(f"rx_monitor: {e}; waiting for it (--reconnect)", file=sys.stderr, flush=True)
+    link = None
+    if a.node:
+        try:
+            key = bytes.fromhex(pathlib.Path(a.key_file).expanduser().read_text().strip())
+            finder = nodelink.NodeFinder(key, a.node)
+            link = nodelink.NodeLink(key, finder, want_audio=True)
+        except (OSError, ValueError) as e:
+            ap.error(f"--node: {e}")
+        finder.start()
+        cur = finder.wait(a.node_wait)
+        if cur is None:
+            link.close()
+            finder.close()
+            ap.error(f"no telemetry from {a.node} within {a.node_wait:g} s (key, network, port 47801?)")
+        if not link.wait_session(10.0):
+            link.close()
+            finder.close()
+            ap.error(f"{a.node} did not answer the session opening (signed BORG/1S) within 10 s")
+        print(f"rx_monitor: node {a.node} at {cur[0]}, boot {cur[1]}, session open", flush=True)
     if a.test_tone:
         source = TestTone()
+    elif link is not None:
+        source = nodelink.NodeAudioSource(link)
     elif a.reconnect:
         def open_capture():
             # The card index can change when the card comes back: resolve the id again.
@@ -536,9 +572,12 @@ def main(argv=None) -> int:
     capture = threading.Thread(target=hub.run, daemon=True)
     capture.start()
     tx = None
-    if a.tx_serial:
-        tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
-                                  lambda: Playback(a.tx_device, radio_tx.RATE, 2))
+    if a.tx_serial or a.tx_node:
+        if a.tx_node:
+            tx = radio_tx.Transmitter(link, nodelink.sink_factory(link))
+        else:
+            tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
+                                      lambda: Playback(a.tx_device, radio_tx.RATE, 2))
 
         def _term(signum, frame):            # kill, systemd stop, Ctrl-C: release before exiting
             try:
@@ -551,7 +590,7 @@ def main(argv=None) -> int:
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub, tx))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    what = "test tone" if a.test_tone else a.device or f"waiting for card {a.card_id}"
+    what = "test tone" if a.test_tone else f"node {a.node}" if a.node else a.device or f"waiting for card {a.card_id}"
     print(f"RX monitor on http://127.0.0.1:{a.port}/ ({what})", flush=True)
     capture.join()                       # returns only when the capture failed
     if tx is not None:

@@ -17,3 +17,13 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # K1 wiring after the cutover (operator report 2026-12-28, #23): BLAU on GPIO17, BRAUN on GPIO18.
 CONFIG_BORG_PTT_GPIO=17
 CONFIG_BORG_RXD_GPIO=18
+# USB host enumeration on the native port (descriptors only, #23). Whether a device gets
+# 5 V is the operator's hardware gate (solder bridges, supply); without VBUS nothing enumerates.
+CONFIG_BORG_USB_HOST=y
+# Audio, control and OTA over Wi-Fi (ADR-0019). USB hubs on: the card may sit behind a hub
+# with its own supply (the S3 board gives no 5 V at the OTG port while its bridge is open).
+CONFIG_BORG_USB_AUDIO=y
+CONFIG_USB_HOST_HUBS_SUPPORTED=y
+CONFIG_BORG_BOARD_PROFILE="borg-node-esp32s3-n16r8-ota"
+# OTA rollback: a new image must mark itself valid (main.c, 30 s with Wi-Fi up), else the old one boots.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
