@@ -192,6 +192,8 @@ class RealChirpTests(unittest.TestCase):
             warnings.simplefilter("ignore", DeprecationWarning)    # CHIRP's own byte-API notices
             ch = radio_image.load_chirp()
             res = radio_image.decode(blank(), chirp=ch)
+            for mod in ("serial", "requests", "wx", "lark", "yattag", "suds"):    # review #211
+                self.assertNotIn(mod, sys.modules)
             self.assertEqual((res["decoder"]["vendor"], res["decoder"]["model"]), ("Baofeng", "UV-5R"))
             self.assertEqual((res["bounds"], res["empty"], res["channels"]), ([0, 127], 128, []))
 

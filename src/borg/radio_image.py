@@ -144,4 +144,8 @@ def decode(data: bytes, model=None, chirp=None) -> dict:
 
 
 def decode_file(path, model=None, chirp=None) -> dict:
-    return decode(pathlib.Path(path).read_bytes(), model=model, chirp=chirp)
+    p = pathlib.Path(path)
+    size = p.stat().st_size                     # refuse a wrong file before reading it
+    if size != radio_clone.IMAGE_SIZE:
+        raise ImageError(f"image has {size} bytes, a UV-5R raw image has {radio_clone.IMAGE_SIZE}")
+    return decode(p.read_bytes(), model=model, chirp=chirp)
