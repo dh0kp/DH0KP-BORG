@@ -153,9 +153,9 @@ bool ptt_clone_tx(const uint8_t *b, int n, int gap_ms)
 static void clone_attach(void)
 {
     gpio_set_level(PTT_GPIO, 1);
-    gpio_od_enable(PTT_GPIO);                 /* open drain before UART TX takes the pin */
+    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* open drain before UART TX takes the pin */
     uart_set_pin(RXD_UART, PTT_GPIO, RXD_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    gpio_od_enable(PTT_GPIO);                 /* never drive BLAU high: open drain like the PTT */
+    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* and after: never drive BLAU, open drain */
     uart_flush_input(RXD_UART);
     s_clone = true;
 }

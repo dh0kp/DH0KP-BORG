@@ -103,7 +103,8 @@ class Firmware(unittest.TestCase):
     def test_clone_tx_only_in_clone_mode_open_drain_ptt_locked(self):
         self.assertIn("if (!*keyed && !locked && !s_clone)", self.main)      # no keying in clone mode
         attach = self.main[self.main.index("static void clone_attach"):self.main.index("static void clone_detach")]
-        self.assertIn("gpio_od_enable(PTT_GPIO)", attach)
+        self.assertEqual(attach.count("gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD)"), 2)   # before and after uart_set_pin
+        self.assertLess(attach.index("GPIO_MODE_OUTPUT_OD"), attach.index("uart_set_pin"))
         self.assertEqual(self.main.count("uart_write_bytes(RXD_UART"), 2)     # both in the clone queue loop
         loop = self.main[self.main.index("while (s_clone && xQueueReceive(s_cloneq"):]
         self.assertIn("uart_write_bytes(RXD_UART", loop[:600])
