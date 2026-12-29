@@ -40,6 +40,7 @@
 #include "esp_timer.h"
 #include "driver/gpio.h"
 #include "esp_rom_gpio.h"
+#include "esp_private/gpio.h"   /* gpio_od_enable (#6) */
 #include "soc/gpio_sig_map.h"
 #include "driver/uart.h"
 #include <stdarg.h>
@@ -155,7 +156,10 @@ static void clone_attach(void)
     gpio_set_level(PTT_GPIO, 1);
     gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* open drain before UART TX takes the pin */
     uart_set_pin(RXD_UART, PTT_GPIO, RXD_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* and after: never drive BLAU, open drain */
+    /* not gpio_set_direction here: its gpio_output_enable routes the plain GPIO back to the pin
+       (IDF v5.5 gpio.c), and UART TX would never reach BLAU. The OD bit set above survives
+       esp_rom_gpio_connect_out_signal; gpio_od_enable asserts it once more. */
+    gpio_od_enable(PTT_GPIO);
     uart_flush_input(RXD_UART);
     s_clone = true;
 }
