@@ -57,7 +57,7 @@ class K1AdapterTests(unittest.TestCase):
         fw = " ".join(p["inactive_requires_firmware"])
         self.assertNotIn("host", fw)
         self.assertTrue(any("host failure" in s for s in p["not_inactive"]))
-        self.assertIn("TOT at most 15 s", p["operating_rule"])
+        self.assertTrue(p["operating_rule"].startswith("VOX OFF and TOT at most 180 s"))   # ADR-0013 amendment, #23
         self.assertIn("never unattended", p["operating_rule"])
         self.assertIn("deliberate keying needs a dummy load", p["operating_rule"])
 
@@ -90,7 +90,7 @@ class K1AdapterTests(unittest.TestCase):
         self.assertIn("No step of this checklist keys the radio", checklist)
         self.assertNotIn("ammeter between", checklist)
         self.assertIn("At most 3.3 V", checklist)
-        self.assertIn("0. **VOX off and TOT at most 15 s.**", checklist)         # review of #123: VOX keys without PTT
+        self.assertIn("0. **VOX off and TOT at most 180 s.**", checklist)         # review of #123: VOX keys without PTT
         self.assertIn("**GRÜN:** DC", checklist)
         self.assertIn("plug-in power", checklist)
         self.assertIn("dummy load on the antenna socket", checklist)

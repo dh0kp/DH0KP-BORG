@@ -23,6 +23,11 @@ bool netctl_ota_busy(void);
    any lock (link loss); 'L' release and lock (OTA). Release commands wait up to 20 ms for room. */
 void ptt_net(char cmd);
 bool ptt_keyed(void);
+/* Second stage of the operator's no-signal rule (#23, 2026-12-29): T audio with a sample of at
+   least SIGNAL_MIN (about -66 dBFS, not measured against a real microphone) counts as signal. A
+   transmission keyed over Wi-Fi is released and locked after PTT_NOSIGNAL_MS without one. */
+#define SIGNAL_MIN 16
+void ptt_signal(void);
 
 /* Implemented in audio.c (a no-op without USB audio): verified T audio of the session host,
    48 kHz mono S16LE. Played to the radio's mic only while PTT is keyed. */

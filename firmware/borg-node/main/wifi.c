@@ -174,6 +174,15 @@ void wifi_start(void)
          esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK;
     memset(&wc, 0, sizeof wc);
     s_on = ok && esp_wifi_start() == ESP_OK;
+    if (s_on) {
+        /* Bench 2026-12-29 (#23), unconfirmed: with modem sleep (the default) about half of the
+           100 audio datagrams/s seemed lost at RSSI -77 dBm, but that run was skewed by competing
+           host sessions, so the 50 % is no measurement. The node runs on USB power: no power save. */
+        esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (ps != ESP_OK) {
+            printf("BORG WIFI ps=failed err=0x%x\n", (unsigned)ps);   /* Wi-Fi keeps running with modem sleep */
+        }
+    }
     if (!s_on) {
         printf("BORG WIFI state=failed step=init\n");
         return;

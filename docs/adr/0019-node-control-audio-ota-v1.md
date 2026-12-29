@@ -22,10 +22,10 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 - **Replay:** a recorded session is worthless later, because its `snonce` is never drawn again (2^-32 per session). Replaying an old opening `sub` only opens a session whose nonce goes to the replayer, who cannot use it without the key; the real host loses its session (denial of service) and opens a new one.
 - Commands:
   - `cmd=sub`: the sender's address and source port become the audio peer for 3 s (renewed by every `sub`). Host sends it every 1 s while it wants audio.
-  - `cmd=ptt_k`: like `PTT K` on the console: key, or keep keyed. Without a newer `ptt_k` within 1000 ms the node releases. 16 s maximum, then locked until `ptt_u`. Same task and the same pin as the console PTT.
+  - `cmd=ptt_k`: like `PTT K` on the console: key, or keep keyed. Without a newer `ptt_k` within 1000 ms the node releases. After the maximum (16 s up to firmware 0.6.7, 185 s from 0.6.8) it releases and stays locked until `ptt_u`. Same task and the same pin as the console PTT.
   - `cmd=ptt_u`: release at once.
   - `cmd=ota port=<1..65535> size=<n> sha=<64 hex>`: fetch an image, see OTA.
-- Wi-Fi down, socket error or a new boot: PTT released (a lock after the 16 s maximum or during OTA stays), session and audio peer dropped.
+- Wi-Fi down, socket error or a new boot: PTT released (a lock after the maximum (16 s up to firmware 0.6.7, 185 s from 0.6.8) or during OTA stays), session and audio peer dropped.
 - Every press = GO (ADR-0014) stays: the host sends `ptt_k` only while an operator holds the button.
 
 ### Audio datagram, both directions (binary, little endian)

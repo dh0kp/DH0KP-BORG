@@ -5,8 +5,9 @@
 // - text lines "BORG/1C node=.. nboot=.. hboot=.. seq=.. cmd=.. mac=.." (HMAC-SHA256, node key);
 // - binary "BA" T datagrams (audio to the radio's mic) of the current host session.
 // Everything that does not verify is dropped without an answer. PTT goes through the
-// same task and pin as the console PTT (main.c), with the same 1 s watchdog and 16 s
-// maximum. OTA pulls a signed image over TCP from the session host into the passive slot.
+// same task and pin as the console PTT (main.c), with the same 1 s watchdog and
+// PTT_MAX_MS maximum (185 s from 0.6.8, 16 s before). OTA pulls a signed image over TCP from
+// the session host into the passive slot.
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -385,7 +386,14 @@ static void audio_in(const uint8_t *b, int n)
         return;
     }
     s_tseq = seq;
-    audio_tx_pcm((const int16_t *)(b + 20), samples);
+    const int16_t *pcm = (const int16_t *)(b + 20);
+    for (int i = 0; i < samples; i++) {
+        if (pcm[i] >= SIGNAL_MIN || pcm[i] <= -SIGNAL_MIN) {
+            ptt_signal();                  /* a signal in this datagram (operator 2026-12-29, #23) */
+            break;
+        }
+    }
+    audio_tx_pcm(pcm, samples);
 }
 
 static void rx_task(void *arg)

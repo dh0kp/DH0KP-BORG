@@ -21,3 +21,7 @@ The operator accepts the risk for V1.1, under these binding conditions (the oper
 - **Status:** the adapter is documented as **not fail-safe**, in the wiring data, the pin file and `hardware/README.md`. A passing pin check (`inactive_level: high`) does not mean fail-safe here: the radio's pull-up holds IO27 high only while the ESP32 has power.
 - **Scope:** this exception covers only BORG K1 Adapter V1.1 on BORG-01. It is no precedent for other nodes, and it does not change the TX gates (#5, #30) or any release gate.
 - **End of the exception:** a later adapter version with a switching stage that stays off without power (e.g. an NPN transistor with a base pull-down), or with an ESP32 supply that does not depend on the host. At that point this ADR is superseded.
+
+## Amendment 2026-12-29: TOT 180 s (#23)
+
+Operator decision of 29.12.2026, [recorded in #23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8175353329): condition 2 now reads **TOT at most 180 s**. The operator accepts the larger risk: a powerless ESP32 can key the radio until the TOT, that is, for up to 180 s instead of 15 s. BORG's own limits (ADR-0014 amendment 4): 20 s without signal ends first; the host maximum of 180 s ends at the latest together with the TOT; the node's 185 s lies behind the TOT and is only a fallback. Every other condition is unchanged.

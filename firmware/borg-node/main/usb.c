@@ -118,7 +118,8 @@ bool usb_enum_start(void)
     if (usb_host_client_register(&cfg, &s_client) != ESP_OK) {
         return false;
     }
-    return xTaskCreate(lib_task, "usb_lib", 4096, NULL, 5, NULL) == pdPASS &&
+    /* USB host library on core 1 with the UAC driver, away from Wi-Fi on core 0 (#23, see audio.c) */
+    return xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, NULL, 9, NULL, 1) == pdPASS &&
            xTaskCreate(client_task, "usb_enum", 4096, NULL, 5, NULL) == pdPASS;
 }
 #else

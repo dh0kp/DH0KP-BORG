@@ -15,7 +15,7 @@
 With --node the receive audio comes from the node over Wi-Fi (signed R datagrams,
 key from --key-file); --tx-node then sends PTT and TX audio over the same signed link.
 Without --tx-serial and --tx-device (or --tx-node) it is receive only. With them the page gets
-a 1750 Hz button (5 s) and a talk button that transmits only while it is held
+a 1750 Hz button and a talk button, each transmitting only while it is held
 (operator decision #30: every press is a GO). Safety layers: borg.radio_tx.
 
 Binds to 127.0.0.1 only. Open http://127.0.0.1:8073/ on the host, or tunnel it
@@ -323,7 +323,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <label>TX-Pegel <input id="lvl" type="range" min="-60" max="-6" step="1" value="-40"> <span id="lv">−40</span> dBFS</label><br>
 <label><input id="txf" type="checkbox" checked> TX-Filter (300 Hz–3 kHz, Kerben 1–4 kHz)</label>
 <label><input id="mute" type="checkbox"> Mikro stumm (Prüfung: nur Träger, kein Ton)</label><br>
-<button id="t1750" style="margin-top:.5em">1750 Hz (5 s)</button>
+<button id="t1750" style="margin-top:.5em;touch-action:none">1750 Hz (halten)</button>
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
 <span id="txs">–</span></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
@@ -369,12 +369,23 @@ g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.d
 sp.onaudioprocess=ev=>{ev.outputBuffer.getChannelData(0).fill(0);if(!held)return;const x=ev.inputBuffer.getChannelData(0);
 const a=new Int16Array(x.length);if(!mute.checked)for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
 post('/tx/voice?press='+press,a.buffer);};};
-const down=e=>{e.preventDefault();if(held||ptt.disabled)return;held=true;press=Date.now();if(gain)gain.gain.value=0;ptt.style.background='#c33';};
+const down=e=>{e.preventDefault();if(held||tH||ptt.disabled)return;held=true;press=Date.now();if(gain)gain.gain.value=0;ptt.style.background='#c33';};
 const up=()=>{if(!held)return;held=false;ptt.style.background='';post('/tx/stop?press='+press);if(gain)gain.gain.value=vol.value;};
 ptt.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(t=>ptt.addEventListener(t,up));
 window.addEventListener('blur',up);document.addEventListener('visibilitychange',()=>{if(document.hidden)up();});
 ptt.oncontextmenu=e=>e.preventDefault();
-t1750.onclick=()=>post('/tx/tone?level='+lvl.value);
+// 1750 Hz while held (operator 2026-12-29, #23): the tone goes out as voice audio of its own press,
+// paced by the clock so it has no gaps; release, blur or a hidden tab stop it like the talk button.
+let tH=false,tT=null,tPh=0,tSent=0,tT0=0;
+const tdown=e=>{e.preventDefault();if(tH||held)return;tH=true;press=Date.now();tPh=0;tSent=0;tT0=performance.now();
+t1750.style.background='#c33';const amp=Math.pow(10,lvl.value/20),step=2*Math.PI*1750/RATE;
+const tick=()=>{if(!tH)return;const n=Math.min(Math.floor((performance.now()-tT0)/1000*RATE)+960-tSent,9600);if(n<=0)return;
+const a=new Int16Array(n);for(let i=0;i<n;i++){a[i]=Math.sin(tPh)*amp*32767;tPh+=step;}tPh%=2*Math.PI;tSent+=n;
+post('/tx/voice?press='+press,a.buffer);};tick();tT=setInterval(tick,20);};
+const tup=()=>{if(!tH)return;tH=false;clearInterval(tT);t1750.style.background='';post('/tx/stop?press='+press);};
+t1750.addEventListener('pointerdown',tdown);['pointerup','pointercancel','pointerleave'].forEach(t=>t1750.addEventListener(t,tup));
+window.addEventListener('blur',tup);document.addEventListener('visibilitychange',()=>{if(document.hidden)tup();});
+t1750.oncontextmenu=e=>e.preventDefault();
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
@@ -563,8 +574,8 @@ def main(argv=None) -> int:
         ap.error(f"--cw needs --rx-policy with live_processing open (#20): {why}")
     if a.reconnect and a.tx_serial:
         ap.error("--reconnect is receive only with --tx-serial: there a capture failure stops TX and the monitor")
-    # With --tx-node the node guards PTT itself (1 s watchdog, 16 s max, release on link loss,
-    # ADR-0019); waiting for its audio does not keep anything keyed (review of #205).
+    # With --tx-node the node guards PTT itself (1 s watchdog, PTT_MAX_MS: 185 s from 0.6.8,
+    # release on link loss, ADR-0019); waiting for its audio does not keep anything keyed (review of #205).
     if a.reconnect and a.test_tone:
         ap.error("--reconnect needs --device, --card-id or --node")
     if a.pcm_device != 0 and not a.card_id:

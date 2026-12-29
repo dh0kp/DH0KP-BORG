@@ -16,9 +16,10 @@
 `NodeSink` as what `sink_factory()` returns, `NodeAudioSource` into the RX monitor's Hub.
 Parsers and verifiers never raise on malformed input; they return None.
 
-Safety is the node's: it releases PTT 1000 ms after the last `ptt_k`, after 16 s in any
-case, on Wi-Fi loss and on a new boot, and it plays `T` audio only while keyed. Nothing
-here keys on its own; `ptt_k` goes out only when the Transmitter sends "PTT K".
+Safety is the node's: it releases PTT 1000 ms after the last `ptt_k`, after PTT_MAX_MS
+in any case (185 s from firmware 0.6.8, 16 s before; the Transmitter ends first, after
+VOICE_MAX_S), on Wi-Fi loss and on a new boot, and it plays `T` audio only while keyed.
+Nothing here keys on its own; `ptt_k` goes out only when the Transmitter sends "PTT K".
 """
 from __future__ import annotations
 

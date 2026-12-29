@@ -42,7 +42,7 @@
   - **Not inactive:** an ESP32 **without power** while the radio is on: its protection diodes probably pull BLAU low, and the radio transmits until it is switched off. **This includes an unexpected host failure:** the ESP32 is powered over USB from a host, so a host shutdown, reboot, a USB port switched off or a pulled cable keys the radio. No firmware can prevent that. In V1.1 only the radio's own time-out timer limits it.
 - **Operating rule:**
   - VOX OFF in the radio menu.
-  - **TOT short** (radio menu TOT, at most 15 s), so that an unpowered ESP32 can key for at most that long.
+  - **TOT** (radio menu TOT, at most 180 s since the operator's decision of 2026-12-29, [#23](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8175353329); 15 s before), so that an unpowered ESP32 can key for at most that long. The operator sets it on the radio and accepted the larger risk. BORG ends earlier: after 20 s without signal, after 180 s on the host, and after 185 s on the node (ADR-0014 amendments 3 and 4).
   - ESP32 powered first, radio on last; radio off first. **Never unattended:** switch the radio off when nobody watches it.
   - No firmware PTT and no UART TX on IO27 without the operator TX GO (#30) and the guard (#5).
   - These conditions are binding by [ADR-0013](../../docs/adr/0013-k1-adapter-direct-ptt-exception.md).
@@ -56,7 +56,7 @@
 
 **No step of this checklist keys the radio.** Voltmeter and ohmmeter only, never an ammeter or a short on BLAU. **Whenever the radio is on: dummy load on the antenna socket.**
 
-0. **VOX off and TOT at most 15 s.** TOT is the only limit on a transmission caused by a powerless ESP32 (ADR-0013). **VOX off:** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
+0. **VOX off and TOT at most 180 s.** (ADR-0013 amendment of 2026-12-29, #23; 15 s before.) TOT is the only limit on a transmission caused by a powerless ESP32 (ADR-0013). It is the operator's setting on the radio. **VOX off:** In the radio menu, VOX = OFF. GRÜN carries the sound card output: with VOX on, any sound from the host (a system sound, noise, a click at boot) keys the radio without PTT, guard or watchdog. Check again after every reset of the radio.
 
 1. **Continuity (radio off, nothing connected).** Each 2.5 mm and 3.5 mm contact to its wire colour. No two wires shorted; GELB touches nothing.
 2. **Levels (radio on, receiving, dummy load; plug in; breakout and sound card not connected).** Against the 2.5 mm sleeve. Careful with the probes: a slipped probe between BLAU and ground keys the radio.
