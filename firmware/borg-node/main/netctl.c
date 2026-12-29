@@ -69,6 +69,7 @@ bool netctl_peer(struct sockaddr_in *peer, uint32_t *snonce)
 void netctl_link_down(void)
 {
     ptt_net('R');                          /* release; a max or OTA lock stays */
+    ptt_net('E');                          /* and end a clone session (#6) */
     portENTER_CRITICAL(&s_lock);
     s_hboot = 0;
     s_snonce = 0;
@@ -246,6 +247,40 @@ static void ota_task(void *arg)
 
 /* --- control lines --------------------------------------------------------------------- */
 
+static uint32_t s_xseq;
+
+/* Clone mode (#6): bytes from the radio's TXD go signed to the session host:
+   "BORG/1X node= nboot= hboot= snonce= seq= hex= mac=". */
+void netctl_clone_rx(const uint8_t *b, int n)
+{
+    struct sockaddr_in peer;
+    uint32_t sn;
+    uint32_t hb;
+    portENTER_CRITICAL(&s_lock);               /* peer, hboot and snonce of one and the same session */
+    bool ok = s_hboot != 0 && now_ms() < s_peer_until;
+    peer = s_peer;
+    sn = s_snonce;
+    hb = s_hboot;
+    portEXIT_CRITICAL(&s_lock);
+    if (n < 1 || n > 64 || s_sock < 0 || !ok) {
+        return;
+    }
+    char line[300];
+    int rn = snprintf(line, sizeof line, "BORG/1X node=%s nboot=%08lx hboot=%08lx snonce=%08lx seq=%lu hex=",
+                      wifi_node(), (unsigned long)wifi_boot(), (unsigned long)hb, (unsigned long)sn,
+                      (unsigned long)++s_xseq);
+    for (int i = 0; i < n; i++) {
+        rn += snprintf(line + rn, sizeof line - rn, "%02x", b[i]);
+    }
+    uint8_t m[32];
+    hmac((const uint8_t *)line, (size_t)rn, m);
+    rn += snprintf(line + rn, sizeof line - rn, " mac=");
+    for (int i = 0; i < 32; i++) {
+        rn += snprintf(line + rn, sizeof line - rn, "%02x", m[i]);
+    }
+    sendto(s_sock, line, (size_t)rn, 0, (const struct sockaddr *)&peer, sizeof peer);
+}
+
 /* "BORG/1S node= nboot= hboot= snonce= mac=": the answer to an opening sub, and the signed ack
    of every sub in the session (ADR-0019), so a host notices at once when the session is gone. */
 static void session_reply(const struct sockaddr_in *to, uint32_t hboot, uint32_t nonce)
@@ -338,6 +373,26 @@ static void control(char *line, int n, const struct sockaddr_in *from)
         }
     } else if (strcmp(cmd, "ptt_u") == 0 && *args == 0) {
         ptt_net('U');
+    } else if (strcmp(cmd, "cl_on") == 0 && *args == 0) {
+        /* clone mode (#6): only while released and without OTA; PTT stays locked meanwhile */
+        if (!s_ota && !ptt_keyed()) {
+            ptt_net('C');
+        }
+    } else if (strcmp(cmd, "cl_off") == 0 && *args == 0) {
+        ptt_net('E');
+    } else if (strcmp(cmd, "cl_tx") == 0) {
+        unsigned gap;
+        char hx[129] = {0};
+        int au = 0;
+        if (sscanf(args, " gap=%2u hex=%128[0-9a-f]%n", &gap, hx, &au) != 2 || args[au] != 0 || gap > 50 ||
+            strlen(hx) % 2 != 0) {
+            return;
+        }
+        uint8_t b[64];
+        const int nb = (int)strlen(hx) / 2;
+        if (unhex(hx, (size_t)nb, b)) {
+            ptt_clone_tx(b, nb, (int)gap);
+        }
     } else if (strcmp(cmd, "ota") == 0) {
         unsigned port, size;
         char sha[65] = {0};
@@ -347,7 +402,7 @@ static void control(char *line, int n, const struct sockaddr_in *from)
             printf("BORG OTA state=refused reason=args\n");
             return;
         }
-        if (s_ota || ptt_keyed()) {
+        if (s_ota || ptt_keyed() || ptt_clone_active()) {
             printf("BORG OTA state=refused reason=busy\n");
             return;
         }

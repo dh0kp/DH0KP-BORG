@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import collections
+import pathlib
+import queue
+import re
+import sys
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from borg import radio_clone  # noqa: E402
+from borg.node import link as nodelink  # noqa: E402
+from borg.node import telemetry  # noqa: E402
+
+KEY = bytes(range(32))
+
+
+class FakeRadio:
+    """Answers like a UV-5R in clone mode (as CHIRP's uv5r.py expects it); records every write."""
+
+    def __init__(self, answer_magic=b"\x50\xbb\xff\x20\x12\x07\x25", ident12=False):
+        self.magic, self.rx, self.writes, self.state = answer_magic, queue.Queue(), [], []
+        self.ident12, self.stage, self.blocks = ident12, "idle", 0
+
+    def clone_on(self):
+        self.state.append("on")
+
+    def clone_off(self):
+        self.state.append("off")
+
+    def clone_write(self, data, gap_ms=0):
+        self.writes.append((data, gap_ms))
+        out = b""
+        if data == self.magic and self.stage == "idle":
+            out, self.stage = b"\x06", "magic"
+        elif data == b"\x02" and self.stage == "magic":
+            out = (bytes.fromhex("aa01010401300176000dd0dd") if self.ident12
+                   else bytes.fromhex("aa30760400000ddd")[:-1] + b"\xdd")
+            self.stage = "ident"
+        elif data == b"\x06" and self.stage == "ident":
+            out, self.stage = b"\x06", "clone"
+        elif data == b"\x06" and self.stage == "clone":
+            out = b""                                  # a block ack: answered before the next block
+        elif data[:1] == b"S" and self.stage == "clone":
+            blk = bytearray(b"\xff" * 64)
+            if data[1:3] == b"\x1e\xc0":
+                blk[48:62] = b"BFB297\x00\x00\x00\x00\x00\x00\x00\x00"
+            out = (b"\x06" if self.blocks else b"") + b"X" + data[1:4] + bytes(blk)
+            self.blocks += 1
+        for b in out:
+            self.rx.put(b)
+
+    def clone_read(self, n, timeout):
+        out = bytearray()
+        while len(out) < n:
+            try:
+                out.append(self.rx.get_nowait())
+            except queue.Empty:
+                break
+        return bytes(out)
+
+
+class Ident(unittest.TestCase):
+    def test_handshake_reads_ident_and_version_never_writes_memory(self):
+        r = FakeRadio()
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["model"], "uv5r-291")
+        self.assertEqual(res["version"], "BFB297")
+        self.assertEqual(r.state, ["on", "off"])
+        self.assertEqual(r.writes[0], (bytes.fromhex("50bbff20120725"), 10))   # magic byte by byte
+        # read only: no 'W' (write) frame ever
+        self.assertFalse(any(d[:1] == b"W" for d, _ in r.writes))
+
+    def test_older_magic_tried_and_clone_mode_always_ends(self):
+        r = FakeRadio(answer_magic=bytes.fromhex("50bbff0125984d"))
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["model"], "uv5r-orig")
+        silent = FakeRadio(answer_magic=b"never")
+        res = radio_clone.ident(silent, settle=0, retry_s=0)
+        self.assertFalse(res["ok"])
+        self.assertEqual(silent.state, ["on", "off"])
+
+    def test_magics_are_chirps(self):
+        # chirp/drivers/uv5r.py at fcfe966d: UV5R_MODEL_291, UV5R_MODEL_ORIG (review #208)
+        self.assertEqual(dict(radio_clone.MAGICS), {
+            "uv5r-291": b"\x50\xBB\xFF\x20\x12\x07\x25", "uv5r-orig": b"\x50\xBB\xFF\x01\x25\x98\x4D"})
+
+    def test_dummy_block_first_and_twelve_byte_ident(self):
+        r = FakeRadio(ident12=True)
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(bytes.fromhex(res["ident"])), 8)
+        self.assertEqual(res["version"], "BFB297")
+        reads = [d[1:3] for d, _ in r.writes if d[:1] == b"S"]
+        self.assertEqual(reads, [b"\x1e\x80", b"\x1e\xc0"])
+
+    def test_module_has_no_write_frame(self):
+        src = (ROOT / "src/borg/radio_clone.py").read_text()
+        self.assertNotIn("0x57", src)
+        self.assertNotRegex(src, r'b"W')
+
+
+class CloneLines(unittest.TestCase):
+    def _line(self, key=KEY, seq=1, hexdata="06"):
+        body = f"BORG/1X node=borg-8de8ac nboot=0071ad87 hboot=00000005 snonce=0000abcd seq={seq} hex={hexdata}"
+        return telemetry.sign(key, body).encode()
+
+    def test_parse_signed_only(self):
+        m = nodelink.parse_clone(KEY, self._line())
+        self.assertEqual(m["data"], b"\x06")
+        self.assertIsNone(nodelink.parse_clone(bytes(32), self._line()))
+        self.assertIsNone(nodelink.parse_clone(KEY, self._line()[:-2] + b"00"))
+
+
+class Monitor(unittest.TestCase):
+    def test_clone_only_with_flag(self):
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertIn('if not clone or link is None:', src)
+        self.assertIn('"clone": bool(clone and link is not None)', src)
+        self.assertIn('<button id="cid" hidden>', src)
+        unit = (ROOT / "deploy/systemd/borg-monitor.service").read_text()
+        self.assertNotIn("--k1-clone", unit)                          # not released by default (#6)
+
+
+class LinkClone(unittest.TestCase):
+    """accept_clone: seq per node boot, reset with the session (review #208)."""
+
+    def test_seq_restarts_with_a_new_session_after_node_reboot(self):
+        f = nodelink.NodeFinder(KEY, "borg-8de8ac")
+        link = nodelink.NodeLink(KEY, f, bind=("127.0.0.1", 0), hboot=5, auto=False)
+        try:
+            def sess(nboot, snonce):
+                body = f"BORG/1S node=borg-8de8ac nboot={nboot} hboot=00000005 snonce={snonce:08x}"
+                return telemetry.sign(KEY, body).encode()
+
+            def x(nboot, snonce, seq):
+                body = (f"BORG/1X node=borg-8de8ac nboot={nboot} hboot=00000005 snonce={snonce:08x} "
+                        f"seq={seq} hex=06")
+                return telemetry.sign(KEY, body).encode()
+            addr = ("127.0.0.9", 47802)
+            with f._cond:
+                f.nboot, f.addr, f.last_seen = "0071ad87", addr[0], time.monotonic()
+            self.assertTrue(link.accept_session(sess("0071ad87", 0xabcd), addr))
+            self.assertTrue(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))
+            self.assertFalse(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))     # replay
+            # the node reboots: new boot id, its seq starts at 1 again
+            with f._cond:
+                f.nboot = "11111111"
+            with self.assertRaises(OSError):
+                link._session()                     # drops the old session
+            self.assertTrue(link.accept_session(sess("11111111", 0x1234), addr))
+            self.assertTrue(link.accept_clone(x("11111111", 0x1234, 1), addr))
+            self.assertEqual(link.clone_read(2, 0.1), b"\x06\x06")
+        finally:
+            link.close()
+
+    def test_node_log_is_read_under_the_lock(self):
+        f = nodelink.NodeFinder(KEY, "borg-8de8ac")
+        f.note("HOST CLONE x")
+        self.assertEqual(f.log_lines()[0][1], "HOST CLONE x")
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertNotIn("list(link.finder.log)", src)
+        self.assertNotIn("finder.log.append", src)
+
+
+class Firmware(unittest.TestCase):
+    def setUp(self):
+        d = ROOT / "firmware/borg-node/main"
+        self.main = (d / "main.c").read_text()
+        self.net = (d / "netctl.c").read_text()
+
+    def test_clone_tx_only_in_clone_mode_open_drain_ptt_locked(self):
+        self.assertIn("if (!*keyed && !locked && !s_clone)", self.main)      # no keying in clone mode
+        attach = self.main[self.main.index("static void clone_attach"):self.main.index("static void clone_detach")]
+        self.assertEqual(attach.count("gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD)"), 1)   # only before
+        after = attach[attach.index("uart_set_pin"):]
+        self.assertNotIn("gpio_set_direction(", after)     # would route the GPIO back and cut UART TX (review #208)
+        self.assertIn("gpio_od_enable(PTT_GPIO)", after)
+        self.assertLess(attach.index("GPIO_MODE_OUTPUT_OD"), attach.index("uart_set_pin"))
+        self.assertEqual(self.main.count("uart_write_bytes(RXD_UART"), 2)     # both in the clone queue loop
+        loop = self.main[self.main.index("while (s_clone && xQueueReceive(s_cloneq"):]
+        self.assertIn("uart_write_bytes(RXD_UART", loop[:600])
+        self.assertIn('clone_detach("idle")', self.main)
+        self.assertIn("ptt_release(\"clone\", &keyed);", self.main)
+
+    def test_clone_only_signed_in_session_and_ends_on_link_loss(self):
+        self.assertIn('strcmp(cmd, "cl_on") == 0', self.net)
+        on = self.net[self.net.index('strcmp(cmd, "cl_on")'):]
+        self.assertIn("!s_ota && !ptt_keyed()", on[:200])
+        down = self.net[self.net.index("void netctl_link_down"):]
+        self.assertIn("ptt_net('E')", down[:300])
+        self.assertIn("ptt_clone_active()", self.net[self.net.index('"ota") == 0'):][:600])  # no OTA in clone
+
+
+if __name__ == "__main__":
+    unittest.main()

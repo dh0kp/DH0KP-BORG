@@ -39,6 +39,9 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "driver/gpio.h"
+#include "esp_rom_gpio.h"
+#include "esp_private/gpio.h"   /* gpio_od_enable (#6) */
+#include "soc/gpio_sig_map.h"
 #include "driver/uart.h"
 #include <stdarg.h>
 #include <string.h>
@@ -99,7 +102,8 @@ static void report_boot(void)
     esp_partition_iterator_release(it);
 }
 
-/* Receive only: no TX buffer, no TX pin, and nothing ever calls uart_write_bytes. */
+/* Receive on RXD_GPIO. A TX pin exists only in clone mode (#6, clone_attach): then UART1 TX is
+   routed to the PTT pin as open drain; otherwise nothing calls uart_write_bytes. */
 static bool rxd_start(void)
 {
     const uart_config_t cfg = {
@@ -116,7 +120,63 @@ static bool rxd_start(void)
 static volatile bool s_keyed;               /* mirror of keyed in ptt_task, for other tasks */
 static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi control channel */
 
+/* Clone mode (#6): the radio's data input shares BLAU with PTT. For a clone handshake the PTT
+   task hands the pin to UART1 TX as open drain (idle released, the radio's pull-up holds it high;
+   every start bit pulls it low, see hardware/adapters/borg-k1-adapter-v1.1.md). While it runs, PTT
+   is locked; after CLONE_IDLE_MS without a clone command, on cl_off or on link loss the pin goes
+   back to the released PTT output. */
+#define CLONE_IDLE_MS 10000
+typedef struct {
+    uint8_t len, gap_ms;
+    uint8_t b[64];
+} clone_tx_t;
+static QueueHandle_t s_cloneq;
+static volatile bool s_clone;
+static const gpio_config_t s_ptt_io = {
+    .pin_bit_mask = 1ULL << PTT_GPIO, .mode = GPIO_MODE_OUTPUT_OD,
+    .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
+    .intr_type = GPIO_INTR_DISABLE,
+};
+
 bool ptt_keyed(void) { return s_keyed; }
+bool ptt_clone_active(void) { return s_clone; }
+
+bool ptt_clone_tx(const uint8_t *b, int n, int gap_ms)
+{
+    if (!s_clone || s_cloneq == NULL || n < 1 || n > 64 || gap_ms < 0 || gap_ms > 50) {
+        return false;
+    }
+    clone_tx_t m = {.len = (uint8_t)n, .gap_ms = (uint8_t)gap_ms};
+    memcpy(m.b, b, (size_t)n);
+    return xQueueSend(s_cloneq, &m, 0) == pdTRUE;
+}
+
+static void clone_attach(void)
+{
+    gpio_set_level(PTT_GPIO, 1);
+    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* open drain before UART TX takes the pin */
+    uart_set_pin(RXD_UART, PTT_GPIO, RXD_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    /* not gpio_set_direction here: its gpio_output_enable routes the plain GPIO back to the pin
+       (IDF v5.5 gpio.c), and UART TX would never reach BLAU. The OD bit set above survives
+       esp_rom_gpio_connect_out_signal; gpio_od_enable asserts it once more. */
+    gpio_od_enable(PTT_GPIO);
+    uart_flush_input(RXD_UART);
+    s_clone = true;
+}
+
+static void clone_detach(const char *why)
+{
+    uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(200));
+    esp_rom_gpio_connect_out_signal(PTT_GPIO, SIG_GPIO_OUT_IDX, false, false);
+    gpio_set_level(PTT_GPIO, 1);
+    gpio_config(&s_ptt_io);
+    gpio_set_level(PTT_GPIO, 1);
+    s_clone = false;
+    clone_tx_t m;
+    while (xQueueReceive(s_cloneq, &m, 0) == pdTRUE) {
+    }
+    out("BORG CLONE state=off reason=%s", why);
+}
 
 /* Last T audio with a signal, written by the netctl task, read by the PTT task: 32-bit, so the
    access is atomic on Xtensa; compared by unsigned difference (wraps after 49 days). */
@@ -143,7 +203,7 @@ static void ptt_release(const char *why, bool *keyed)
 
 static void ptt_key(bool *keyed, bool locked, int64_t now, int64_t *since, int64_t *last_k, const char *src)
 {
-    if (!*keyed && !locked) {
+    if (!*keyed && !locked && !s_clone) {
         gpio_set_level(PTT_GPIO, 0);
         *keyed = true;
         s_keyed = true;
@@ -156,6 +216,7 @@ static void ptt_key(bool *keyed, bool locked, int64_t now, int64_t *since, int64
 static void ptt_task(void *arg)
 {
     bool by_net = false;               /* the running transmission was keyed over Wi-Fi */
+    int64_t clone_last = 0;
     (void)arg;
     bool keyed = false, locked = false;
     int64_t last_k = 0, since = 0;
@@ -212,7 +273,31 @@ static void ptt_task(void *arg)
             } else if (nc == 'L') {
                 ptt_release("lock", &keyed);
                 locked = true;
+            } else if (nc == 'C' && !s_clone) {
+                ptt_release("clone", &keyed);
+                clone_attach();
+                clone_last = t;
+                out("BORG CLONE state=on idle_ms=%d", CLONE_IDLE_MS);
+            } else if (nc == 'E' && s_clone) {
+                clone_detach("host");
             }
+        }
+        clone_tx_t cm;
+        while (s_clone && xQueueReceive(s_cloneq, &cm, 0) == pdTRUE) {
+            if (cm.gap_ms == 0) {
+                uart_write_bytes(RXD_UART, cm.b, cm.len);
+            } else {
+                for (int i = 0; i < cm.len; i++) {
+                    uart_write_bytes(RXD_UART, &cm.b[i], 1);
+                    uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(20));
+                    vTaskDelay(pdMS_TO_TICKS(cm.gap_ms));
+                }
+            }
+            uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(200));
+            clone_last = esp_timer_get_time() / 1000;
+        }
+        if (s_clone && esp_timer_get_time() / 1000 - clone_last > CLONE_IDLE_MS) {
+            clone_detach("idle");
         }
         int64_t now = esp_timer_get_time() / 1000;
         if (keyed && now - last_k > PTT_WATCHDOG_MS) {
@@ -232,13 +317,9 @@ static bool ptt_start(void)
 {
     /* Level first, then the mode: the PTT pin never drives, it is released from the start. */
     gpio_set_level(PTT_GPIO, 1);
-    const gpio_config_t io = {
-        .pin_bit_mask = 1ULL << PTT_GPIO, .mode = GPIO_MODE_OUTPUT_OD,
-        .pull_up_en = GPIO_PULLUP_DISABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
     s_netq = xQueueCreate(16, 1);
-    return s_netq != NULL && gpio_config(&io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
+    s_cloneq = xQueueCreate(4, sizeof(clone_tx_t));
+    return s_netq != NULL && s_cloneq != NULL && gpio_config(&s_ptt_io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
            uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
            xTaskCreate(ptt_task, "ptt", 6144, NULL, 10, NULL) == pdPASS;
 }
@@ -303,7 +384,11 @@ void app_main(void)
                 snprintf(hex + 2 * i, 3, "%02x", buf[i]);
             }
             hex[2 * got] = 0;
-            out("BORG RXD up_ms=%" PRId64 " len=%d hex=%s", esp_timer_get_time() / 1000, got, hex);
+            if (ptt_clone_active()) {
+                netctl_clone_rx(buf, got);         /* unicast to the session host, signed (#6) */
+            } else {
+                out("BORG RXD up_ms=%" PRId64 " len=%d hex=%s", esp_timer_get_time() / 1000, got, hex);
+            }
         }
     }
 }
