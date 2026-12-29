@@ -86,7 +86,7 @@ Bench builds from the unmerged branch `fix/23-uac-ptx-fifo`, one per step of the
 | 0.6.6 | USB host and UAC driver on core 1, priority 9 | 920 688 | f8a3429c70c2bea1b2be8daedbd222f557ab0e88fcaac8d28bb80a8d1608667b | 854f148a454523030635a17ada41783dbb11f9333f7c8495433e56555ad6a1dc |
 | 0.6.7 | Wi-Fi without modem sleep | 921 072 | 2f23f35b185b33484c96bfa320dc4bf6f230eb5776e18d71ccc64c1c1fa94e39 | fddc316de014edb0170024a6966219d638530cca718ccad14c93dd39294fd81a |
 | 0.6.8 | `PTT_MAX_MS` 185 000 (was 16 000) | 921 072 | 2e979d25b339db1f48086a4038bfd7fe495924ebff26cf9feb0bba585681acb2 | not produced (superseded by 0.6.10) |
-| 0.6.10 | no signal for 25 s releases a Wi-Fi keying (`PTT_NOSIGNAL_MS`) | 921 376 | 15371dac7a3197981352c8efa606f626d556cb35f5e9febef87aaad69dc05ebd | b2dc9ed3ca8ccfad73d9c61edd47713757e4d8278ead8571bad31dc78d1f62bc |
+| 0.6.10 | no signal for 25 s releases a Wi-Fi keying (`PTT_NOSIGNAL_MS`, 32-bit timestamp) | 921 344 | 873e538df801974558f9a78e815e35349f9211929c975f5ad2dd5ba923812eea | 7b1876683606b44b0d15a6be80e47ecbc7a45cdd35f2a06ef46705a1d012d6bc |
 
 **Bench:** 0.6.3 to 0.6.7 went onto BORG-01 (S3) one after the other by OTA over Wi-Fi as the signed files above; with 0.6.3 the operator keyed over the tailnet. These images were unreviewed and unmerged when they ran. Bench logs per version are still to be posted in #23; this record only fixes which files they were. 0.6.8 and 0.6.10 are built and were not put on the node. 0.6.9 is not part of this PR: it is a bench build of the clone-mode branch (#6), on BORG-01 by OTA since 29.12. about 06:30; that PR records it. This is no acceptance.
 
