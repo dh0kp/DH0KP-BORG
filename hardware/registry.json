@@ -48,6 +48,12 @@
       "model": "Waveshare Ethernet/PoE or ESP32 relay",
       "status": "candidate",
       "role": "actuator"
+    },
+    {
+      "id": "BORG-LAB-01",
+      "model": "HANMATEK CO601",
+      "status": "available-unverified",
+      "role": "instrument"
     }
   ]
 }
