@@ -306,7 +306,8 @@ class NodeLink:
     the node (firmware 0.6.2 and later) acks each with the same signed 1S. The session is dropped
     and opened again on a new boot of the node, or when neither an ack nor R audio came for
     SESSION_TIMEOUT_S (the node dropped the session, e.g. after a short Wi-Fi loss; review of
-    #203). With a sound card or without, a live session is never re-opened.
+    #203). With a sound card or without, a live session of a 0.6.2 node is never re-opened;
+    a node with 0.6.1 or older does not ack, so without R audio it is re-opened every 3 s.
     `send("PTT K")`/`send("PTT U")` as the Transmitter expects. "PTT K" without a session
     raises OSError (the Transmitter aborts); "PTT U" without a session is a no-op, because the
     node accepts nothing from us then and its 1000 ms watchdog releases."""
