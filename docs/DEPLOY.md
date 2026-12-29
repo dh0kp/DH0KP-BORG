@@ -26,6 +26,7 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 | Resource | BORG use | Conflict rule |
 |----------|----------|---------------|
 | TCP 8740 on loopback | borg-core API (proposed default) | Preflight checks it is free. If it is taken, choose another port and record it in #24. Never share a port with another lane. |
+| TCP 8073 on loopback | RX monitor page `borg-monitor.service` (#23), published on the tailnet by the operator with `tailscale serve` | Receive only, every request needs the operator's Tailscale login (ADR-0014 amendment). |
 | Other TCP ports | none | No listening sockets beyond loopback |
 | USB / serial | **none** | No device access (`PrivateDevices=yes`, `DevicePolicy=closed`). Boards only through the shared lab allocation (exclusive lease with owner, expiry and STOP) and only for provisioning and recovery. Never by `ttyUSB` number. |
 | RF / PTT / actuators | none | The core has no output. TX and motion stay with the node's local guard and hardware interlocks. |
@@ -47,3 +48,11 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 - [ ] Repo side: ADR, plan, preflight, unit template, budget, matrix (this document, ADR-0004), done once reviewed and merged
 - [ ] Host side after GO: both lanes in parallel under separate identities; restarting or stopping one service does not affect the other; resource protection measured
 - [ ] USB exclusivity incl. competing-access test and STOP; autonomous ESP32 agents without USB: **awaiting bench evidence**
+
+## RX monitor page as a service (#23)
+`deploy/systemd/borg-monitor.service` keeps the receive-only monitor page for a Wi-Fi node running, also across reboots. The operator installs it; the lane has no root rights.
+1. `/etc/borg/monitor.env` (mode 0644, no secret in it) with `BORG_NODE=`, `BORG_TAILNET=` (MagicDNS name of the host) and `BORG_TAILNET_LOGIN=` (the operator's Tailscale login). The node key stays in the runtime account's `~/.config/borg/node.key`.
+2. Fill in `@RUNTIME_USER@` and `@PREFIX@`, install the unit to `/etc/systemd/system/`, then `systemctl daemon-reload` and `systemctl enable --now borg-monitor`.
+3. `tailscale serve --bg 8073` (once; Funnel stays off). Check: `journalctl -u borg-monitor -n 20`.
+4. Remove: `systemctl disable --now borg-monitor`, `tailscale serve --https=443 off`, delete the unit and `/etc/borg/monitor.env`.
+The service runs the checked-out tree: after a merge, `systemctl restart borg-monitor`.

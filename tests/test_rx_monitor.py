@@ -377,6 +377,78 @@ class WebTests(unittest.TestCase):
                     self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
                 c.close()
 
+    def test_tailnet_needs_the_operator_login(self):
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), None,
+                                                                 ("station.tail0.ts.net", "op@example.org")))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        good = {"Host": "station.tail0.ts.net", "Tailscale-User-Login": "op@example.org"}
+        for method, h, code in (("GET", good, 200),
+                                ("GET", {**good, "Host": f"127.0.0.1:{port}"}, 200),   # proxy rewrote Host
+                                ("GET", {**good, "Tailscale-User-Login": "other@example.org"}, 403),
+                                ("GET", {"Host": "station.tail0.ts.net"}, 403),        # tagged device, no login
+                                ("GET", {"Host": f"127.0.0.1:{port}"}, 403),           # no login at all
+                                ("GET", {**good, "Host": "evil.example"}, 403),
+                                ("POST", {**good, "X-BORG-TX": "1"}, 403)):            # never TX
+            with self.subTest(method=method, h=h):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, "/status" if method == "GET" else "/tx/stop", body=b"" if method == "POST" else None,
+                          headers=h)
+                self.assertEqual(c.getresponse().status, code)
+                c.close()
+
+    def test_node_reconnect_keeps_the_link(self):
+        # review of #204: a timeout must not close the shared link, audio later must come through
+        import queue as _q
+        from borg.audio.reconnect import Reconnecting
+        from borg.node import link as NL
+
+        class FakeLink:
+            def __init__(self):
+                self.audio, self.audio_drops, self.closed = _q.Queue(), 0, False
+                self.finder = type("F", (), {"node": "borg-000000"})()
+
+            def close(self):
+                self.closed = True
+
+        fl = FakeLink()
+        src = Reconnecting(lambda: NL.NodeAudioSource(fl, timeout=0.05, owns_link=False), min_delay_s=0.01,
+                           max_delay_s=0.02, log=lambda m: None)
+        threading.Timer(0.3, lambda: fl.audio.put(((1, 2), 1, b"\x01\x00" * 480))).start()
+        deadline = time.time() + 5
+        got = None
+        while time.time() < deadline:
+            try:
+                got = src.read()
+                break
+            except OSError:
+                continue
+        self.assertEqual(got, b"\x01\x00" * 480)
+        self.assertFalse(fl.closed)
+        self.assertTrue(NL.NodeAudioSource(fl).owns_link)            # default unchanged
+
+    def test_monitor_unit_is_receive_only_and_hardened(self):
+        unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
+        start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        self.assertNotIn("--tx", start)
+        for k in ("--tailnet ${BORG_TAILNET}", "--tailnet-login ${BORG_TAILNET_LOGIN}", "--reconnect"):
+            self.assertIn(k, start)
+        for k in ("NoNewPrivileges=yes", "PrivateDevices=yes", "DevicePolicy=closed", "ProtectSystem=strict",
+                  "ProtectHome=read-only", "CapabilityBoundingSet=\n"):
+            self.assertIn(k, unit + "\n")
+        self.assertNotRegex(unit.replace("127.0.0.1", ""), r"@[a-z0-9.-]+\.[a-z]{2,}|ts\.net|\d+\.\d+\.\d+\.\d+")   # no login, name, IP
+
+    def test_tailnet_is_receive_only(self):
+        with self.assertRaises(ValueError):
+            M.handler(M.Hub(M.TestTone()), object(), ("n", "l"))
+        for argv in (["--test-tone", "--tailnet", "n"], ["--test-tone", "--tailnet-login", "l"],
+                     ["--node", "borg-000000", "--tx-node", "--tailnet", "n", "--tailnet-login", "l"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                M.main(argv)
+
     def test_page_has_switchable_notch_filter(self):
         page = M.PAGE
         self.assertIn("NOTCH=1000", page)

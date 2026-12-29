@@ -24,3 +24,12 @@ Status: accepted by the operator (dh0kp), 2026-12-26 ([TX GO, #30](https://githu
   - A host failure that removes the ESP32's power (ADR-0013).
   - Any local process or user on the host can key with `curl -H 'X-BORG-TX: 1'` on 127.0.0.1 (no `Origin` header). The checks keep out other web pages, not other local programs. Accepted for the supervised test; a per-session token on the page is possible if the host gets more users.
 - **Ending the exception:** the path moves under `TxGuard` (local authorization, link watchdog) as soon as #5 is built; then this ADR is superseded.
+
+## Amendment 2026-12-29: receive-only page over the tailnet (#23)
+
+The operator asked to open the monitor page over Tailscale, identified by their Tailscale login, instead of restarting it locally for each session.
+- `rx_monitor.py --tailnet NAME --tailnet-login LOGIN` still binds to 127.0.0.1 only. The operator publishes the port on the tailnet with `tailscale serve`; that is a host change only the operator makes. Funnel stays off.
+- In this mode every request must carry `Tailscale-User-Login` equal to LOGIN. `tailscale serve` sets this header for tailnet users and drops one sent by the client. A Host of NAME or loopback is accepted. Anything else gets 403, including tagged devices without a user login.
+- **Receive only.** Every POST is refused, and `--tailnet` together with `--tx-serial` or `--tx-node` is a start error. TX stays as decided above: only from 127.0.0.1, every press a GO. Keying over the tailnet would need its own decision.
+- As before, a local process on the host can forge the header. Its exposure is the same as the existing loopback page (receive only).
+- `--reconnect` now also works with `--node`: if no audio comes (no sound card, Wi-Fi gone), the page waits on the same link, which keeps its session, instead of exiting. The link is not closed between attempts (review of #204).
