@@ -27,6 +27,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     rx = Receiver(bytes.fromhex(pathlib.Path(a.key_file).expanduser().read_text().strip()))
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # next to borg-monitor (#23): both get the broadcast
     s.bind(("", a.port))
     s.settimeout(1.0)
     end = time.monotonic() + a.seconds if a.seconds else None
