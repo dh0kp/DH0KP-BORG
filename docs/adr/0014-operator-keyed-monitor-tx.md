@@ -42,3 +42,10 @@ Operator decision of 29.12.2026, recorded in #17 (https://github.com/dh0kp/DH0KP
 - **The gate is enforced:** `--tailnet-tx` refuses to start, and every TX POST except `/tx/stop` gets 403, unless `release_gates.check("remote", "hf-tx")` is open at that moment. A closed, missing or broken register therefore stops keying at once, and releasing still works. TX POSTs need the Host of NAME; loopback Hosts are refused.
 - **Scope:** The register entry is narrower than the decision in #17 ("every remote path"). It covers the tailnet page with login check. Other remote paths need their own review.
 - **Unchanged:** Every press is the operator's GO, as is the operator's responsibility for the transmission. The node's local guards also stay: PTT watchdog 1 s, at most 16 s, release on link loss, no keying during OTA. A network failure never keys.
+
+## Amendment 2026-12-29 (3): longer transmissions, 1750 Hz held (#23)
+
+Operator decision of 29.12.2026 in the lane chat, after the first keying of BORG-01 over the tailnet: „1750 Hertz … nicht 5 Sekunden, … einen Tastendruck haben wie beim Sprechen“, and „wenn ich wirklich auf die Taste drücke, dann möchte ich so lange sprechen können, wie ich will … mindestens 1 Minute“.
+- **1750 Hz:** The tone now sounds while its button is held, like the talk button. The page sends it as voice audio of its own press. Release, blur and a hidden tab stop it, exactly as for the talk button. The fixed burst of `/tx/tone` stays for the API.
+- **Maximum:** The host ends a transmission after 180 s (`VOICE_MAX_S`) and then needs a new press. From firmware 0.6.8 the node releases after 185 s (`PTT_MAX_MS`), so the host's limit comes first. The watchdog stays at 1 s, as do release on link loss and the single GO for every press.
+- **Radio TOT:** Condition 2 asked for at most 15 s. For longer transmissions the operator raises the radio's TOT himself. That is his setting on the radio, not BORG's.

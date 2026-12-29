@@ -3,18 +3,20 @@
 """Operator-keyed transmitter for the RX/TX monitor (#30, K1 adapter V1.1).
 
 Operator decision 2026-12-26 (#30): "every press = GO". Only an operator's
-press on the page keys: a 1750 Hz tone burst of fixed length, or voice for as
-long as the talk button is held. Nothing here keys on its own.
+press on the page keys: voice, or the 1750 Hz tone, for as long as its button is
+held (the page sends the tone as audio, operator 2026-12-29, #23); the fixed tone
+burst of /tx/tone stays for the API. Nothing here keys on its own.
 
 Safety, in layers:
 - **Firmware** (firmware/borg-node): GPIO27 open-drain, released at boot and
-  reset; releases after 1 s without "PTT K" and after 16 s in any case.
+  reset; releases after 1 s without "PTT K" and after 185 s in any case (0.6.8).
 - **Here:** "PTT K" only while a transmission runs, every KEEPALIVE_S. Voice
   ends when the browser sends no audio for VOICE_SILENCE_S (tab closed, link
   lost, button released without a stop) and after VOICE_MAX_S; after the
   maximum the transmitter stays locked until the operator releases the button.
   Any error ends the transmission and sends "PTT U".
-- **Radio:** TOT at most 15 s (ADR-0013).
+- **Radio:** its own TOT (ADR-0013 asked for 15 s; for 1 min and more the operator
+  raises it on the radio).
 Not covered: a host failure that removes the ESP32's power (ADR-0013).
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ KEEPALIVE_S = 0.2
 KEYUP_S = 0.25                  # silence after keying, so the radio is on air before audio
 TONE_HZ, TONE_S = 1750, 5.0
 VOICE_SILENCE_S = 0.6
-VOICE_MAX_S = 15.0
+VOICE_MAX_S = 180.0             # operator 2026-12-29 (#23): at least 1 min; node ends at 185 s
 LEVEL_MIN_DB, LEVEL_MAX_DB = -60.0, -6.0
 MAX_QUEUE_S = 1.0
 

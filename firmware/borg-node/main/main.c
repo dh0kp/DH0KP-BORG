@@ -59,7 +59,7 @@
 #define RXD_CHUNK 32
 #define PTT_GPIO CONFIG_BORG_PTT_GPIO  /* 27 classic, 17 on the S3 (#23) */
 #define PTT_WATCHDOG_MS 1000
-#define PTT_MAX_MS 16000
+#define PTT_MAX_MS 185000      /* operator 2026-12-29 (#23): speak at least 1 min; host ends at 180 s */
 #define PTT_TICK_MS 20
 #define CON_UART UART_NUM_0
 

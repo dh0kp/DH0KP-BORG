@@ -237,7 +237,11 @@ class HttpTests(unittest.TestCase):
         for ev in ("'pointerup'", "'pointercancel'", "'pointerleave'", "'blur'", "visibilitychange"):
             self.assertIn(ev, page)
         self.assertIn("'X-BORG-TX':'1'", page)
-        self.assertIn("1750 Hz (5 s)", page)
+        self.assertIn("1750 Hz (halten)", page)
+        for ev in ("t1750.addEventListener('pointerdown',tdown)", "'pointerleave'].forEach(t=>t1750.addEventListener(t,tup))",
+                   "if(document.hidden)tup();", "post('/tx/stop?press='+press);};\nt1750"):
+            self.assertIn(ev, page)                                  # the tone stops on every release
+        self.assertNotIn("t1750.onclick", page)
         self.assertIn('id="txf" type="checkbox" checked', page)   # TX filter on by default
         self.assertIn("if(!mute.checked)", page)
 
@@ -254,7 +258,7 @@ class FirmwareTests(unittest.TestCase):
         self.assertIn("GPIO_MODE_OUTPUT_OD", src)
         self.assertNotRegex(src, r"GPIO_MODE_OUTPUT[^_]|GPIO_MODE_INPUT_OUTPUT[^_]")
         self.assertEqual(int(re.search(r"#define PTT_WATCHDOG_MS (\d+)", src).group(1)), 1000)
-        self.assertLessEqual(int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1)), 16000)
+        self.assertLessEqual(int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1)), 185000)   # #23, 29.12.
         self.assertLess(src.index("gpio_set_level(PTT_GPIO, 1);"), src.index("gpio_config(&io)"))
         self.assertNotIn("esp_wifi", src)
 
