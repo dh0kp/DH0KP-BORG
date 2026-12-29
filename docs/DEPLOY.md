@@ -56,3 +56,4 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 3. `tailscale serve --bg 8073` (once; Funnel stays off). Check: `journalctl -u borg-monitor -n 20`.
 4. Remove: `systemctl disable --now borg-monitor`, `tailscale serve --https=443 off`, delete the unit and `/etc/borg/monitor.env`.
 The service runs the checked-out tree: after a merge, `systemctl restart borg-monitor`.
+TX from the tailnet page (operator decision 2026-12-29, ADR-0014 amendment 2): add `BORG_TX=--tx-node --tailnet-tx` to `/etc/borg/monitor.env`, then `systemctl restart borg-monitor`. Remove the line to go back to receive only.

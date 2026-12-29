@@ -433,13 +433,111 @@ class WebTests(unittest.TestCase):
     def test_monitor_unit_is_receive_only_and_hardened(self):
         unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
         start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
-        self.assertNotIn("--tx", start)
+        self.assertNotIn("--tx", start)                               # TX only through BORG_TX
+        self.assertIn("Environment=BORG_TX=\n", unit)                # default: receive only
         for k in ("--tailnet ${BORG_TAILNET}", "--tailnet-login ${BORG_TAILNET_LOGIN}", "--reconnect"):
             self.assertIn(k, start)
         for k in ("NoNewPrivileges=yes", "PrivateDevices=yes", "DevicePolicy=closed", "ProtectSystem=strict",
                   "ProtectHome=read-only", "CapabilityBoundingSet=\n"):
             self.assertIn(k, unit + "\n")
         self.assertNotRegex(unit.replace("127.0.0.1", ""), r"@[a-z0-9.-]+\.[a-z]{2,}|ts\.net|\d+\.\d+\.\d+\.\d+")   # no login, name, IP
+
+    def test_tailnet_tx_only_with_flag_login_and_origin(self):
+        # operator decision 2026-12-29 (#23): keying from the page on the tailnet
+        class Tx:
+            status = {"state": "idle"}
+
+            def __init__(self):
+                self.calls = []
+
+            def stop(self, press):
+                self.calls.append(("stop", press))
+
+        tx = Tx()
+        name, login = "station.tail0.ts.net", "op@example.org"
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, (name, login), True))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        good = {"Host": name, "Tailscale-User-Login": login, "X-BORG-TX": "1", "Origin": f"https://{name}"}
+        for h, code in ((good, 200),
+                        ({**good, "Tailscale-User-Login": "other@example.org"}, 403),
+                        ({k: v for k, v in good.items() if k != "Tailscale-User-Login"}, 403),
+                        ({**good, "Origin": "https://evil.example"}, 403),
+                        ({k: v for k, v in good.items() if k != "Origin"}, 403),
+                        ({**good, "X-BORG-TX": "0"}, 403)):
+            with self.subTest(h=h):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("POST", "/tx/stop?press=1", body=b"", headers=h)
+                self.assertEqual(c.getresponse().status, code)
+                c.close()
+        self.assertEqual(tx.calls, [("stop", 1)])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            M.main(["--test-tone", "--tailnet", name, "--tailnet-login", login, "--tailnet-tx"])   # no TX option
+
+    def test_unit_command_line_with_borg_tx_parses(self):
+        # review of #205: the unit's ExecStart with BORG_TX set must get past every argument check
+        unit = (ROOT / "deploy" / "systemd" / "borg-monitor.service").read_text()
+        start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        argv = start.split("rx_monitor.py", 1)[1].split()
+        env = {"${BORG_NODE}": "borg-000000", "${BORG_TAILNET}": "station.tail0.ts.net",
+               "${BORG_TAILNET_LOGIN}": "op@example.org"}
+        for tx in ([], ["--tx-node", "--tailnet-tx"]):
+            args = [env.get(x, x) for x in argv if x != "$BORG_TX"] + tx + ["--key-file", "/nonexistent/key"]
+            err = io.StringIO()
+            with self.subTest(tx=tx), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                M.main(args)
+            self.assertIn("--node:", err.getvalue())          # stopped only at the missing key file
+
+    def test_tailnet_tx_enforces_the_release_gate(self):
+        # review of #205: a closed, missing or broken register stops keying at once, stop stays possible
+        from unittest import mock
+        from borg import release_gates as rg
+
+        class Tx:
+            status = {"state": "idle"}
+
+            def __init__(self):
+                self.calls = []
+
+            def stop(self, press):
+                self.calls.append(("stop", press))
+
+            def start_tone(self, level):
+                self.calls.append(("tone", level))
+                return True
+
+        tx = Tx()
+        name, login = "station.tail0.ts.net", "op@example.org"
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, (name, login), True))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        good = {"Host": name, "Tailscale-User-Login": login, "X-BORG-TX": "1", "Origin": f"https://{name}"}
+
+        def post(path, h=good):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("POST", path, body=b"", headers=h)
+            code = c.getresponse().status
+            c.close()
+            return code
+
+        self.assertEqual(post("/tx/tone?level=-20"), 200)                       # shipped register: open
+        self.assertEqual(post("/tx/tone?level=-20", {**good, "Host": f"127.0.0.1:{port}"}), 403)  # TX: name only
+        closed = rg.check("remote", "hf-tx", {})                                  # broken register: closed
+        self.assertFalse(closed.open)
+        with mock.patch.object(M.release_gates, "check", return_value=closed):
+            self.assertEqual(post("/tx/tone?level=-20"), 403)
+            self.assertEqual(post("/tx/stop?press=2"), 200)                       # releasing always works
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                M.main(["--node", "borg-000000", "--tx-node", "--tailnet", name, "--tailnet-login", login,
+                        "--tailnet-tx", "--key-file", "/nonexistent/key"])
+            self.assertIn("release gate remote/hf-tx", err.getvalue())
+        self.assertEqual(tx.calls, [("tone", -20.0), ("stop", 2)])
 
     def test_tailnet_is_receive_only(self):
         with self.assertRaises(ValueError):
