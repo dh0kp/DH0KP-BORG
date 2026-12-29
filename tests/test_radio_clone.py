@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import collections
+import json
 import pathlib
 import queue
 import re
@@ -179,12 +180,72 @@ class Image(unittest.TestCase):
             self.assertEqual(os.stat(p.parent).st_mode & 0o777, 0o700)
             self.assertIn(res["sha256"][:8], p.name)
 
-    def test_monitor_gates_image_like_ident(self):
-        src = (ROOT / "tools/rx_monitor.py").read_text()
-        part = src[src.index('elif path == "/radio/image":'):src.index('elif path == "/radio/ident":')]
-        self.assertIn("if not clone or link is None:", part)
-        self.assertIn("_clone_lock.acquire(blocking=False)", part)
-        self.assertIn('if k not in ("image", "steps")', part)          # the image never goes to the page
+    def test_monitor_handler_gates_and_stores(self):
+        # a real handler (review #209): 403 without --k1-clone, 409 while transmitting, 200 and a file
+        import http.client
+        import importlib.util
+        import tempfile
+        import threading
+        spec = importlib.util.spec_from_file_location("rx_monitor_clone", ROOT / "tools" / "rx_monitor.py")
+        M = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(M)
+        from borg import radio_tx as T
+
+        class Finder:
+            def __init__(self):
+                self.lines = []
+
+            def note(self, t):
+                self.lines.append(t)
+
+            def log_lines(self):
+                return list(self.lines)
+
+        class PttLink:
+            def __init__(self):
+                self.sent = []
+
+            def send(self, line):
+                self.sent.append(line)
+
+        radio = FakeRadio()
+        radio.finder = Finder()
+        tx = T.Transmitter(PttLink(), lambda: None)
+
+        def serve(clone):
+            srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, link=radio,
+                                                                      clone=clone))
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            return srv.server_address[1]
+
+        def post(port):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request("POST", "/radio/image", body=b"", headers={"X-BORG-TX": "1"})
+            r = c.getresponse()
+            body = r.read()
+            c.close()
+            return r.status, body
+
+        with tempfile.TemporaryDirectory() as d:
+            saved_dir, saved_retry = M.IMAGE_DIR, radio_clone.RETRY_S
+            M.IMAGE_DIR, radio_clone.RETRY_S = pathlib.Path(d) / "imgs", 0
+            self.addCleanup(setattr, M, "IMAGE_DIR", saved_dir)
+            self.addCleanup(setattr, radio_clone, "RETRY_S", saved_retry)
+            self.assertEqual(post(serve(False))[0], 403)
+            self.assertEqual(radio.writes, [])                     # nothing sent to the radio
+            on = serve(True)
+            tx.mode = "voice"                                       # a transmission is running
+            self.assertEqual(post(on)[0], 409)
+            self.assertEqual(radio.writes, [])
+            tx.mode = None
+            status, body = post(on)
+            self.assertEqual(status, 200, body)
+            res = json.loads(body)
+            self.assertNotIn("image", res)
+            self.assertEqual(len((pathlib.Path(d) / "imgs" / res["file"]).read_bytes()), 0x1948)
 
 
 class LinkClone(unittest.TestCase):
