@@ -46,8 +46,7 @@ ALIVE_S = 6.0                       # heartbeat every 2 s: three missed ones = n
 AUDIO_TIMEOUT_S = 3.0
 MAX_GAP_PACKETS = 100               # at most 1 s of silence is filled per gap
 SINK_LEAD_S = 0.04
-SESSION_TIMEOUT_S = 3.0             # R audio stopped for this long while subscribed: re-open
-TELEMETRY_GAP_S = 5.0               # a gap this long in the node's telemetry: its session may be gone
+SESSION_TIMEOUT_S = 3.0             # no 1S ack (and no R) for this long while subscribed: re-open
 OPEN_GRACE_S = 2.0                  # a 1S this soon after our opening sub replaces the nonce
 
 _NODE = re.compile(r"borg-[0-9a-f]{6}")
@@ -159,7 +158,10 @@ class ControlAcceptor:
         if m["snonce"] != self.snonce or m["hboot"] != self.hboot or m["seq"] <= self.last_seq:
             return None
         self.last_seq = m["seq"]
-        if m["cmd"] == "ptt_k" and not m["args"]:
+        if m["cmd"] == "sub" and not m["args"]:
+            # firmware 0.6.2: every sub in the session is acked with the same signed 1S
+            self.reply = session_reply(self.key, self.node, self.nboot, self.hboot, self.snonce)
+        elif m["cmd"] == "ptt_k" and not m["args"]:
             if not self.ota:
                 self.keyed = True
         elif m["cmd"] == "ptt_u" and not m["args"]:
@@ -300,11 +302,11 @@ class NodeLink:
     """One UDP socket to the node: signed control lines out, 1S and R audio in, T audio out.
 
     Opens a session (sub with snonce 0) until the node's signed 1S arrives, then signs every
-    line and T datagram with that snonce. The session is dropped and opened again on a new boot
-    of the node, when R audio that was flowing in this session stops for SESSION_TIMEOUT_S, or
-    after a gap of TELEMETRY_GAP_S in the node's telemetry (its Wi-Fi went down, which ends its
-    session). Without a sound card no R audio ever comes: that alone never re-opens (bench
-    2026-12-29, #23: it re-opened every 3 s and would have cut every transmission).
+    line and T datagram with that snonce. While subscribed, a sub goes out every SUB_EVERY_S and
+    the node (firmware 0.6.2 and later) acks each with the same signed 1S. The session is dropped
+    and opened again on a new boot of the node, or when neither an ack nor R audio came for
+    SESSION_TIMEOUT_S (the node dropped the session, e.g. after a short Wi-Fi loss; review of
+    #203). With a sound card or without, a live session is never re-opened.
     `send("PTT K")`/`send("PTT U")` as the Transmitter expects. "PTT K" without a session
     raises OSError (the Transmitter aborts); "PTT U" without a session is a no-op, because the
     node accepts nothing from us then and its 1000 ms watchdog releases."""
@@ -328,8 +330,9 @@ class NodeLink:
         self.snonce = None                      # node-drawn nonce of the current session
         self._s_nboot = None                    # boot the session belongs to
         self._opened_at = None                  # when the last opening sub went out
-        self._last_rx = 0.0                     # last valid 1S or R
-        self._tl_seen = None                    # the finder's last_seen at the previous tick
+        self._last_rx = 0.0                     # last valid 1S (opening or ack) or R
+        self.acks = 0
+        self._dropped = []                      # nonces of sessions this link dropped
         self._seq = 0
         self._t_seq = 0
         self._r_last = 0
@@ -368,6 +371,9 @@ class NodeLink:
             return ip, nboot, self.snonce
 
     def _drop_locked(self):
+        if self.snonce is not None:
+            self._dropped.append(self.snonce)     # a late ack of it must never re-open it
+            del self._dropped[:-8]
         self.snonce, self._s_nboot, self._seq, self._t_seq, self._r_last = None, None, 0, 0, 0
         self._wake.set()
 
@@ -438,9 +444,13 @@ class NodeLink:
             return False
         with self._cond:
             now = self.clock()
+            if self.snonce is not None and m["snonce"] == self.snonce:
+                self._last_rx = now           # ack of a sub in this session: it is alive
+                self.acks += 1
+                return True
             awaiting = self.snonce is None
             fresh = self._opened_at is not None and now - self._opened_at <= OPEN_GRACE_S
-            if not (awaiting or fresh) or m["snonce"] == self.snonce:
+            if not (awaiting or fresh) or m["snonce"] in self._dropped:
                 self.rejected += 1
                 return False
             self.snonce, self._s_nboot = m["snonce"], m["nboot"]
@@ -489,15 +499,10 @@ class NodeLink:
         if cur is None:
             return
         with self._lock:
-            seen, prev = self.finder.last_seen, self._tl_seen
-            self._tl_seen = seen
-            gap = (seen is not None and prev is not None and seen - prev > TELEMETRY_GAP_S) or \
-                  (seen is not None and self.clock() - seen > TELEMETRY_GAP_S)
-            r_stopped = (self.want_audio and self._r_last > 0
-                         and self.clock() - self._last_rx > SESSION_TIMEOUT_S)
             if self.snonce is not None and self._s_nboot != cur[1]:
                 self._drop_locked()
-            elif self.snonce is not None and (r_stopped or gap):
+            elif (self.snonce is not None and self.want_audio
+                  and self.clock() - self._last_rx > SESSION_TIMEOUT_S):
                 # Release first with the old session (harmless if the node already dropped it).
                 try:
                     self._seq += 1
