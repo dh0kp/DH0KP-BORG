@@ -58,8 +58,9 @@ def main(argv=None) -> int:
     ap.add_argument("--port", required=True)
     ap.add_argument("--key-file", default=str(pathlib.Path.home() / ".config/borg/node.key"))
     ap.add_argument("--open", action="store_true", help="open network without passphrase (asked for explicitly, ADR-0015)")
-    ap.add_argument("--baud", type=int, choices=(115200, 921600), default=921600,
-                    help="console rate: 921600 from firmware 0.7.0 (ADR-0019 amendment 3), 115200 before")
+    ap.add_argument("--baud", choices=("auto", "115200", "921600"), default="auto",
+                    help="console rate: auto tries 921600 (firmware 0.7.0 and later, ADR-0019 amendment 3), "
+                         "then 115200")
     ap.add_argument("--clear", action="store_true", help="factory reset: erase the whole NVS partition of the node (Wi-Fi settings and key)")
     a = ap.parse_args(argv)
     if a.clear:
@@ -78,7 +79,7 @@ def main(argv=None) -> int:
             print("Offenes WLAN: Telemetrie ist für alle im Netz lesbar (signiert, nicht verschlüsselt).")
         line = prov_line(ssid, psk, load_or_create_key(pathlib.Path(a.key_file).expanduser()), open_net=a.open)
         del psk
-    link = SerialLink(a.port, baud=a.baud)
+    link = SerialLink.auto(a.port) if a.baud == "auto" else SerialLink(a.port, baud=int(a.baud))
     # Opening the port can reset the board (DTR/RTS on the S3's CH343 bridge, bench 2026-12-29):
     # a line sent during the boot is lost. Wait for the PTT task's start line, at most 4 s.
     boot_end = time.monotonic() + 4

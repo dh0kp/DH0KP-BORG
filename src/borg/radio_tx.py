@@ -111,6 +111,20 @@ class SerialLink:
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
 
+    @classmethod
+    def auto(cls, path: str, wait_s: float = 2.0, sleep=time.sleep, clock=time.monotonic):
+        """ADR-0019 amendment 3: try 921 600 baud; without a line starting with "BORG " within
+        wait_s, reopen at 115 200 for firmware before 0.7.0. The node prints a heartbeat every 2 s,
+        and a reset by the opening prints its boot lines, so a live node answers in time."""
+        link = cls(path, baud=921600)
+        end = clock() + wait_s
+        while clock() < end:
+            if link.lines:
+                return link
+            sleep(0.05)
+        link.close()
+        return cls(path, baud=115200)
+
     def send(self, line: str):
         self.write_raw((line + "\n").encode())
 

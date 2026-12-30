@@ -193,6 +193,35 @@ class Link(unittest.TestCase):
 
 
 class SerialBaud(unittest.TestCase):
+    def test_auto_keeps_921600_when_the_node_answers_else_115200(self):
+        from borg import radio_tx
+        from unittest import mock
+        made = []
+
+        class Fake:
+            def __init__(self, path, baud=115200):
+                self.baud, self.lines, self.closed = baud, [], False
+                if baud == answering:
+                    self.lines.append("BORG HB n=1")
+                made.append(self)
+
+            def close(self):
+                self.closed = True
+
+        t = [0.0]
+
+        def sleep(s):
+            t[0] += s
+        for answering, want in ((921600, [921600]), (115200, [921600, 115200]), (None, [921600, 115200])):
+            made.clear()
+            t[0] = 0.0
+            with mock.patch.object(radio_tx.SerialLink, "__init__", Fake.__init__), \
+                    mock.patch.object(radio_tx.SerialLink, "close", Fake.close, create=True):
+                link = radio_tx.SerialLink.auto("/dev/x", sleep=sleep, clock=lambda: t[0])
+            self.assertEqual([m.baud for m in made], want)
+            self.assertEqual(link.baud, want[-1])
+            self.assertTrue(all(m.closed for m in made[:-1]))   # the 921600 try is given back
+
     def test_serial_link_opens_at_921600_and_writes_frames_whole(self):
         import os
         import termios
