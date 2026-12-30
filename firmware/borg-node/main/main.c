@@ -164,8 +164,8 @@ static void clone_attach(void)
     s_clone = true;
 }
 
-/* Bytes of the current clone session (#6): written by the PTT task (tx) and the RXD task (rx),
-   one writer each, 32-bit; reported when clone mode ends. */
+/* Bytes of the current clone session (#6): tx = accepted by the UART driver (not proof they reached
+   the pin), rx = received; one writer each, 32-bit; reported when clone mode ends. */
 static volatile uint32_t s_clone_tx, s_clone_rx;
 
 static void clone_detach(const char *why)
@@ -312,7 +312,7 @@ static void ptt_task(void *arg)
         int64_t now = esp_timer_get_time() / 1000;
         if (keyed && now - last_k > PTT_WATCHDOG_MS) {
             /* latched like max/nosignal (#23): a K arriving after a network gap must not key
-               again; only a release (U) or a new press after it unlocks */
+               again; only U over the net or PTT U on USB unlocks it */
             ptt_release("watchdog", &keyed);
             locked = true;
         } else if (keyed && now - since > PTT_MAX_MS) {

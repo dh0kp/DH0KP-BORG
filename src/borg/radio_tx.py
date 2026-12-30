@@ -30,8 +30,8 @@ import array
 import collections
 import math
 import os
-import termios
 import sys
+import termios
 import threading
 import time
 
@@ -158,7 +158,7 @@ class Transmitter:
         self.link, self.sink_factory, self.clock = link, sink_factory, clock
         self._lock = threading.Lock()
         self.log = log or (lambda m: print(m, file=sys.stderr, flush=True))
-        self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls), see _run
+        self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
         self.mode = None              # None, "tone", "voice"
         self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
         self.last_reason = None
@@ -230,6 +230,7 @@ class Transmitter:
 
     def _begin(self, mode):
         self.mode, self.started, self.last_reason = mode, self.clock(), None
+        self.k_gaps, self.max_k_gap = 0, 0.0    # counted per transmission
         self._stop.clear()
         self._audio.clear()
         self._last_audio = self._last_signal = self.clock()

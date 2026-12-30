@@ -103,7 +103,13 @@ class TxTests(unittest.TestCase):
         self.assertGreater(tx.status["max_k_gap_s"], 0.5)
         self.assertEqual(len(logs), 1)
         self.assertIn("host stalled", logs[0])
-        self.assertEqual(self.tx.status["k_gaps"], 0)     # a normal run counts none
+        self.tx.start_tone(-20)                              # a normal run counts none
+        self.assertTrue(wait_idle(self.tx))
+        self.assertIn("PTT K", self.link.lines())
+        self.assertEqual(self.tx.status["k_gaps"], 0)
+        tx.start_tone(-20)                                   # and the count is per transmission
+        self.assertTrue(wait_idle(tx))
+        self.assertEqual(tx.status["k_gaps"], 1)
 
     def test_node_watchdog_release_is_latched(self):
         # #23: after a network gap the node released; a late K must not key it again (only U unlocks)
