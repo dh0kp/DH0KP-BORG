@@ -243,6 +243,9 @@ class NodeFinder:
         self.log = collections.deque(maxlen=50)    # (unix time, payload) of non-heartbeat lines; read with log_lines()
         self.last_seen = None
         self.ptt_on = None
+        self.clone_ons = 0                         # "BORG CLONE state=on" lines seen (#6)
+        self.clone_offs = 0
+        self.clone_counts = None                   # (tx_bytes, rx_bytes) of the last "state=off" line
         self._cond = threading.Condition()
         self._sock = None
 
@@ -262,6 +265,12 @@ class NodeFinder:
                 self.ptt_on = True
             elif p.startswith("BORG PTT off"):
                 self.ptt_on = False
+            elif p.startswith("BORG CLONE state=on"):
+                self.clone_ons += 1
+            elif p.startswith("BORG CLONE state=off"):
+                self.clone_offs += 1
+                m = re.search(r"tx_bytes=(\d+) rx_bytes=(\d+)", p)
+                self.clone_counts = (int(m[1]), int(m[2])) if m else None
             self._cond.notify_all()
         return True
 
@@ -269,6 +278,17 @@ class NodeFinder:
         """A host line for the page's node log (clone steps)."""
         with self._cond:
             self.log.append((time.time(), text[:400]))
+
+    def wait_count(self, attr: str, above: int, timeout: float) -> bool:
+        """True once the counter attr (clone_ons, clone_offs) is above `above`, within timeout."""
+        end = time.monotonic() + timeout
+        with self._cond:
+            while getattr(self, attr) <= above:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return False
+                self._cond.wait(left)
+            return True
 
     def log_lines(self) -> list:
         with self._cond:
@@ -323,6 +343,9 @@ class NodeFinder:
 
 # ---- the link --------------------------------------------------------------------------
 
+CLONE_CONFIRM_S = 1.0      # wait for the node's clone state line (#6)
+
+
 class NodeLink:
     """One UDP socket to the node: signed control lines out, 1S and R audio in, T audio out.
 
@@ -365,6 +388,7 @@ class NodeLink:
         self.sessions = 0
         self.audio = queue.Queue(maxsize=300)   # ((nboot, snonce), seq, pcm), ~3 s
         self.clone_rx = queue.Queue(maxsize=2000)  # radio bytes in clone mode (#6)
+        self.clone_sent = 0                        # bytes handed to cl_tx since the last clone_on
         self._x_last = 0
         self.rejected = 0
         self.audio_drops = 0
@@ -508,14 +532,29 @@ class NodeLink:
                 break
         return True
 
-    def clone_on(self):
-        """Clone mode at the node (#6): the PTT pin becomes UART TX, PTT locked. Writes nothing yet."""
+    def clone_on(self, confirm_s: float = CLONE_CONFIRM_S, tries: int = 3) -> bool:
+        """Clone mode at the node (#6): the PTT pin becomes UART TX, PTT locked. Writes nothing yet.
+
+        The node drops cl_tx bytes while clone mode is not on, and control datagrams are not
+        acknowledged. So cl_on is sent until the node's "BORG CLONE state=on" line is seen (a
+        repeated cl_on is ignored by a node already in clone mode). False: not confirmed."""
         while not self.clone_rx.empty():
             self.clone_rx.get_nowait()
-        self.command("cl_on")
+        self.clone_sent = 0
+        for _ in range(tries):
+            seen = self.finder.clone_ons
+            self.command("cl_on")
+            if self.finder.wait_count("clone_ons", seen, confirm_s):
+                return True
+        return False
 
-    def clone_off(self):
+    def clone_off(self, confirm_s: float = CLONE_CONFIRM_S):
+        """Ends clone mode; (tx_bytes, rx_bytes) the node reports for this session, or None."""
+        seen = self.finder.clone_offs
         self.command("cl_off")
+        if self.finder.wait_count("clone_offs", seen, confirm_s):
+            return self.finder.clone_counts
+        return None
 
     def clone_write(self, data: bytes, gap_ms: int = 0):
         """Bytes to the radio's data input, in pieces of 32; gap_ms between single bytes."""
@@ -523,6 +562,7 @@ class NodeLink:
             raise ValueError("gap_ms 0..50")
         for i in range(0, len(data), 32):
             self.command("cl_tx", f"gap={gap_ms} hex={data[i:i + 32].hex()}")
+            self.clone_sent += len(data[i:i + 32])
 
     def clone_read(self, n: int, timeout: float) -> bytes:
         """Up to n radio bytes, waiting at most timeout in total."""

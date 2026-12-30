@@ -77,6 +77,30 @@ class Ident(unittest.TestCase):
         # read only: no 'W' (write) frame ever
         self.assertFalse(any(d[:1] == b"W" for d, _ in r.writes))
 
+    def test_the_node_counts_are_compared_with_what_was_sent(self):
+        # #6, bench 2026-12-30: two magics sent (14 bytes), the S3 reported tx_bytes=7
+        class Link(FakeRadio):
+            clone_sent = 0
+
+            def clone_on(self):
+                super().clone_on()
+                self.clone_sent = 0
+                return False                                     # no "state=on" seen
+
+            def clone_write(self, data, gap_ms=0):
+                self.clone_sent += len(data)
+                return super().clone_write(data, gap_ms)
+
+            def clone_off(self):
+                super().clone_off()
+                return (7, 0)
+        r = Link(answer_magic=b"none")
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["steps"][0].startswith("S3: Klonmodus nicht bestätigt"))
+        self.assertEqual(res["steps"][-1], "S3: 7 von 14 Bytes an den UART übergeben, 0 Bytes vom Funkgerät"
+                         " – 7 Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)")
+
     def test_older_magic_tried_and_clone_mode_always_ends(self):
         r = FakeRadio(answer_magic=bytes.fromhex("50bbff0125984d"))
         res = radio_clone.ident(r, settle=0, retry_s=0)
