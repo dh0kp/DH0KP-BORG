@@ -70,6 +70,7 @@ RETRY_S = 2.0                # pause before the next magic (CHIRP _ident_radio)
 # before CHIRP sends anything. Clone mode drives it high (0.7.5); 2 s give the radio that time.
 SETTLE_S = 2.0
 BLOCK_PAUSE_S = 0.05         # after each block ack (CHIRP _read_block)
+BLOCK_RETRIES = 2            # a block lost between node and host is asked for again (#246)
 
 
 def _ident_ok(ident: bytes) -> bool:
@@ -248,18 +249,34 @@ def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float 
         model, idb = _handshake(link, step, retry_s)
         first = True
 
-        times = []
+        times, retried = [], []
 
         def blk(addr, size=0x40):
             nonlocal first
             why, t0 = [], time.monotonic()
             b = read_block(link, addr, first, size=size, why=why)
+            for _ in range(BLOCK_RETRIES):
+                if b is not None or first:
+                    break
+                # the radio's bytes can be lost between node and host (UDP, #246): let the line go
+                # quiet, acknowledge the block as the radio expects, and ask for the same address
+                # again. Read only, the same request as before.
+                gaps = getattr(link, "clone_gaps", None)
+                step(f"Block {addr:04x}: {'; '.join(why)}"
+                     f"{f', {gaps} Datagramme bisher verloren' if gaps else ''} – erneut angefordert")
+                retried.append(addr)
+                link.clone_read(512, REST_S)
+                link.clone_write(ACK)
+                time.sleep(BLOCK_PAUSE_S)
+                b = read_block(link, addr, False, size=size, why=why)
             dt = time.monotonic() - t0
             first = False
             if b is None:
                 slow = f", langsamster Block bisher {max(times):.2f} s" if times else ""
+                gaps = getattr(link, "clone_gaps", None)
+                lost = f", {gaps} Datagramme verloren" if gaps else ""
                 raise CloneError(f"Block {addr:04x} nicht gelesen ({'; '.join(why) or 'unbekannt'}; "
-                                 f"nach {dt:.2f} s, {len(times)} Blöcke davor{slow})")
+                                 f"nach {dt:.2f} s, {len(times)} Blöcke davor{slow}{lost})")
             times.append(dt)
             return b
 
@@ -279,7 +296,8 @@ def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float 
             for a in range(0x1FC0, AUX[1], 0x10):
                 data += blk(a, 0x10)
         progress(total, total)
-        step(f"{len(times)} Blöcke in {sum(times):.1f} s, langsamster {max(times):.2f} s")
+        step(f"{len(times)} Blöcke in {sum(times):.1f} s, langsamster {max(times):.2f} s, "
+             f"{len(retried)} erneut angefordert")
         if len(data) != IMAGE_SIZE:
             raise CloneError(f"Abbild hat {len(data)} statt {IMAGE_SIZE} Bytes")
         import hashlib
