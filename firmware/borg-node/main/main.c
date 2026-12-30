@@ -166,6 +166,7 @@ static void clone_attach(void)
        (IDF v5.5 gpio.c), and UART TX would never reach BLAU. The OD bit set above survives
        esp_rom_gpio_connect_out_signal; gpio_od_enable asserts it once more. */
     gpio_od_enable(PTT_GPIO);
+    gpio_input_enable(PTT_GPIO);   /* only so clone_wave can read the pad (#6, 0.7.4); no output change */
     /* RX pull-up only in clone mode (#6, 0.6.13): uart_set_pin enables none while awake (IDF v5.5
        uart.c), and with BLAU bridged to BRAUN for a loop test nothing else holds the line high.
        With the radio attached its TXD drives BRAUN; the weak pull-up changes nothing there. */
@@ -180,6 +181,31 @@ static volatile uint32_t s_clone_tx, s_clone_rx;
 /* UART receive errors of the current clone session (#6, 0.7.3): frame = framing errors, brk =
    breaks (line low longer than a frame), ovf = FIFO or buffer overflow. Written by the main loop. */
 static volatile uint32_t s_clone_frame, s_clone_brk, s_clone_ovf;
+
+/* Line picture of a clone byte (#6, 0.7.4): right after the first byte of a cl_tx burst has gone
+   to the UART, BLAU (the pad the UART drives, open drain) and BRAUN (the receive pad) are read
+   every WAVE_STEP_US for WAVE_N samples, about 1.25 ms: one 9600-baud frame plus margin. Busy
+   wait in the PTT task; only for the first WAVE_MAX bursts of a clone session. The pads are only
+   read, nothing is driven. One line per burst: "BORG CLONE wave byte=50 step_us=13 blau=... braun=..."
+   with 0/1 per sample; a frame of 0x50 should read start, 4 x 0, 1, 0, 1, 0, stop in both. */
+#define WAVE_N 96
+#define WAVE_STEP_US 13
+#define WAVE_MAX 2
+static int s_wave_left;
+
+static void clone_wave(uint8_t byte)
+{
+    char blau[WAVE_N + 1], braun[WAVE_N + 1];
+    const int64_t t0 = esp_timer_get_time();
+    for (int i = 0; i < WAVE_N; i++) {
+        while (esp_timer_get_time() - t0 < (int64_t)i * WAVE_STEP_US) {
+        }
+        blau[i] = gpio_get_level(PTT_GPIO) ? '1' : '0';
+        braun[i] = gpio_get_level(RXD_GPIO) ? '1' : '0';
+    }
+    blau[WAVE_N] = braun[WAVE_N] = 0;
+    out("BORG CLONE wave byte=%02x step_us=%d blau=%s braun=%s", byte, WAVE_STEP_US, blau, braun);
+}
 
 static void clone_detach(const char *why)
 {
@@ -373,6 +399,7 @@ static void ptt_task(void *arg)
                 ptt_release("clone", &st.keyed);
                 s_clone_tx = s_clone_rx = 0;
                 s_clone_frame = s_clone_brk = s_clone_ovf = 0;
+                s_wave_left = WAVE_MAX;
                 clone_attach();
                 clone_last = t;
                 uint32_t baud = 0;
@@ -385,15 +412,25 @@ static void ptt_task(void *arg)
         }
         clone_tx_t cm;
         while (s_clone && xQueueReceive(s_cloneq, &cm, 0) == pdTRUE) {
+            const bool wave = s_wave_left > 0;
+            if (wave) {
+                s_wave_left--;
+            }
             if (cm.gap_ms == 0) {
                 int w = uart_write_bytes(RXD_UART, cm.b, cm.len);
                 if (w > 0) {
                     s_clone_tx += (uint32_t)w;
                 }
+                if (wave) {
+                    clone_wave(cm.b[0]);
+                }
             } else {
                 for (int i = 0; i < cm.len; i++) {
                     if (uart_write_bytes(RXD_UART, &cm.b[i], 1) == 1) {
                         s_clone_tx++;
+                    }
+                    if (wave && i == 0) {
+                        clone_wave(cm.b[0]);
                     }
                     uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(20));
                     vTaskDelay(pdMS_TO_TICKS(cm.gap_ms));

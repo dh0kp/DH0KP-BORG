@@ -98,8 +98,9 @@ class Ident(unittest.TestCase):
         res = radio_clone.ident(r, settle=0, retry_s=0)
         self.assertFalse(res["ok"])
         self.assertTrue(res["steps"][0].startswith("S3: Klonmodus nicht bestätigt"))
-        self.assertEqual(res["steps"][-1], "S3: 7 von 14 Bytes an den UART übergeben, 0 Bytes vom Funkgerät"
-                         " – 7 Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)")
+        sent = 7 * len(radio_clone.MAGICS)                      # every magic tried, 7 bytes each
+        self.assertEqual(res["steps"][-1], f"S3: 7 von {sent} Bytes an den UART übergeben, 0 Bytes vom Funkgerät"
+                         f" – {sent - 7} Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)")
 
     def test_a_missing_state_off_line_is_reported(self):
         class Link(FakeRadio):
@@ -113,7 +114,8 @@ class Ident(unittest.TestCase):
                 super().clone_off()
                 return None                                      # the node's line never came
         res = radio_clone.ident(Link(answer_magic=b"none"), settle=0, retry_s=0)
-        self.assertEqual(res["steps"][-1], "S3: keine Zeile state=off gesehen, 14 Bytes gesendet, Zähler des S3 unbekannt")
+        self.assertEqual(res["steps"][-1], f"S3: keine Zeile state=off gesehen, {7 * len(radio_clone.MAGICS)} Bytes"
+                         " gesendet, Zähler des S3 unbekannt")
 
     def test_older_magic_tried_and_clone_mode_always_ends(self):
         r = FakeRadio(answer_magic=bytes.fromhex("50bbff0125984d"))
@@ -126,9 +128,15 @@ class Ident(unittest.TestCase):
         self.assertEqual(silent.state, ["on", "off"])
 
     def test_magics_are_chirps(self):
-        # chirp/drivers/uv5r.py at fcfe966d: UV5R_MODEL_291, UV5R_MODEL_ORIG (review #208)
-        self.assertEqual(dict(radio_clone.MAGICS), {
-            "uv5r-291": b"\x50\xBB\xFF\x20\x12\x07\x25", "uv5r-orig": b"\x50\xBB\xFF\x01\x25\x98\x4D"})
+        # chirp/drivers/uv5r.py at fcfe966d: UV5R_MODEL_291, UV5R_MODEL_ORIG (review #208);
+        # the other classes at 6b872c14 (#6, bench 2026-12-30). Order: BaofengUV5R first.
+        self.assertEqual(list(radio_clone.MAGICS), [
+            ("uv5r-291", b"\x50\xBB\xFF\x20\x12\x07\x25"), ("uv5r-orig", b"\x50\xBB\xFF\x01\x25\x98\x4D"),
+            ("uv82", b"\x50\xBB\xFF\x20\x13\x01\x05"), ("uv6", b"\x50\xBB\xFF\x20\x12\x08\x23"),
+            ("uv6-orig", b"\x50\xBB\xFF\x12\x03\x98\x4D"), ("f11", b"\x50\xBB\xFF\x13\xA1\x11\xDD"),
+            ("a58", b"\x50\xBB\xFF\x20\x14\x04\x13"), ("uv5g", b"\x50\xBB\xFF\x20\x12\x06\x25")])
+        for _, m in radio_clone.MAGICS:
+            self.assertEqual(len(m), 7)
 
     def test_dummy_block_first_and_twelve_byte_ident(self):
         r = FakeRadio(ident12=True)
