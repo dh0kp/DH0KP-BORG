@@ -13,6 +13,7 @@
 
 #if BORG_AUDIO
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -48,6 +49,30 @@ static volatile uint32_t s_rx_frames, s_tx_frames, s_drop;
 extern volatile uint32_t borg_uac_rx_xfers, borg_uac_rx_pkts, borg_uac_rx_bad, borg_uac_rx_bytes, borg_uac_rx_ovf,
     borg_uac_rx_err;
 
+/* State lines on the console and as signed Wi-Fi telemetry (#23): up to 0.7.6 they went to the
+   console only, so a lost sound card was invisible to the host ("no audio from ..."). */
+static void aout(const char *fmt, ...)
+{
+    char line[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    printf("%s\n", line);
+    wifi_send(line);
+}
+
+/* RX stall recovery (#23, bench 30.12.2026): twice the capture stream stopped after the K1 wiring
+   was changed, without a disconnect event, and only a reboot brought it back. When an open RX
+   stream delivers no frame for RX_STALL_MS, the stream is closed and opened again from the
+   driver event that opened it; at most once per RX_RETRY_MS. Playback is not touched: TX audio
+   only plays while keyed, and a reopened TX stream would start suspended anyway. */
+#define RX_STALL_MS 3000
+#define RX_RETRY_MS 10000
+static drv_evt_t s_rx_evt;
+static volatile bool s_rx_evt_ok;
+static volatile uint32_t s_rx_reopen;
+
 static void dev_cb(uac_host_device_handle_t h, const uac_host_device_event_t ev, void *arg)
 {
     (void)arg;
@@ -59,7 +84,7 @@ static void dev_cb(uac_host_device_handle_t h, const uac_host_device_event_t ev,
             s_tx = NULL;
         }
         uac_host_device_close(h);
-        printf("BORG AUDIO state=disconnected\n");
+        aout("BORG AUDIO state=disconnected");
     }
 }
 
@@ -109,22 +134,24 @@ static void open_stream(const drv_evt_t *e)
     uac_host_device_handle_t h = NULL;
     uac_host_dev_alt_param_t p;
     if (uac_host_device_open(&cfg, &h) != ESP_OK) {
-        printf("BORG AUDIO state=failed dir=%s step=open\n", rx ? "rx" : "tx");
+        aout("BORG AUDIO state=failed dir=%s step=open", rx ? "rx" : "tx");
         return;
     }
     if (!pick_alt(h, &p)) {
-        printf("BORG AUDIO state=failed dir=%s step=format want=48000/16\n", rx ? "rx" : "tx");
+        aout("BORG AUDIO state=failed dir=%s step=format want=48000/16", rx ? "rx" : "tx");
         uac_host_device_close(h);
         return;
     }
     const uac_host_stream_config_t sc = {.channels = p.channels, .bit_resolution = 16, .sample_freq = RATE};
     if (uac_host_device_start(h, &sc) != ESP_OK) {
-        printf("BORG AUDIO state=failed dir=%s step=start\n", rx ? "rx" : "tx");
+        aout("BORG AUDIO state=failed dir=%s step=start", rx ? "rx" : "tx");
         uac_host_device_close(h);
         return;
     }
     if (rx) {
         s_rx_ch = p.channels;
+        s_rx_evt = *e;                     /* for a reopen after a stall */
+        s_rx_evt_ok = true;
         s_rx = h;
     } else {
         s_tx_ch = p.channels;
@@ -132,7 +159,8 @@ static void open_stream(const drv_evt_t *e)
         uac_host_device_suspend(h);        /* playback only while keyed (tx_task) */
         s_tx = h;
     }
-    printf("BORG AUDIO state=streaming dir=%s rate=%d bits=16 ch=%u\n", rx ? "rx" : "tx", RATE, p.channels);
+    aout("BORG AUDIO state=streaming dir=%s rate=%d bits=16 ch=%u reopen=%" PRIu32, rx ? "rx" : "tx", RATE,
+         p.channels, s_rx_reopen);
 }
 
 static void ctl_task(void *arg)
@@ -296,12 +324,40 @@ static void tx_task(void *arg)
     }
 }
 
+static void rx_reopen(uint32_t frames)
+{
+    uac_host_device_handle_t h = s_rx;
+    if (h == NULL || !s_rx_evt_ok) {
+        return;
+    }
+    s_rx_reopen++;
+    aout("BORG AUDIO state=stalled dir=rx ms=%d frames=%" PRIu32 " reopen=%" PRIu32, RX_STALL_MS, frames,
+         s_rx_reopen);
+    s_rx = NULL;                           /* rx_task leaves its read loop within 50 ms */
+    vTaskDelay(pdMS_TO_TICKS(200));
+    uac_host_device_close(h);
+    drv_evt_t e = s_rx_evt;
+    xQueueSend(s_evq, &e, 0);              /* ctl_task opens it again, as at connect */
+}
+
 static void stat_task(void *arg)
 {
     (void)arg;
+    uint32_t last = s_rx_frames, n = 0;
+    int64_t moved = esp_timer_get_time() / 1000, retried = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-        if (s_rx != NULL || s_tx != NULL) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        const int64_t now = esp_timer_get_time() / 1000;
+        const uint32_t f = s_rx_frames;
+        if (s_rx == NULL || f != last) {
+            last = f;
+            moved = now;                   /* frames flow, or no stream to watch */
+        } else if (now - moved >= RX_STALL_MS && now - retried >= RX_RETRY_MS) {
+            retried = now;
+            moved = now;
+            rx_reopen(f);
+        }
+        if (++n % 20 == 0 && (s_rx != NULL || s_tx != NULL)) {     /* every 10 s, console only */
             printf("BORG AUDIO rx_frames=%" PRIu32 " tx_frames=%" PRIu32 " drop=%" PRIu32 "\n", s_rx_frames,
                    s_tx_frames, s_drop);
             printf("BORG UACDIAG xfers=%" PRIu32 " pkts=%" PRIu32 " bad=%" PRIu32 " bytes=%" PRIu32 " ovf=%" PRIu32
