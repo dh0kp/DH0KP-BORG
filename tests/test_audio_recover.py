@@ -37,5 +37,26 @@ class AudioRecover(unittest.TestCase):
         self.assertLess(body.index("s_rx_evt = *e;"), body.index("s_rx = h;"))
 
 
+class HeartbeatAudio(unittest.TestCase):
+    def test_heartbeat_carries_audio_state(self):
+        main = (ROOT / "firmware/borg-node/main/main.c").read_text()
+        hb = main[main.index("const unsigned as = audio_streams();"):]
+        hb = hb[:hb.index("next_hb +=")]
+        for k in ("aud=", "afr=", "are=", "audio_streams()", "audio_rx_frames()", "audio_reopens()"):
+            self.assertIn(k, hb)
+        hdr = (ROOT / "firmware/borg-node/main/audio.h").read_text()
+        off = hdr[hdr.index("#else"):]
+        for f in ("audio_streams", "audio_rx_frames", "audio_reopens"):
+            self.assertIn(f, off)                               # stubs for builds without audio
+
+    def test_fwlog_reads_extended_heartbeat(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "src"))
+        from borg import fwlog
+        r = fwlog.parse("BORG BOOT fw=x\nBORG HB n=1 up_ms=2 heap=3 rxd_bytes=0 aud=rt afr=100 are=0\n")
+        self.assertEqual(r["beats"][0]["aud"], "rt")
+        self.assertEqual(r["beats"][0]["afr"], "100")
+
+
 if __name__ == "__main__":
     unittest.main()
