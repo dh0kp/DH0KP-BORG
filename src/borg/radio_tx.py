@@ -172,6 +172,7 @@ class Transmitter:
         self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
         self.reordered = self.late = self.lost = self.duplicates = self.underruns = self.unplayed = 0   # voice path, since start (#23)
         self._next_seq, self._pending = None, {}
+        self._skipped = set()         # numbers given up as lost: only these can still arrive late
         self._drain_until = None              # set by stop(): play out the buffer until then
         self.mode = None              # None, "tone", "voice"
         self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
@@ -220,6 +221,7 @@ class Transmitter:
                 self._begin("voice")
                 self._press, self.locked = press, False
                 self._next_seq, self._pending = (None if seq is None else 0), {}   # the page starts at 0
+                self._skipped = set()
             self._last_audio = self.clock()
             if has_signal(pcm):
                 self._last_signal = self._last_audio
@@ -238,7 +240,11 @@ class Transmitter:
             self.duplicates += 1
             return
         if seq < self._next_seq:
-            self.late += 1                                  # already played past it
+            if seq in self._skipped:                        # given up as lost, then it came
+                self._skipped.discard(seq)
+                self.late += 1
+            else:
+                self.duplicates += 1                        # already played: a second copy
             return
         if seq != self._next_seq:
             self.reordered += 1
@@ -246,6 +252,7 @@ class Transmitter:
         if max(self._pending) - self._next_seq > REORDER_MAX:
             first = min(self._pending)
             self.lost += first - self._next_seq             # blocks given up, play on
+            self._skipped.update(range(self._next_seq, first))
             self._next_seq = first
         while self._next_seq in self._pending:
             self._audio.append(mono_to_stereo(self._pending.pop(self._next_seq)))

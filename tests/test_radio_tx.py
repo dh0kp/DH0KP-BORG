@@ -129,8 +129,21 @@ class TxTests(unittest.TestCase):
             got = [array.array("h", c)[0] for c in self.tx._audio]
         self.assertEqual(got, [100, 101, 102, 103, 104, 105])
         self.assertEqual(self.tx.reordered, 2)
-        self.assertTrue(self.tx.voice(chunk(1), press=7, seq=1))          # late: dropped
-        self.assertEqual(self.tx.late, 1)
+        self.assertTrue(self.tx.voice(chunk(1), press=7, seq=1))          # played already: dropped
+        self.assertEqual((self.tx.duplicates, self.tx.late), (1, 0))      # a copy, not late
+
+    def test_only_a_block_given_up_as_lost_counts_as_late(self):
+        # review hint #218: late means "skipped as lost, then arrived", a played block again is a duplicate
+        def chunk(v):
+            return array.array("h", [v] * 480).tobytes()
+        self.tx.voice(chunk(0), press=8, seq=0)
+        for s in range(2, 2 + T.REORDER_MAX + 1):                        # 1 is missing past REORDER_MAX
+            self.tx.voice(chunk(s), press=8, seq=s)
+        self.assertEqual(self.tx.lost, 1)
+        self.tx.voice(chunk(1), press=8, seq=1)                           # the lost one arrives
+        self.tx.voice(chunk(1), press=8, seq=1)                           # and once more
+        self.tx.voice(chunk(3), press=8, seq=3)                           # a copy of a played block
+        self.assertEqual((self.tx.late, self.tx.duplicates), (1, 2))
 
     def test_first_block_overtaken_is_not_lost(self):
         # review #218: the numbering starts at 0 even when block 1 arrives first
