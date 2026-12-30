@@ -347,14 +347,21 @@ class Firmware(unittest.TestCase):
         self.main = (d / "main.c").read_text()
         self.net = (d / "netctl.c").read_text()
 
-    def test_clone_tx_only_in_clone_mode_open_drain_ptt_locked(self):
+    def test_clone_tx_only_in_clone_mode_push_pull_ptt_locked(self):
+        # 0.7.5 (operator GO 2026-12-30, #6): push-pull only in clone mode, open drain outside it
         self.assertIn("if (!*keyed && !locked && !s_clone)", self.main)      # no keying in clone mode
         attach = self.main[self.main.index("static void clone_attach"):self.main.index("static void clone_detach")]
-        self.assertEqual(attach.count("gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD)"), 1)   # only before
+        self.assertEqual(attach.count("gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT)"), 1)   # only before
+        self.assertLess(attach.index("gpio_set_level(PTT_GPIO, 1)"), attach.index("GPIO_MODE_OUTPUT)"))  # high first
         after = attach[attach.index("uart_set_pin"):]
         self.assertNotIn("gpio_set_direction(", after)     # would route the GPIO back and cut UART TX (review #208)
-        self.assertIn("gpio_od_enable(PTT_GPIO)", after)
-        self.assertLess(attach.index("GPIO_MODE_OUTPUT_OD"), attach.index("uart_set_pin"))
+        self.assertIn("gpio_od_disable(PTT_GPIO)", after)
+        self.assertNotIn("gpio_od_enable(PTT_GPIO)", attach)
+        self.assertLess(attach.index("GPIO_MODE_OUTPUT)"), attach.index("uart_set_pin"))
+        detach = self.main[self.main.index("static void clone_detach"):]
+        detach = detach[:detach.index("\n}\n")]
+        self.assertIn("gpio_config(&s_ptt_io)", detach)     # back to open drain, released
+        self.assertIn(".mode = GPIO_MODE_OUTPUT_OD", self.main)
         self.assertEqual(self.main.count("uart_write_bytes(RXD_UART"), 2)     # both in the clone queue loop
         loop = self.main[self.main.index("while (s_clone && xQueueReceive(s_cloneq"):]
         self.assertIn("uart_write_bytes(RXD_UART", loop[:600])
