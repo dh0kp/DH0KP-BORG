@@ -220,6 +220,42 @@ def byte_ranges(a: bytes, b: bytes) -> list:
     return out
 
 
+def bit_changes(a: bytes, b: bytes) -> list:
+    """Every changed byte with its bits (#252 test window): offset, radio address, old and new as
+    8-bit strings MSB first, and the changed bit numbers (7 = MSB, the first field in CHIRP's
+    bitwise notation). Needs no CHIRP; says nothing about what a field means."""
+    check_image(a)
+    check_image(b)
+    out = []
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            d = x ^ y
+            a_ = _address(i)
+            out.append({"offset": i, "address": a_, "address_hex": None if a_ is None else f"0x{a_:04X}",
+                        "old": f"{x:08b}", "new": f"{y:08b}",
+                        "bits": [k for k in range(7, -1, -1) if d >> k & 1]})
+    return out
+
+
+def sequence(images) -> dict:
+    """images: (label, data) in the order they were read. Each step against the one before, and
+    for each image the first earlier image it equals byte for byte (a change undone, #252)."""
+    items = list(images)
+    if len(items) < 2:
+        raise ImageError("a sequence needs at least two images")
+    shas = []
+    for _, d in items:
+        shas.append(check_image(d)["sha256"])
+    steps = []
+    for k in range(1, len(items)):
+        same = next((items[j][0] for j in range(k) if shas[j] == shas[k]), None)
+        ch = bit_changes(items[k - 1][1], items[k][1])
+        steps.append({"step": k, "from": items[k - 1][0], "to": items[k][0], "sha256": shas[k],
+                      "bytes_changed": len(ch), "changes": ch, "equals_earlier": same})
+    return {"schema": "borg.radio-image.sequence.v1", "first": items[0][0], "sha256_first": shas[0],
+            "steps": steps}
+
+
 def _address(offset: int):
     """Radio address of an image offset, or None inside the 8-byte ident."""
     main = radio_clone.MAIN[1] - radio_clone.MAIN[0]
