@@ -54,6 +54,7 @@ MAX_QUEUE_S = 1.0
 # order (#23, "Kauderwelsch" in the QSO): each chunk carries its number, and the host plays them in
 # order. A chunk that is more than REORDER_MAX behind the newest is given up as lost.
 REORDER_MAX = 4
+SKIP_MEMO = 50       # remember at most this many numbers given up as lost (0.5 s); bounds memory and time
 # Jitter buffer: playing starts (and starts again after running dry) only with this much queued, so
 # network jitter does not cut the speech into pieces with silence between them.
 PRIME_S = 0.12
@@ -252,7 +253,9 @@ class Transmitter:
         if max(self._pending) - self._next_seq > REORDER_MAX:
             first = min(self._pending)
             self.lost += first - self._next_seq             # blocks given up, play on
-            self._skipped.update(range(self._next_seq, first))
+            if first - self._next_seq <= SKIP_MEMO:          # a huge jump is never expanded into a set
+                self._skipped.update(range(self._next_seq, first))
+            self._skipped = {s for s in self._skipped if s >= first - SKIP_MEMO}
             self._next_seq = first
         while self._next_seq in self._pending:
             self._audio.append(mono_to_stereo(self._pending.pop(self._next_seq)))

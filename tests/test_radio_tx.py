@@ -145,6 +145,21 @@ class TxTests(unittest.TestCase):
         self.tx.voice(chunk(3), press=8, seq=3)                           # a copy of a played block
         self.assertEqual((self.tx.late, self.tx.duplicates), (1, 2))
 
+    def test_a_huge_sequence_jump_returns_at_once_and_stays_bounded(self):
+        # review #220: one bogus seq must not build a giant set while the lock is held
+        self.tx.voice(bytes(960), press=9, seq=0)
+        t0 = time.monotonic()
+        self.tx.voice(bytes(960), press=9, seq=10 ** 10)
+        self.assertLess(time.monotonic() - t0, 0.05)
+        with self.tx._lock:
+            self.assertLessEqual(len(self.tx._skipped), T.SKIP_MEMO)
+        for s in range(10 ** 10 + 2, 10 ** 10 + 400, 2):                  # every other block lost
+            self.tx.voice(bytes(960), press=9, seq=s)
+        with self.tx._lock:
+            self.assertLessEqual(len(self.tx._skipped), T.SKIP_MEMO + 1)
+        self.tx.abort("test")
+        self.assertTrue(wait_idle(self.tx))
+
     def test_first_block_overtaken_is_not_lost(self):
         # review #218: the numbering starts at 0 even when block 1 arrives first
         def chunk(v):
