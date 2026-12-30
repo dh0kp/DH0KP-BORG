@@ -154,8 +154,9 @@ class DeckStaticTests(unittest.TestCase):
         self.assertIsNone(re.search(r"(?:https?:|wss?:)?//[A-Za-z0-9]", self.js.replace("// ", "")))
         self.assertNotRegex(self.js, r"\b(?:POST|PUT|PATCH|DELETE)\b")
         paths = set(re.findall(r"path: \"([^\"]+)\"", self.js))
-        self.assertEqual(paths, {"/v0/snapshot", "/v0/gates", "/v0/upstream"})
+        self.assertEqual(paths, {"v0/snapshot", "v0/gates", "v0/upstream", "v0/deck/modules"})
         self.assertEqual(self.js.count("fetch("), 1)
+        self.assertIn("fetch(API_BASE + f.path,", self.js)  # relative to the page, never absolute
 
     def test_html_and_css_load_nothing_external(self):
         for t in (self.html, self.css):
@@ -168,9 +169,9 @@ class DeckStaticTests(unittest.TestCase):
         self.assertNotRegex(self.html, r"\son[a-z]+=")
         self.assertNotIn("<form", self.html)
         self.assertNotIn("<input", self.html)
-        # The only buttons are the three view tabs; nothing in the page triggers an action.
-        self.assertEqual(self.html.count("<button"), 3)
-        self.assertEqual(self.html.count('role="tab"'), 3)
+        # The only buttons are the four view tabs; nothing in the page triggers an action.
+        self.assertEqual(self.html.count("<button"), 4)
+        self.assertEqual(self.html.count('role="tab"'), 4)
 
 
 if __name__ == "__main__":
