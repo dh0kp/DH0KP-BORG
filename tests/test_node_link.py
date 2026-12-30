@@ -581,7 +581,7 @@ class RxMonitorCliTests(unittest.TestCase):
     def test_option_rules(self):
         for argv in (["--node", NODE, "--device", "/dev/snd/pcmC1D0c"], ["--tx-node", "--test-tone"],
                      ["--node", NODE, "--tx-node", "--tx-serial", "/dev/ttyUSB0", "--tx-device", "/dev/snd/pcmC1D0p"],
-                     ["--node", NODE, "--reconnect"]):
+                     ["--node", NODE, "--reconnect", "--key-file", "/nonexistent/node.key"]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.M.main(argv)
 
