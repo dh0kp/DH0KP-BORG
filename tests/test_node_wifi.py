@@ -161,7 +161,7 @@ class FirmwareWifiRules(unittest.TestCase):
     def test_provision_tool_checks_before_creating_the_key(self):
         src = (ROOT / "tools/node_provision.py").read_text()
         self.assertLess(src.index("passphrase_problem(psk)"), src.index("load_or_create_key(pathlib"))
-        self.assertLess(src.index("return 2"), src.index("SerialLink(a.port, baud=a.baud)"))
+        self.assertLess(src.index("return 2"), src.index("SerialLink.auto(a.port)"))
 
     def test_provision_tool_prints_only_firmware_answers(self):
         src = (ROOT / "tools/node_provision.py").read_text()

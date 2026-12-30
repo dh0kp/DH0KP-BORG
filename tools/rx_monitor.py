@@ -603,8 +603,8 @@ def main(argv=None) -> int:
                     help="with --tx-node: the node's console (only with a lab allocation, JAR-JAR #15). If it passes "
                          "the check at 921600 baud and is the same node, PTT and TX audio go over USB, else over "
                          "Wi-Fi (ADR-0019 amendment 3). Opening it can reset the node.")
-    ap.add_argument("--tx-baud", type=int, choices=(115200, 921600), default=921600,
-                    help="console rate of --tx-serial: 921600 from firmware 0.7.0, 115200 before")
+    ap.add_argument("--tx-baud", choices=("auto", "115200", "921600"), default="auto",
+                    help="console rate of --tx-serial: auto tries 921600 (firmware 0.7.0 and later), then 115200")
     ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
     ap.add_argument("--tx-node", action="store_true",
                     help="with --node: PTT and TX audio over the signed Wi-Fi link to the node")
@@ -727,7 +727,8 @@ def main(argv=None) -> int:
             plink = txpath.PathLink(link, usb)
             tx = radio_tx.Transmitter(plink, nodelink.sink_factory(plink))
         else:
-            tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial, baud=a.tx_baud),
+            tx = radio_tx.Transmitter((radio_tx.SerialLink.auto(a.tx_serial) if a.tx_baud == "auto"
+                                       else radio_tx.SerialLink(a.tx_serial, baud=int(a.tx_baud))),
                                       lambda: Playback(a.tx_device, radio_tx.RATE, 2))
 
         def _term(signum, frame):            # kill, systemd stop, Ctrl-C: release before exiting
