@@ -308,6 +308,22 @@ class TxTests(unittest.TestCase):
         self.assertIsNone(self.tx.mode)
         self.assertEqual(self.link.lines()[-1], "PTT U")
 
+    def test_audio_counters_are_per_transmission(self):
+        def chunk(v):
+            return array.array("h", [v] * 480).tobytes()
+        for s in (0, 2, 1):
+            self.tx.voice(chunk(300), press=20, seq=s)
+        self.tx.voice(chunk(300), press=20, seq=1)                        # a copy
+        self.assertEqual((self.tx.reordered, self.tx.duplicates), (1, 1))
+        self.tx.stop(press=20)
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.tx.status["audio"]["reordered"], 1)      # the last one stays readable
+        self.tx.voice(chunk(300), press=21, seq=0)
+        a = self.tx.status["audio"]
+        self.assertEqual((a["reordered"], a["duplicates"], a["late"], a["lost"]), (0, 0, 0, 0))
+        self.tx.abort("test")
+        self.assertTrue(wait_idle(self.tx))
+
     def test_a_late_release_of_an_earlier_press_does_not_end_the_current_one(self):
         # review hint #218: stop(press) of an old press must not cut a newer transmission short
         self.tx.voice(bytes(1920), press=7)

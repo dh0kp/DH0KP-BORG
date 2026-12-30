@@ -396,7 +396,7 @@ setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
-(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio: umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
+(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio (diese bzw. letzte Aussendung): umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
 txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);

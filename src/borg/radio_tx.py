@@ -171,7 +171,7 @@ class Transmitter:
         self._lock = threading.Lock()
         self.log = log or (lambda m: print(m, file=sys.stderr, flush=True))
         self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
-        self.reordered = self.late = self.lost = self.duplicates = self.underruns = self.unplayed = 0   # voice path, since start (#23)
+        self.reordered = self.late = self.lost = self.duplicates = self.underruns = self.unplayed = 0   # voice path, per transmission (#23)
         self._next_seq, self._pending = None, {}
         self._skipped = set()         # numbers given up as lost: only these can still arrive late
         self._drain_until = None              # set by stop(): play out the buffer until then
@@ -283,6 +283,8 @@ class Transmitter:
     def _begin(self, mode):
         self.mode, self.started, self.last_reason = mode, self.clock(), None
         self.k_gaps, self.max_k_gap = 0, 0.0    # counted per transmission
+        # audio counters too: the page then shows the current (or last) transmission (review #218)
+        self.reordered = self.late = self.lost = self.duplicates = self.underruns = self.unplayed = 0
         self._stop.clear()
         self._drain_until = None
         self._audio.clear()
