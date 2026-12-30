@@ -28,6 +28,7 @@ stateDiagram-v2
   STOPPED --> LOCKOUT: e-stop pressed (from any state)
   LOCKOUT --> STOPPED: e-stop released and local_clear_lockout(local)
 ```
+Closed-loop simulation of a rotor behind this guard (controller, limits, overlap, sensor faults): docs/ROTOR.md (#8, stage A).
 
 ## Rules
 1. Default after boot, reset or brown-out: PTT released, motor stopped. A reset also counts as a link loss.
