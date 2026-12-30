@@ -98,7 +98,7 @@ class Ident(unittest.TestCase):
         res = radio_clone.ident(r, settle=0, retry_s=0)
         self.assertFalse(res["ok"])
         self.assertTrue(res["steps"][0].startswith("S3: Klonmodus nicht bestätigt"))
-        sent = 7 * len(radio_clone.MAGICS)                      # every magic tried, 7 bytes each
+        sent = 7 * len(radio_clone.ATTEMPTS)                      # every magic tried, 7 bytes each
         self.assertEqual(res["steps"][-1], f"S3: 7 von {sent} Bytes an den UART übergeben, 0 Bytes vom Funkgerät"
                          f" – {sent - 7} Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)")
 
@@ -114,7 +114,7 @@ class Ident(unittest.TestCase):
                 super().clone_off()
                 return None                                      # the node's line never came
         res = radio_clone.ident(Link(answer_magic=b"none"), settle=0, retry_s=0)
-        self.assertEqual(res["steps"][-1], f"S3: keine Zeile state=off gesehen, {7 * len(radio_clone.MAGICS)} Bytes"
+        self.assertEqual(res["steps"][-1], f"S3: keine Zeile state=off gesehen, {7 * len(radio_clone.ATTEMPTS)} Bytes"
                          " gesendet, Zähler des S3 unbekannt")
 
     def test_older_magic_tried_and_clone_mode_always_ends(self):
@@ -413,6 +413,25 @@ class SettleTests(unittest.TestCase):
         self.assertLess(radio_clone.SETTLE_S, 5.0)          # well inside the node's 10 s idle limit
         for f in (radio_clone.ident, radio_clone.download):
             self.assertEqual(inspect.signature(f).parameters["settle"].default, radio_clone.SETTLE_S)
+
+
+class AttemptTests(unittest.TestCase):
+    def test_order_and_burst(self):
+        # #6, bench 2026-12-30: uv5r.py style first, then one-write bursts as baofeng_common.py does
+        a = radio_clone.ATTEMPTS
+        self.assertEqual(a[0], ("uv5r-291", bytes.fromhex("50bbff20120725"), 10))
+        self.assertEqual(a[1], ("uv5r-291 burst", bytes.fromhex("50bbff20120725"), 0))
+        self.assertEqual(a[2], ("wp970i burst", b"\x50\xBB\xFF\x20\x14\x04\x13", 0))
+        self.assertEqual(a[3], ("uv9g burst", b"\x50\xBB\xFF\x20\x12\x05\x25", 0))
+        self.assertEqual([x[0] for x in a[4:]], [n for n, _ in radio_clone.MAGICS[1:]])
+        self.assertTrue(all(g == 10 for _, _, g in a[4:]))
+        self.assertEqual(len({(m, g) for _, m, g in a}), len(a))      # no attempt twice
+
+    def test_burst_attempt_found_by_ident(self):
+        r = FakeRadio(answer_magic=bytes.fromhex("50bbff20140413"))
+        res = radio_clone.ident(r, settle=0, retry_s=0)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["model"], "wp970i burst")
 
 
 if __name__ == "__main__":
