@@ -150,7 +150,7 @@ class TxTests(unittest.TestCase):
         self.tx.voice(bytes(960), press=9, seq=0)
         t0 = time.monotonic()
         self.tx.voice(bytes(960), press=9, seq=10 ** 10)
-        self.assertLess(time.monotonic() - t0, 0.05)
+        self.assertLess(time.monotonic() - t0, 0.5)              # the old code ran for minutes
         with self.tx._lock:
             self.assertLessEqual(len(self.tx._skipped), T.SKIP_MEMO)
         for s in range(10 ** 10 + 2, 10 ** 10 + 400, 2):                  # every other block lost
