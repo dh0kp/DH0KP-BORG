@@ -9,7 +9,10 @@ burst of /tx/tone stays for the API. Nothing here keys on its own.
 
 Safety, in layers:
 - **Firmware** (firmware/borg-node): GPIO27 open-drain, released at boot and
-  reset; releases after 1 s without "PTT K" and after 185 s in any case (0.6.8).
+  reset; releases after 1 s without "PTT K" and after 185 s in any case (0.6.8);
+  from 0.6.12 a watchdog release stays locked until "PTT U", so a late "PTT K"
+  after a network gap never keys again (#23). A keepalive later than
+  KEEPALIVE_GAP_S is counted (status k_gaps) and logged as a host stall.
 - **Here:** "PTT K" only while a transmission runs, every KEEPALIVE_S. Voice
   ends when the browser sends no audio for VOICE_SILENCE_S (tab closed, link
   lost, button released without a stop) and after VOICE_MAX_S; after the
@@ -27,6 +30,7 @@ import array
 import collections
 import math
 import os
+import sys
 import termios
 import threading
 import time
@@ -34,6 +38,7 @@ import time
 RATE = 48000
 CHUNK = 960                     # 20 ms
 KEEPALIVE_S = 0.2
+KEEPALIVE_GAP_S = 0.5            # a K this late means the host loop stalled (node watchdog 1 s)
 KEYUP_S = 0.25                  # silence after keying, so the radio is on air before audio
 TONE_HZ, TONE_S = 1750, 5.0
 VOICE_SILENCE_S = 0.6
@@ -149,9 +154,11 @@ def mono_to_stereo(pcm: bytes) -> bytes:
 class Transmitter:
     """One transmission at a time: 'tone' or 'voice'. sink_factory() opens the playback device."""
 
-    def __init__(self, link, sink_factory, clock=time.monotonic):
+    def __init__(self, link, sink_factory, clock=time.monotonic, log=None):
         self.link, self.sink_factory, self.clock = link, sink_factory, clock
         self._lock = threading.Lock()
+        self.log = log or (lambda m: print(m, file=sys.stderr, flush=True))
+        self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
         self.mode = None              # None, "tone", "voice"
         self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
         self.last_reason = None
@@ -170,7 +177,8 @@ class Transmitter:
                 "seconds": None if self.started is None else round(self.clock() - self.started, 1),
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
                 "link_alive": getattr(self.link, "alive", None),
-                "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S}
+                "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S,
+                "k_gaps": self.k_gaps, "max_k_gap_s": round(self.max_k_gap, 2)}
 
     def start_tone(self, level_db=-20.0) -> bool:
         with self._lock:
@@ -222,6 +230,7 @@ class Transmitter:
 
     def _begin(self, mode):
         self.mode, self.started, self.last_reason = mode, self.clock(), None
+        self.k_gaps, self.max_k_gap = 0, 0.0    # counted per transmission
         self._stop.clear()
         self._audio.clear()
         self._last_audio = self._last_signal = self.clock()
@@ -258,6 +267,12 @@ class Transmitter:
                             self._ended_press = max(self._ended_press, self._press)
                         break
                 if now - last_k >= KEEPALIVE_S:
+                    gap = now - last_k
+                    if gap > KEEPALIVE_GAP_S:
+                        # the host itself was late: tells a host stall from Wi-Fi loss (#23)
+                        self.k_gaps += 1
+                        self.max_k_gap = max(self.max_k_gap, gap)
+                        self.log(f"tx: keepalive {gap:.2f} s late (host stalled, not the network)")
                     self.link.send("PTT K")
                     last_k = now
                 chunk = next(pre, None)

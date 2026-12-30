@@ -77,3 +77,11 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
   - The clone handshake sends bytes on BLAU. ADR-0013 and the K1 adapter page allow UART TX on BLAU only with the operator's TX GO and the guard (#5), and ADR-0014 condition 5 leaves this path out of the monitor release. So the release, the dummy-load rule and the tailnet question are the operator's decision, to be recorded in #6.
   - Until then the monitor offers the handshake only when started with `--k1-clone`, and the deploy template does not set it. Without the flag `POST /radio/ident` answers 403 and the page hides the button.
   - The firmware's `cl_*` commands need the signed session, as `ptt_k` does.
+
+## Amendment 2 (2026-12-29): watchdog release is latched (firmware 0.6.12, #23)
+
+- **Seen:** On 29.12.2026 at 12:52, while the operator held 1750 Hz from the tailnet page, BORG-01 released PTT several times with `reason=watchdog` (no `ptt_k` for 1 s) and keyed again on the next `ptt_k`. On air that is a chopped transmission. Whether the host stalled or Wi-Fi dropped the packets is not yet evidenced.
+- **Decision:** A watchdog release now locks the node like `max` and `nosignal`: a later `ptt_k` does not key again until a `ptt_u` (button released) unlocks it. A gap therefore ends the transmission cleanly instead of re-keying.
+- **Diagnosis:** The host counts keepalives that leave later than 0.5 s (`k_gaps`, `max_k_gap_s` in `/tx/status`) and logs them as a host stall. A watchdog release with no host gap points to the network.
+- **Clone mode** reports `tx_bytes` (bytes the UART driver accepted) and `rx_bytes` (bytes received) when it ends (#6). `tx_bytes` > 0 does not prove the bytes reached GPIO17: in 0.6.9 the pin was cut from UART TX while the driver still accepted bytes. Only a level measurement or a loopback on the pin shows the output; `tx_bytes` = 0 does show that nothing was handed to the UART.
+- **k_gaps** counts per transmission (reset when one starts), so a hold test reads cleanly.
