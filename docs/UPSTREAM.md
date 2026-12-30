@@ -2,9 +2,11 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-29, **37 of 40 entries are `discovered`.** Three are `approved-for-simulation`:
+As of 2026-12-30, **35 of 40 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
 - **ESP-IDF** (#124) and **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
+
+- **Hamlib** and **Dire Wolf** (`evaluated`, #46): licence checked against the licence files at tags 4.7.2 and 1.8.1. Hamlib is LGPL-2.1-or-later for the library and GPL-2.0-or-later for `rigctld`/`rotctld`. Dire Wolf is GPL-2.0-or-later: its LICENSE file is the GPL-2.0 text, and the source notices say "or (at your option) any later version". Both are compatible with GPL-3.0-or-later. Both are used only as separate programs (PoCs 1 and 3) over a process boundary, and only in the hosted CI. They stay `evaluated` because the CI installs the distribution packages unpinned, so there is no pinned version yet.
 
 No other upstream code is used.
 
@@ -20,9 +22,9 @@ No other upstream code is used.
 ## Licence hints (not decisions)
 The decision is made per entry at `evaluated`. These are only hints:
 - **GPL-3.0 / LGPL / MIT / BSD / BSL-1.0 / CC0:** usually compatible with GPL-3.0-or-later. Check the exact version and the "or later" wording.
-- **GPL-2.0 as detected** (flrig, direwolf): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
+- **GPL-2.0 as detected** (flrig; direwolf turned out to be GPL-2.0-or-later): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
 - **AGPL-3.0** (openwebrx, rigcontrol, SHACK-SERVER): combinable with GPL-3.0, but brings network obligations.
-- **NOASSERTION / none** (Hamlib, freedv-gui, Rig-Control-Web, PSDR, nanovna-saver): read the licence files first.
+- **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR, nanovna-saver): read the licence files first.
 
 ## First PoCs (priority)
 Nothing is installed on the shared host. A PoC that needs an upstream package installs it only in the hosted CI. Locally, its tests are skipped when the package is missing.
