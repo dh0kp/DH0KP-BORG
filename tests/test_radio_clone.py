@@ -405,6 +405,16 @@ class WrongAnswerRestTests(unittest.TestCase):
         self.assertEqual(radio_clone._rest(self.Link(b""), b"\x00"), " (danach nichts)")
 
 
+class SettleTests(unittest.TestCase):
+    def test_line_held_high_before_the_first_magic(self):
+        # #6, bench 2026-12-30: the radio did not answer 0.3 s after clone mode on
+        import inspect
+        self.assertGreaterEqual(radio_clone.SETTLE_S, 2.0)
+        self.assertLess(radio_clone.SETTLE_S, 5.0)          # well inside the node's 10 s idle limit
+        for f in (radio_clone.ident, radio_clone.download):
+            self.assertEqual(inspect.signature(f).parameters["settle"].default, radio_clone.SETTLE_S)
+
+
 if __name__ == "__main__":
     unittest.main()
 
