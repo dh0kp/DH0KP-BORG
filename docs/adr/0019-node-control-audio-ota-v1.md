@@ -123,6 +123,8 @@ The node reads the console with four states:
 - **LINE**, at the start of a line. A `0xA5` begins a frame. Any other byte begins a text line.
 - **TEXT:** bytes up to `\n` form a text line, handled as today (`PTT K`, `PTT U`, `PROV …`).
 - **FRAME:** after sync, version, type and `n`, exactly 2n + 4 more bytes are read. **No byte inside a frame is ever read as text.** A complete frame with the right CRC is used; the state returns to LINE.
+  - **Timeout:** if no byte arrives for 20 ms inside a frame (an unplugged cable, a host crash, lost bytes), the partial frame is dropped and counted (`cut_frame`), and the state returns to LINE. A cut frame therefore never swallows the next text line.
+  - At 921 600 baud the bytes of one frame follow each other within microseconds. The host writes a frame in one piece, so 20 ms of silence inside a frame never happens in normal operation.
 - **HUNT:** entered on a wrong second sync byte, an unknown version or type, `n` out of range, or a CRC error. The frame is dropped and counted (`crc_err`, `bad_frame`).
   - In HUNT **no text line is accepted**. The node discards bytes until it finds `0xA5 0x5A` and tries a frame from there, starting at the byte after the old sync. Bytes are not skipped by the bad `n`.
   - HUNT also ends after 20 ms without a byte on the line (UART idle): the state returns to LINE.
@@ -133,8 +135,14 @@ The node reads the console with four states:
 - A u16 per keying.
 - The host starts at 0 with the first frame of a press and counts every frame, whatever its type.
 - The node resets its expectation when PTT goes from released to keyed over USB, and when a `U` frame or line arrives.
-- After that it accepts a frame only with seq > last (mod 2^16, window 2^15). A frame with an equal seq is a duplicate, one with a lower seq is late; both are dropped and counted.
-- At 50 audio frames plus 5 keepalives a second, a transmission of at most 185 s needs about 10 200 numbers, so no wrap happens within a keying.
+- **Reset points**, after which the node is in the state "no frame seen yet":
+  - PTT goes from released to keyed over USB,
+  - a `U` frame or `PTT U` line arrives,
+  - any release (watchdog, max, nosignal, link),
+  - boot.
+- In the state "no frame seen yet" the first frame is accepted whatever its seq and sets `last`.
+- After that a frame is accepted only with seq > last, compared mod 2^16 with a window of 2^15: seq − last mod 2^16 must be between 1 and 32 767. A frame with an equal seq is a duplicate, one with a lower seq is late; both are dropped and counted.
+- At 50 audio frames plus 5 keepalives a second, a transmission of at most `PTT_MAX_MS` = 185 000 ms (ADR-0014 amendment 3) needs about 10 200 numbers, so no wrap happens within a keying. The window of 2^15 would last about 595 s at that rate; a later raise of `PTT_MAX_MS` above that needs this rule revisited.
 - A host restart without a node boot starts a new press at 0. The node has reset at the last U, or at the watchdog release, which also clears the expectation.
 
 ### Same rules as `T` over Wi-Fi
@@ -150,7 +158,22 @@ The node reads the console with four states:
 ### Not in this amendment
 - RX audio over USB (radio → host). The R datagrams stay on Wi-Fi, since the complaint was about the transmit side.
 
+### Kind of each requirement (ADR-0016)
+- **Legal requirement:** a valid TX release for every transmission (licence conditions; ADR-0013, #30).
+- **Operator contract:**
+  - USB first, Wi-Fi as fallback ([#23 comment](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8217639970)).
+  - Every press is a GO.
+  - The watchdog, `PTT_MAX_MS` and nosignal limits (ADR-0014 amendments 3 and 4, operator decisions in #23).
+  - The lab allocation for USB devices (JAR-JAR #15).
+- **Voluntary quality standards:**
+  - 921 600 baud and 16 kHz S16.
+  - CRC-32 and the framing states.
+  - The seq rules and counters.
+  - Clearing DTR and RTS, and the 2-s check.
+  - One path per keying.
+
 ### Stage
 - A: code and tests.
 - B: bench checks with a dummy load and the lab allocation.
+- C: not planned here. No measurement without free radiation is part of this amendment; an audio level check into a dummy load would be one.
 - D: on air with the TX release. Every keying still needs the single GO for each transmission (operator rule: every press is a GO).
