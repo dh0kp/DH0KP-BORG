@@ -542,7 +542,7 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                     res = {"ok": False, "error": str(e)}
                 finally:
                     _clone_lock.release()
-                link.finder.note("HOST CLONE Ergebnis " + json.dumps(res))
+                link.finder.note("HOST CLONE Ergebnis " + json.dumps(res, ensure_ascii=False))
                 return self._send(json.dumps(res).encode(), "application/json", 200 if res.get("ok") else 409)
             elif path == "/tx/tone":
                 try:

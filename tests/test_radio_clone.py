@@ -131,6 +131,12 @@ class Ident(unittest.TestCase):
         self.assertNotRegex(src, r'b"W')
 
 
+    def test_page_log_shows_umlauts_not_escapes(self):
+        # bench 2026-12-30: "\u00fcbergeben" in the page log; the note keeps UTF-8
+        src = (ROOT / "tools/rx_monitor.py").read_text()
+        self.assertIn('"HOST CLONE Ergebnis " + json.dumps(res, ensure_ascii=False)', src)
+
+
 class CloneLines(unittest.TestCase):
     def _line(self, key=KEY, seq=1, hexdata="06"):
         body = f"BORG/1X node=borg-8de8ac nboot=0071ad87 hboot=00000005 snonce=0000abcd seq={seq} hex={hexdata}"
