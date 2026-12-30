@@ -333,6 +333,7 @@ class TestTone:
         return a.tobytes()
 
 
+MAGIC_OPTIONS = "".join(f'<option value="{n}">nur {n}</option>' for n, _ in radio_clone.MAGICS)   # #252
 PAGE = """<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>BORG RX-Monitor</title>
 <style>body{font:15px system-ui,sans-serif;margin:1.5em;background:#111;color:#ddd}
 button{font-size:1em;padding:.5em 1em}#meter{width:600px;height:22px;background:#333;position:relative}
@@ -355,7 +356,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
 <span id="txs">–</span>
 <div style="margin-top:.6em;border-top:1px solid #844;padding-top:.4em"><b>Funkgerät-Daten (K1)</b>
-<button id="cid" hidden>Kennung lesen (Klon-Handshake)</button> <button id="cimg" hidden>Speicher sichern (nur lesen, ~30 s)</button> <small>schreibt auf BLAU, PTT dabei gesperrt; Dummy-Load nach der Regel in #6</small>
+<button id="cid" hidden>Kennung lesen (Klon-Handshake)</button> <select id="cmg" hidden title="Magic für Kennung lesen (#252)"><option value="">alle Magics</option>__MAGIC_OPTIONS__</select> <button id="cimg" hidden>Speicher sichern (nur lesen, ~30 s)</button> <small>schreibt auf BLAU, PTT dabei gesperrt; Dummy-Load nach der Regel in #6</small>
 <pre id="nlog" style="max-height:14em;overflow:auto;background:#111;padding:.4em;font-size:.85em">–</pre></div></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
@@ -417,14 +418,14 @@ const tup=()=>{if(!tH)return;tH=false;clearInterval(tT);t1750.style.background='
 t1750.addEventListener('pointerdown',tdown);['pointerup','pointercancel','pointerleave'].forEach(t=>t1750.addEventListener(t,tup));
 window.addEventListener('blur',tup);document.addEventListener('visibilitychange',()=>{if(document.hidden)tup();});
 t1750.oncontextmenu=e=>e.preventDefault();
-cid.onclick=async()=>{cid.disabled=true;try{await post('/radio/ident?press='+Date.now());}finally{cid.disabled=false;}};
+cid.onclick=async()=>{cid.disabled=true;try{await post('/radio/ident?press='+Date.now()+(cmg.value?'&magic='+encodeURIComponent(cmg.value):''));}finally{cid.disabled=false;}};
 cimg.onclick=async()=>{cimg.disabled=true;try{await post('/radio/image?press='+Date.now());}finally{cimg.disabled=false;}};
 setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch(e){return;}
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio (diese bzw. letzte Aussendung): umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.path?' · Weg: '+(s.path==='usb'?'USB':'WLAN'):'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
-txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=!s.clone;},300);
+txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=cmg.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
@@ -484,7 +485,8 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
             elif not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
                 return self._send(b"misdirected request\n", "text/plain", 421)   # DNS rebinding
             if self.path == "/":
-                return self._send(PAGE.encode(), "text/html; charset=utf-8")
+                return self._send(PAGE.replace("__MAGIC_OPTIONS__", MAGIC_OPTIONS).encode(),
+                                  "text/html; charset=utf-8")
             if self.path == "/status":
                 return self._send(json.dumps(hub.snapshot()).encode(), "application/json")
             if self.path == "/node/log":
@@ -563,8 +565,12 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                     return self._send(b"clone handshake not released (--k1-clone, #6)\n", "text/plain", 403)
                 if tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
                     return self._send(b"busy\n", "text/plain", 409)
+                only = args.get("magic") or None
+                if only is not None and only not in {n for n, _ in radio_clone.MAGICS}:
+                    _clone_lock.release()
+                    return self._send(b"unknown magic\n", "text/plain", 400)
                 try:
-                    res = radio_clone.ident(link, log=lambda m: link.finder.note("HOST CLONE " + m))
+                    res = radio_clone.ident(link, log=lambda m: link.finder.note("HOST CLONE " + m), only=only)
                 except OSError as e:
                     res = {"ok": False, "error": str(e)}
                 finally:

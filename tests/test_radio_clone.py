@@ -363,6 +363,82 @@ class Image(unittest.TestCase):
             self.assertEqual(len((pathlib.Path(d) / "imgs" / res["file"]).read_bytes()), 0x1948)
 
 
+class OnlyMagicTests(unittest.TestCase):
+    """#252: "Kennung lesen" with one chosen magic, to see whether the radio also answers another model's."""
+
+    def test_only_one_magic_byte_by_byte(self):
+        uv82 = dict(radio_clone.MAGICS)["uv82"]
+        r = FakeRadio(answer_magic=uv82)
+        res = radio_clone.ident(r, settle=0, retry_s=0, want_version=False, only="uv82")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["model"], "uv82")
+        self.assertEqual(r.writes[0], (uv82, 10))                 # CHIRP style, 10 ms gaps
+
+    def test_radio_answering_only_291_stays_silent_for_uv82(self):
+        r = FakeRadio()                                            # answers UV5R_MODEL_291 only
+        res = radio_clone.ident(r, settle=0, retry_s=0, only="uv82")
+        self.assertFalse(res["ok"])
+        self.assertEqual(len([d for d, _ in r.writes if d[:1] == b"P"]), 1)   # one attempt, no others
+        self.assertEqual(res["steps"][0], "uv82: magic 50bbff20130105 -> keine Antwort")
+
+    def test_unknown_name_sends_nothing(self):
+        r = FakeRadio()
+        with self.assertRaises(ValueError):
+            radio_clone.ident(r, settle=0, retry_s=0, only="nope")
+        self.assertEqual((r.writes, r.state), ([], []))
+
+    def test_monitor_offers_and_checks_the_choice(self):
+        import http.client
+        import importlib.util
+        import threading
+        spec = importlib.util.spec_from_file_location("rx_monitor_magic", ROOT / "tools" / "rx_monitor.py")
+        M = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(M)
+        from borg import radio_tx as T
+        for n, _ in radio_clone.MAGICS:
+            self.assertIn(f'<option value="{n}">', M.MAGIC_OPTIONS)
+        self.assertIn("__MAGIC_OPTIONS__", M.PAGE)
+
+        class Finder:
+            def note(self, t):
+                pass
+
+            def log_lines(self):
+                return []
+
+        class PttLink:
+            def send(self, line):
+                pass
+
+        radio = FakeRadio()
+        radio.finder = Finder()
+        tx = T.Transmitter(PttLink(), lambda: None)
+        srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, link=radio, clone=True))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def req(method, path):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+            c.request(method, path, body=b"", headers={"X-BORG-TX": "1"})
+            r = c.getresponse()
+            body = r.read()
+            c.close()
+            return r.status, body
+        status, page = req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<option value="uv82">nur uv82</option>', page)
+        self.assertNotIn(b"__MAGIC_OPTIONS__", page)
+        self.assertEqual(req("POST", "/radio/ident?press=1&magic=nope")[0], 400)
+        self.assertEqual(radio.writes, [])                          # nothing sent for a bad name
+        status, body = req("POST", "/radio/ident?press=2&magic=uv82")
+        self.assertEqual(status, 409)                               # the fake radio answers 291 only
+        self.assertEqual(json.loads(body)["steps"][0], "uv82: magic 50bbff20130105 -> keine Antwort")
+        status, body = req("POST", "/radio/ident?press=3&magic=nope")
+        self.assertEqual(status, 400)                               # the lock was released
+
+
 class LinkClone(unittest.TestCase):
     """accept_clone: seq per node boot, reset with the session (review #208)."""
 
