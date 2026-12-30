@@ -14,7 +14,8 @@ only, no code taken over):
   0x06. The host sends 0x02; the radio answers an ident of 8 or 12 bytes ending with 0xDD (a 12-byte
   ident is reduced to 8 as CHIRP does). The host sends 0x06, the radio answers 0x06.
 - `_ident_radio`: the magics of the UV-5R class in its order (`UV5R_MODEL_291`, then
-  `UV5R_MODEL_ORIG`), 2 s apart after a failure.
+  `UV5R_MODEL_ORIG`), 2 s apart after a failure; here followed by the magics of the driver's other
+  classes (UV-82, UV-6, F11, A58, UV-5G; see MAGICS).
 - `_read_block`: "S" addr_hi addr_lo size (0x40; 0x10 for the tail 0x1FC0-0x1FFF on radios that
   drop byte 0x1FCF, see `_do_download`). From the second block on the radio first answers 0x06
   (for the ack of the previous block). Then "X" addr_hi addr_lo 0x40 and 64 bytes; the host acks
@@ -30,10 +31,20 @@ from __future__ import annotations
 import time
 
 ACK = b"\x06"
-# Magic strings of the family, newest first (BFB291 and later, then the original UV-5R).
+# Magic strings of the family: first the two of CHIRP's BaofengUV5R class (BFB291 and later, then
+# the original UV-5R), then the other radio classes of chirp/drivers/uv5r.py, checked against
+# upstream commit 6b872c1407e5e17887dc1699b5216dae803fefff of 2026-12-29 (#6, bench 2026-12-30:
+# a "UV-5R++" answered neither of the first two; the BLAU line picture of firmware 0.7.4 showed a
+# clean 0x50 frame, so the next suspects are the plug and the magic). Values only.
 MAGICS = (
     ("uv5r-291", bytes.fromhex("50bbff20120725")),     # UV5R_MODEL_291
     ("uv5r-orig", bytes.fromhex("50bbff0125984d")),    # UV5R_MODEL_ORIG
+    ("uv82", bytes.fromhex("50bbff20130105")),         # UV5R_MODEL_UV82
+    ("uv6", bytes.fromhex("50bbff20120823")),          # UV5R_MODEL_UV6
+    ("uv6-orig", bytes.fromhex("50bbff1203984d")),     # UV5R_MODEL_UV6_ORIG
+    ("f11", bytes.fromhex("50bbff13a111dd")),          # UV5R_MODEL_F11
+    ("a58", bytes.fromhex("50bbff20140413")),          # UV5R_MODEL_A58
+    ("uv5g", bytes.fromhex("50bbff20120625")),         # UV5R_MODEL_UV5G
 )
 DUMMY_ADDR = 0x1E80          # read and discarded first (CHIRP _get_radio_firmware_version)
 VERSION_ADDR = 0x1EC0        # firmware version string block
