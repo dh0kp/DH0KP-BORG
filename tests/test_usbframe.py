@@ -85,6 +85,13 @@ class Parser(unittest.TestCase):
         self.assertEqual(self.p.feed(b"PTT U\n", 1.0), [])     # in HUNT
         self.assertEqual(self.p.feed(b"PTT U\n", 1.0 + U.IDLE_S + 0.001), [("text", "PTT U")])
 
+    def test_a_cut_text_line_does_not_swallow_the_next_frame(self):
+        # review #225: "PTT" without a newline, then 20 ms quiet, then a frame
+        self.p.feed(b"PTT", 0.0)
+        ev = self.p.feed(U.pack(b"U", 4), U.IDLE_S + 0.001)
+        self.assertEqual(self.p.cut_line, 1)
+        self.assertEqual(ev, [("frame", b"U", 4, b"")])
+
     def test_random_garbage_never_yields_a_frame_or_crash(self):
         rnd = random.Random(1)
         frames = 0

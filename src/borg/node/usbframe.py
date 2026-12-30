@@ -37,17 +37,19 @@ def pack(typ: bytes, seq: int, pcm: bytes = b"") -> bytes:
 class FrameParser:
     """The node's console reader. feed(data, now) -> list of events:
     ("text", str) for a text line, ("frame", typ, seq, pcm) for a good frame.
-    Counters: crc_err, bad_frame, cut_frame. In HUNT no text line is accepted."""
+    Counters: crc_err, bad_frame, cut_frame, cut_line. In HUNT no text line is accepted."""
 
     def __init__(self):
         self.state, self.buf, self.last_byte = "LINE", bytearray(), None
-        self.crc_err = self.bad_frame = self.cut_frame = 0
+        self.crc_err = self.bad_frame = self.cut_frame = self.cut_line = 0
 
     def _idle(self, now):
         if self.last_byte is not None and now - self.last_byte >= IDLE_S:
             if self.state == "FRAME":
                 self.cut_frame += 1
-            if self.state in ("FRAME", "HUNT"):
+            elif self.state == "TEXT":
+                self.cut_line += 1
+            if self.state in ("FRAME", "HUNT", "TEXT"):
                 self.state, self.buf = "LINE", bytearray()
 
     def feed(self, data: bytes, now: float) -> list:

@@ -101,7 +101,7 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 - On many ESP32 boards DTR and RTS drive EN and IO0 (auto reset). Linux raises both when a tty is opened, before the program can clear them. So opening the console can reset the node; for BORG-01 this is not checked.
 - A reset is safe: boot leaves PTT released (ADR-0014). But it ends a Wi-Fi session and any transmission.
 - The host clears DTR and RTS right after opening, as `SerialLink` does today. It opens the console once when the monitor starts, not for each press.
-- Its 2-s check passes only if no new boot (`BORG BOOT`, or a new `boot=` in the telemetry) follows the opening, so a check that reset the node is never taken as a working path.
+- Its 2-s check passes only if no new boot (`BORG BOOT`, or a new `boot=` in the telemetry) follows the opening, so a check that reset the node is never taken as a working path. If the check saw such a boot, the host checks once more 5 s later on the console it keeps open, without opening it again; a second failure leaves Wi-Fi in use until the monitor restarts.
 
 ### Frames, host → node (binary, little endian)
 | offset | size | field |
@@ -121,7 +121,7 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 ### Framing rules on the node
 The node reads the console with four states:
 - **LINE**, at the start of a line. A `0xA5` begins a frame. Any other byte begins a text line.
-- **TEXT:** bytes up to `\n` form a text line, handled as today (`PTT K`, `PTT U`, `PROV …`).
+- **TEXT:** bytes up to `\n` form a text line, handled as today (`PTT K`, `PTT U`, `PROV …`). A line cut off for 20 ms without `\n` is dropped and counted (`cut_line`); the state returns to LINE, so a broken line never swallows the next frame.
 - **FRAME:** after sync, version, type and `n`, exactly 2n + 4 more bytes are read. **No byte inside a frame is ever read as text.** A complete frame with the right CRC is used; the state returns to LINE.
   - **Timeout:** if no byte arrives for 20 ms inside a frame (an unplugged cable, a host crash, lost bytes), the partial frame is dropped and counted (`cut_frame`), and the state returns to LINE. A cut frame therefore never swallows the next text line.
   - At 921 600 baud the bytes of one frame follow each other within microseconds. The host writes a frame in one piece, so 20 ms of silence inside a frame never happens in normal operation.
@@ -148,7 +148,7 @@ The node reads the console with four states:
 ### Same rules as `T` over Wi-Fi
 - The node plays frames only while PTT is keyed.
 - The watchdog (1 s without `K`, latched until `U`), `PTT_MAX_MS` and the no-signal release apply unchanged, whichever path keyed.
-- One keying uses one path: while keyed over USB, Wi-Fi `T` and `ptt_k` are ignored, and the other way round.
+- One keying uses one path: while keyed over USB, Wi-Fi `T` and `ptt_k` are ignored, and the other way round. **A release works on every path:** a Wi-Fi `ptt_u`, a `U` frame, a `PTT U` line, link loss and every local release end the keying, whichever path keyed.
 
 ### Host selection
 - The monitor uses the node's console only with a lab allocation (JAR-JAR #15) and the 2-s check above at 921 600 baud.
