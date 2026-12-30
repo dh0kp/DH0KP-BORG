@@ -85,3 +85,95 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 - **Diagnosis:** The host counts keepalives that leave later than 0.5 s (`k_gaps`, `max_k_gap_s` in `/tx/status`) and logs them as a host stall. A watchdog release with no host gap points to the network.
 - **Clone mode** reports `tx_bytes` (bytes the UART driver accepted) and `rx_bytes` (bytes received) when it ends (#6). `tx_bytes` > 0 does not prove the bytes reached GPIO17: in 0.6.9 the pin was cut from UART TX while the driver still accepted bytes. Only a level measurement or a loopback on the pin shows the output; `tx_bytes` = 0 does show that nothing was handed to the UART.
 - **k_gaps** counts per transmission (reset when one starts), so a hold test reads cleanly.
+
+## Amendment 3 (2026-12-30, proposed): TX audio over USB first, Wi-Fi as fallback (#23)
+
+- **Context:** The operator asked that the transmit signal use USB whenever the node is plugged into the station computer, and Wi-Fi only without USB ([#23 comment](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8217639970)). The aim is to stop the choppy and garbled transmissions seen over Wi-Fi on 29.12.2026. BORG-01 is connected through the board's USB-UART bridge, the console UART0. The native USB port stays the host port for the sound card. **Nothing here is bench-validated yet.** The line load below is calculated, not measured, and that UART0 RX keeps up with about 32 kB/s without flow control is still unproven.
+
+### Line rate
+- Firmware 0.7.0 and later run the console at **921 600 baud 8N1**. Up to 0.6.x it ran at 115 200 baud. The ROM boot messages keep 115 200 baud.
+- Flashing is unchanged, because esptool sets its own rate.
+- Every host tool that opens the console (`borg.radio_tx.SerialLink`, used by `tools/rx_monitor.py --tx-serial` and `tools/node_provision.py`) gets a `baud` setting:
+  - Default `auto`: try 921 600 first. Without a line starting with `BORG ` within 2 s, try 115 200, for older firmware.
+  - Audio frames are sent only at 921 600 baud. At 115 200 only the text lines of ADR-0014 are used, so PTT works over USB but audio stays on Wi-Fi.
+
+### Opening the console
+- On many ESP32 boards DTR and RTS drive EN and IO0 (auto reset). Linux raises both when a tty is opened, before the program can clear them. So opening the console can reset the node; for BORG-01 this is not checked.
+- A reset is safe: boot leaves PTT released (ADR-0014). But it ends a Wi-Fi session and any transmission.
+- The host clears DTR and RTS right after opening, as `SerialLink` does today. It opens the console once when the monitor starts, not for each press.
+- Its 2-s check passes only if no new boot (`BORG BOOT`, or a new `boot=` in the telemetry) follows the opening, so a check that reset the node is never taken as a working path.
+
+### Frames, host → node (binary, little endian)
+| offset | size | field |
+|-------:|-----:|-------|
+| 0 | 2 | `0xA5 0x5A` (sync) |
+| 2 | 1 | version 1 |
+| 3 | 1 | type: `T` audio, `K` key/keepalive, `U` release |
+| 4 | 2 | seq (u16, see below) |
+| 6 | 2 | n = samples (u16; `T`: 1..320, `K`/`U`: 0) |
+| 8 | 2n | `T` only: PCM S16LE mono, **16 000 Hz** |
+| 8+2n | 4 | CRC-32 (IEEE, as zlib.crc32) over bytes 2..8+2n |
+
+- **Load:** 16 kHz mono S16 is 32 kB/s. At 921 600 baud (about 92 kB/s) that is about 35 % of the line, leaving room for the keepalives and for the node's log lines going the other way.
+- **Sample rate:** 16 kHz covers FM voice (about 3 kHz audio) and the 1750 Hz tone. The node upsamples to 48 kHz for the card by linear interpolation; a better filter is an optional improvement.
+- **No MAC:** the console is a local wire, as for `PTT K` and provisioning (ADR-0015).
+
+### Framing rules on the node
+The node reads the console with four states:
+- **LINE**, at the start of a line. A `0xA5` begins a frame. Any other byte begins a text line.
+- **TEXT:** bytes up to `\n` form a text line, handled as today (`PTT K`, `PTT U`, `PROV …`).
+- **FRAME:** after sync, version, type and `n`, exactly 2n + 4 more bytes are read. **No byte inside a frame is ever read as text.** A complete frame with the right CRC is used; the state returns to LINE.
+  - **Timeout:** if no byte arrives for 20 ms inside a frame (an unplugged cable, a host crash, lost bytes), the partial frame is dropped and counted (`cut_frame`), and the state returns to LINE. A cut frame therefore never swallows the next text line.
+  - At 921 600 baud the bytes of one frame follow each other within microseconds. The host writes a frame in one piece, so 20 ms of silence inside a frame never happens in normal operation.
+- **HUNT:** entered on a wrong second sync byte, an unknown version or type, `n` out of range, or a CRC error. The frame is dropped and counted (`crc_err`, `bad_frame`).
+  - In HUNT **no text line is accepted**. The node discards bytes until it finds `0xA5 0x5A` and tries a frame from there, starting at the byte after the old sync. Bytes are not skipped by the bad `n`.
+  - HUNT also ends after 20 ms without a byte on the line (UART idle): the state returns to LINE.
+  - While the host sends frames it sends **K and U only as frames, never as text**, so a lost text line cannot hide in audio.
+- A wrongly accepted frame needs the sync, a valid header and a matching CRC-32, about 2^-32 per try. Even then a `K` keys only a node that is not locked (watchdog, max and nosignal still lock until U). The watchdog releases 1 s after the last good `K` in any case.
+
+### Sequence numbers
+- A u16 per keying.
+- The host starts at 0 with the first frame of a press and counts every frame, whatever its type.
+- The node resets its expectation when PTT goes from released to keyed over USB, and when a `U` frame or line arrives.
+- **Reset points**, after which the node is in the state "no frame seen yet":
+  - PTT goes from released to keyed over USB,
+  - a `U` frame or `PTT U` line arrives,
+  - any release (watchdog, max, nosignal, link),
+  - boot.
+- In the state "no frame seen yet" the first frame is accepted whatever its seq and sets `last`.
+- After that a frame is accepted only with seq > last, compared mod 2^16 with a window of 2^15: seq − last mod 2^16 must be between 1 and 32 767. A frame with an equal seq is a duplicate, one with a lower seq is late; both are dropped and counted.
+- At 50 audio frames plus 5 keepalives a second, a transmission of at most `PTT_MAX_MS` = 185 000 ms (ADR-0014 amendment 3) needs about 10 200 numbers, so no wrap happens within a keying. The window of 2^15 would last about 595 s at that rate; a later raise of `PTT_MAX_MS` above that needs this rule revisited.
+- A host restart without a node boot starts a new press at 0. The node has reset at the last U, or at the watchdog release, which also clears the expectation.
+
+### Same rules as `T` over Wi-Fi
+- The node plays frames only while PTT is keyed.
+- The watchdog (1 s without `K`, latched until `U`), `PTT_MAX_MS` and the no-signal release apply unchanged, whichever path keyed.
+- One keying uses one path: while keyed over USB, Wi-Fi `T` and `ptt_k` are ignored, and the other way round.
+
+### Host selection
+- The monitor uses the node's console only with a lab allocation (JAR-JAR #15) and the 2-s check above at 921 600 baud.
+- If the check passes, PTT and TX audio go over USB, otherwise over Wi-Fi as today. The page shows the path in use.
+- If USB fails during a transmission, the host does not switch paths in mid-transmission. The node's watchdog releases, and the next press uses the path that works.
+
+### Not in this amendment
+- RX audio over USB (radio → host). The R datagrams stay on Wi-Fi, since the complaint was about the transmit side.
+
+### Kind of each requirement (ADR-0016)
+- **Legal requirement:** a valid TX release for every transmission (licence conditions; ADR-0013, #30).
+- **Operator contract:**
+  - USB first, Wi-Fi as fallback ([#23 comment](https://github.com/dh0kp/DH0KP-BORG/issues/23#issuecomment-8217639970)).
+  - Every press is a GO.
+  - The watchdog, `PTT_MAX_MS` and nosignal limits (ADR-0014 amendments 3 and 4, operator decisions in #23).
+  - The lab allocation for USB devices (JAR-JAR #15).
+- **Voluntary quality standards:**
+  - 921 600 baud and 16 kHz S16.
+  - CRC-32 and the framing states.
+  - The seq rules and counters.
+  - Clearing DTR and RTS, and the 2-s check.
+  - One path per keying.
+
+### Stage
+- A: code and tests.
+- B: bench checks with a dummy load and the lab allocation.
+- C: not planned here. No measurement without free radiation is part of this amendment; an audio level check into a dummy load would be one.
+- D: on air with the TX release. Every keying still needs the single GO for each transmission (operator rule: every press is a GO).
