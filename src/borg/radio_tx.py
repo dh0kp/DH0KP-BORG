@@ -112,6 +112,14 @@ class SerialLink:
     def send(self, line: str):
         self.write_raw((line + "\n").encode())
 
+    def close(self):
+        """Give the console back (a failed path check); the reader then ends."""
+        self.alive = False
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
     def write_raw(self, data: bytes):
         """Bytes as they are (USB frames, ADR-0019 amendment 3); written whole, under the lock."""
         with self._lock:
@@ -205,6 +213,7 @@ class Transmitter:
                 "seconds": None if self.started is None else round(self.clock() - self.started, 1),
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
                 "link_alive": getattr(self.link, "alive", None),
+                "path": getattr(self.link, "path", None),   # "usb" or "wifi" with --tx-usb (#23)
                 "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S,
                 "k_gaps": self.k_gaps, "max_k_gap_s": round(self.max_k_gap, 2),
                 "audio": {"reordered": self.reordered, "late": self.late, "lost": self.lost,

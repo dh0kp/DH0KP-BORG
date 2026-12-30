@@ -154,7 +154,9 @@ The node reads the console with four states:
 
 ### Host selection
 - The monitor uses the node's console only with a lab allocation (JAR-JAR #15) and the 2-s check above at 921 600 baud.
+- **The check as built (`borg.node.txpath.check_console`, `tools/rx_monitor.py --tx-usb TTY` with `--tx-node`):** the node prints its heartbeat every 2 s on the console and over Wi-Fi, so the window is 3 s, not 2 s, to see at least one. It passes only if a console heartbeat `BORG HB n=N` matches the last heartbeat number of the node over Wi-Fi within 2. This shows that the console belongs to the same node, not to another board on the bench. A `BORG BOOT` on the console or a new boot over Wi-Fi in the window counts as a boot; then the one second look follows after 5 s.
 - If the check passes, PTT and TX audio go over USB, otherwise over Wi-Fi as today. The page shows the path in use.
+- **Release on every path, host side too:** `PathLink` sends each `PTT U` over the path that keyed and also over the other one. A failure of the other path is ignored, because a path that is down cannot be keyed either.
 - If USB fails during a transmission, the host does not switch paths in mid-transmission. The node's watchdog releases, and the next press uses the path that works.
 
 ### Not in this amendment

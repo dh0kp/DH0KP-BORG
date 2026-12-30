@@ -50,6 +50,7 @@ from borg import radio_tx  # noqa: E402
 from borg import radio_clone  # noqa: E402
 from borg.audio.alsa_playback import Playback  # noqa: E402
 from borg.node import link as nodelink  # noqa: E402
+from borg.node import txpath, usbframe  # noqa: E402
 from borg import release_gates  # noqa: E402  (stage E: --tailnet-tx only with remote/hf-tx open)
 from borg.core.http import _host_header_ok  # noqa: E402  (same DNS-rebinding rule as the core API)
 
@@ -396,7 +397,7 @@ setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
-(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio (diese bzw. letzte Aussendung): umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
+(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio (diese bzw. letzte Aussendung): umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.path?' · Weg: '+(s.path==='usb'?'USB':'WLAN'):'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
 txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
@@ -559,6 +560,22 @@ def _card_missing(e: Exception) -> bool:
     return isinstance(e, cards.CardMissing)
 
 
+def _usb_path(tty, finder):
+    """The USB frame link if the console passes the check (ADR-0019 amendment 3), else None."""
+    try:
+        serial = radio_tx.SerialLink(tty, baud=921600)
+    except OSError as e:
+        print(f"rx_monitor: --tx-usb {tty}: {e}; TX stays on Wi-Fi", file=sys.stderr, flush=True)
+        return None
+    ok, why = txpath.check_console(serial, finder)
+    if not ok:
+        serial.close()
+        print(f"rx_monitor: --tx-usb {tty}: {why}; TX stays on Wi-Fi", file=sys.stderr, flush=True)
+        return None
+    print(f"rx_monitor: TX over USB ({tty}): {why}", flush=True)
+    return usbframe.UsbLink(serial)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     src = ap.add_mutually_exclusive_group(required=True)
@@ -582,6 +599,10 @@ def main(argv=None) -> int:
                     help="also run the RX chain (#9): energy squelch and segments on /status; "
                          "placeholder thresholds, not measured")
     ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
+    ap.add_argument("--tx-usb", metavar="TTY",
+                    help="with --tx-node: the node's console (only with a lab allocation, JAR-JAR #15). If it passes "
+                         "the check at 921600 baud and is the same node, PTT and TX audio go over USB, else over "
+                         "Wi-Fi (ADR-0019 amendment 3). Opening it can reset the node.")
     ap.add_argument("--tx-baud", type=int, choices=(115200, 921600), default=921600,
                     help="console rate of --tx-serial: 921600 from firmware 0.7.0, 115200 before")
     ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
@@ -607,6 +628,8 @@ def main(argv=None) -> int:
         ap.error("TX needs both --tx-serial and --tx-device")
     if a.tx_node and not a.node:
         ap.error("--tx-node needs --node")
+    if a.tx_usb and not a.tx_node:
+        ap.error("--tx-usb needs --tx-node (Wi-Fi stays the fallback)")
     if a.tx_node and a.tx_serial:
         ap.error("--tx-node and --tx-serial/--tx-device exclude each other")
     if bool(a.tailnet) != bool(a.tailnet_login):
@@ -698,7 +721,11 @@ def main(argv=None) -> int:
     tx = None
     if a.tx_serial or a.tx_node:
         if a.tx_node:
-            tx = radio_tx.Transmitter(link, nodelink.sink_factory(link))
+            usb = None
+            if a.tx_usb:
+                usb = _usb_path(a.tx_usb, link.finder)
+            plink = txpath.PathLink(link, usb)
+            tx = radio_tx.Transmitter(plink, nodelink.sink_factory(plink))
         else:
             tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial, baud=a.tx_baud),
                                       lambda: Playback(a.tx_device, radio_tx.RATE, 2))
