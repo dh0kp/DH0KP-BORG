@@ -164,6 +164,10 @@ static void clone_attach(void)
     s_clone = true;
 }
 
+/* Bytes of the current clone session (#6): written by the PTT task (tx) and the RXD task (rx),
+   one writer each, 32-bit; reported when clone mode ends. */
+static volatile uint32_t s_clone_tx, s_clone_rx;
+
 static void clone_detach(const char *why)
 {
     uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(200));
@@ -175,7 +179,7 @@ static void clone_detach(const char *why)
     clone_tx_t m;
     while (xQueueReceive(s_cloneq, &m, 0) == pdTRUE) {
     }
-    out("BORG CLONE state=off reason=%s", why);
+    out("BORG CLONE state=off reason=%s tx_bytes=%" PRIu32 " rx_bytes=%" PRIu32, why, s_clone_tx, s_clone_rx);
 }
 
 /* Last T audio with a signal, written by the netctl task, read by the PTT task: 32-bit, so the
@@ -275,6 +279,7 @@ static void ptt_task(void *arg)
                 locked = true;
             } else if (nc == 'C' && !s_clone) {
                 ptt_release("clone", &keyed);
+                s_clone_tx = s_clone_rx = 0;
                 clone_attach();
                 clone_last = t;
                 out("BORG CLONE state=on idle_ms=%d", CLONE_IDLE_MS);
@@ -285,10 +290,15 @@ static void ptt_task(void *arg)
         clone_tx_t cm;
         while (s_clone && xQueueReceive(s_cloneq, &cm, 0) == pdTRUE) {
             if (cm.gap_ms == 0) {
-                uart_write_bytes(RXD_UART, cm.b, cm.len);
+                int w = uart_write_bytes(RXD_UART, cm.b, cm.len);
+                if (w > 0) {
+                    s_clone_tx += (uint32_t)w;
+                }
             } else {
                 for (int i = 0; i < cm.len; i++) {
-                    uart_write_bytes(RXD_UART, &cm.b[i], 1);
+                    if (uart_write_bytes(RXD_UART, &cm.b[i], 1) == 1) {
+                        s_clone_tx++;
+                    }
                     uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(20));
                     vTaskDelay(pdMS_TO_TICKS(cm.gap_ms));
                 }
@@ -301,7 +311,10 @@ static void ptt_task(void *arg)
         }
         int64_t now = esp_timer_get_time() / 1000;
         if (keyed && now - last_k > PTT_WATCHDOG_MS) {
+            /* latched like max/nosignal (#23): a K arriving after a network gap must not key
+               again; only a release (U) or a new press after it unlocks */
             ptt_release("watchdog", &keyed);
+            locked = true;
         } else if (keyed && now - since > PTT_MAX_MS) {
             ptt_release("max", &keyed);
             locked = true;
@@ -385,6 +398,7 @@ void app_main(void)
             }
             hex[2 * got] = 0;
             if (ptt_clone_active()) {
+                s_clone_rx += (uint32_t)got;
                 netctl_clone_rx(buf, got);         /* unicast to the session host, signed (#6) */
             } else {
                 out("BORG RXD up_ms=%" PRId64 " len=%d hex=%s", esp_timer_get_time() / 1000, got, hex);

@@ -87,6 +87,31 @@ class TxTests(unittest.TestCase):
         self.assertGreaterEqual(len(ks), 4)
         self.assertLess(max(b - a for a, b in zip(ks, ks[1:])), 0.5)   # firmware releases after 1 s
 
+    def test_a_stalled_host_loop_is_counted_and_logged(self):
+        # #23: the node's watchdog released during 1750 Hz; a stall on the host must show up as such
+        class SlowSink(Sink):
+            def write(self, pcm):
+                if self.n == 3:
+                    time.sleep(0.7)              # one stall longer than KEEPALIVE_GAP_S
+                super().write(pcm)
+        logs = []
+        T.TONE_S = 0.6
+        tx = T.Transmitter(self.link, SlowSink, log=logs.append)
+        tx.start_tone(-20)
+        self.assertTrue(wait_idle(tx))
+        self.assertEqual(tx.status["k_gaps"], 1)
+        self.assertGreater(tx.status["max_k_gap_s"], 0.5)
+        self.assertEqual(len(logs), 1)
+        self.assertIn("host stalled", logs[0])
+        self.assertEqual(self.tx.status["k_gaps"], 0)     # a normal run counts none
+
+    def test_node_watchdog_release_is_latched(self):
+        # #23: after a network gap the node released; a late K must not key it again (only U unlocks)
+        src = (ROOT / "firmware/borg-node/main/main.c").read_text()
+        i = src.index('ptt_release("watchdog", &keyed);')
+        self.assertIn("locked = true;", src[i:i + 80])
+        self.assertIn('if (!*keyed && !locked && !s_clone)', src)
+
     def test_voice_ends_when_the_browser_goes_silent(self):
         self.assertTrue(self.tx.voice(bytes(1920), press=1))
         self.assertEqual(self.tx.mode, "voice")
