@@ -132,7 +132,8 @@ class FirmwareRules(unittest.TestCase):
         self.assertNotIn("s_path", u)
         self.assertIn("cf_seq_reset(&p->gate);", u)
         tail = self.main[self.main.index('ptt_release("nosignal", &st.keyed);'):]
-        self.assertIn("if (!st.keyed) {\n            cf_seq_reset(&st.gate);", tail)
+        block = tail[tail.index("if (!st.keyed) {"):tail.index("vTaskDelay(")]
+        self.assertIn("cf_seq_reset(&st.gate);", block)
 
     def test_u_frame_never_dropped_and_text_k_keeps_the_path(self):
         # review #227: a U frame releases whatever its seq; a text K does not feed another path
@@ -140,6 +141,15 @@ class FirmwareRules(unittest.TestCase):
         line = self.main[self.main.index("static void con_line"):self.main.index("static void con_event")]
         k = line[line.index('strcmp(line, "PTT K") == 0'):]
         self.assertLess(k.index("if (p->keyed && s_path != PATH_TEXT)"), k.index("ptt_key("))
+
+    def test_usb_report_after_every_release_of_a_usb_keying(self):
+        # 0.7.2: one BORG USBA line per transmission over USB frames, whatever ended it
+        self.assertIn('out("BORG USBA frames=%"', self.main)
+        loop = self.main[self.main.index("static void ptt_task"):]
+        tail = loop[loop.index('ptt_release("nosignal", &st.keyed);'):]
+        self.assertLess(tail.index("usb_report(&st, &rd);"), tail.index("cf_seq_reset(&st.gate);"))
+        k = self.ev[self.ev.index("r->type == 'K'"):self.ev.index("r->type == 'T'")]
+        self.assertLess(k.index("ptt_key("), k.index("p->usb_tx = true;"))   # only a K that really keyed
 
     def test_nosignal_also_for_usb_audio(self):
         self.assertIn("st.keyed && s_path != PATH_TEXT && (uint32_t)now - s_signal_ms > PTT_NOSIGNAL_MS", self.main)
