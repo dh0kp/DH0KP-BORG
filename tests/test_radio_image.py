@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from borg import radio_clone, radio_image  # noqa: E402
 import radio_image as radio_image_cli  # noqa: E402
 
+UNIQUE = b"BFB298"                           # fits only CHIRP's UV-5R (#252)
 IDENT = bytes.fromhex("aa000000000000dd")        # synthetic, only the 0xDD end is checked
 HAVE_CHIRP = importlib.util.find_spec("chirp") is not None
 NO_CHIRP = {m: None for m in ("chirp", "chirp.directory", "chirp.memmap", "chirp.drivers",
@@ -255,6 +256,8 @@ class AmbiguityTests(unittest.TestCase):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 self.assertEqual(radio_image_cli.main([str(f), "--magic", "zz"]), 2)
+                self.assertEqual(radio_image_cli.main([str(f), "--candidates", "--diff", str(f)]), 2)
+                self.assertEqual(radio_image_cli.main([str(f), "--diff", str(f), "--bytes", "--magic", "00"]), 2)
 
 
 class DiffTests(unittest.TestCase):
@@ -301,13 +304,14 @@ class DiffTests(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_CHIRP, "CHIRP not installed (optional, see docs/UPSTREAM.md)")
 class RealChirpTests(unittest.TestCase):
-    """Synthetic images only: a blank image, then one channel written into it by CHIRP itself."""
+    """Synthetic images only: a blank image, then one channel written into it by CHIRP itself.
+    The firmware string must fit exactly one CHIRP model (#252): N5RV fits UV-5R and BF-F8HP."""
 
     def test_blank_image_and_one_channel_roundtrip(self):
         with keep_underscore(), warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)    # CHIRP's own byte-API notices
             ch = radio_image.load_chirp()
-            res = radio_image.decode(blank(), chirp=ch)
+            res = radio_image.decode(blank(fw=UNIQUE), chirp=ch)
             for mod in ("serial", "requests", "wx", "lark", "yattag", "suds"):    # review #211
                 self.assertNotIn(mod, sys.modules)
             self.assertEqual((res["decoder"]["vendor"], res["decoder"]["model"]), ("Baofeng", "UV-5R"))
@@ -315,7 +319,7 @@ class RealChirpTests(unittest.TestCase):
 
             from chirp import chirp_common
             cls = next(c for c in ch.classes if c.MODEL == "UV-5R")
-            radio = cls(ch.MemoryMapBytes(blank()))
+            radio = cls(ch.MemoryMapBytes(blank(fw=UNIQUE)))
             m = chirp_common.Memory()
             m.number, m.name, m.freq, m.duplex, m.offset = 5, "SYNTH", 145_600_000, "-", 600_000
             m.tmode, m.rtone, m.mode, m.skip = "Tone", 71.9, "NFM", "S"
@@ -330,8 +334,23 @@ class RealChirpTests(unittest.TestCase):
         self.assertEqual(res["kind"], "configuration")
         with keep_underscore(), warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            d = radio_image.diff(radio_image.decode(blank(), chirp=ch), res)
+            d = radio_image.diff(radio_image.decode(blank(fw=UNIQUE), chirp=ch), res)
         self.assertEqual(([c["number"] for c in d["added"]], d["removed"], d["changed"]), ([5], [], []))
+
+    def test_hn5rv011_is_ambiguous_in_real_chirp(self):
+        # review #253: the static finding (uv5r.py @ CHIRP_COMMIT) checked against CHIRP itself
+        with keep_underscore(), warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            ch = radio_image.load_chirp()
+            img = blank(fw=b"HN5RV011")
+            models = {c["model"] for c in radio_image.candidates(img, chirp=ch)}
+            self.assertTrue({"UV-5R", "BF-F8HP", "UV-82X3"} <= models, models)
+            with self.assertRaisesRegex(radio_image.ImageError, "several CHIRP models"):
+                radio_image.decode(img, chirp=ch)
+            with self.assertRaisesRegex(radio_image.ImageError, "several CHIRP models"):
+                radio_image.decode(img, chirp=ch, magic=M291)           # UV-5R and BF-F8HP both send it
+            self.assertEqual(radio_image.decode(img, chirp=ch, model="UV-5R")["decoder"]["model"], "UV-5R")
+            self.assertEqual([c["model"] for c in radio_image.candidates(blank(fw=UNIQUE), chirp=ch)], ["UV-5R"])
 
 
 if __name__ == "__main__":

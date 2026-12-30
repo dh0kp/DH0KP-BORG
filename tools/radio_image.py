@@ -27,6 +27,12 @@ def main(argv=None):
     p.add_argument("--magic", help="clone magic the radio answered (hex), narrows an ambiguous model (#252)")
     p.add_argument("--candidates", action="store_true", help="list every CHIRP model that fits the image")
     a = p.parse_args(argv)
+    if a.candidates and a.diff:
+        print("radio_image: --candidates takes one image, not --diff", file=sys.stderr)
+        return 2
+    if a.magic and a.bytes:
+        print("radio_image: --magic has no effect with --bytes (no model is used)", file=sys.stderr)
+        return 2
     try:
         magic = bytes.fromhex(a.magic) if a.magic else None
     except ValueError:
