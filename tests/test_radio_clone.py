@@ -215,6 +215,69 @@ class Image(unittest.TestCase):
         tail = [int.from_bytes(d[1:3], "big") for d, _ in r.writes if d[:1] == b"S" and d[3] == 0x10]
         self.assertEqual(tail, [0x1FC0, 0x1FD0, 0x1FE0, 0x1FF0])
 
+    def _broken(self, addr, cut, times=99):
+        r = FakeRadio()
+        orig = r.clone_write
+        hits = []
+
+        def write(data, gap_ms=0):
+            if data[:1] == b"S" and int.from_bytes(data[1:3], "big") == addr and len(hits) < times:
+                hits.append(1)
+                orig(data, gap_ms)
+                left = []
+                while not r.rx.empty():
+                    left.append(r.rx.get_nowait())
+                for b in cut(bytes(left)):
+                    r.rx.put(b)
+                return
+            orig(data, gap_ms)
+        r.clone_write = write
+        return r
+
+    def test_short_block_says_how_many_bytes_arrived(self):
+        # bench 30.12.2026 (#246): "Block 0200 nicht gelesen" with no detail; now the error says what came
+        r = self._broken(0x0200, lambda b: b[:-5])           # ACK + head + 59 of 64 data bytes
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        msg = str(e.exception)
+        self.assertIn("Block 0200 nicht gelesen", msg)
+        self.assertIn("Daten 59 von 64 Bytes", msg)
+        self.assertIn("11 Blöcke davor", msg)               # 3 version blocks + 0x0000..0x01C0
+        self.assertEqual(r.state, ["on", "off"])
+
+    def test_missing_ack_and_wrong_head_are_named(self):
+        r = self._broken(0x0040, lambda b: b"")
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        self.assertIn("ACK vor dem Block: keins", str(e.exception))
+        r = self._broken(0x0040, lambda b: b[:1] + b"X\x00\x41\x40" + b[5:])
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        self.assertIn("Kopf 58004140 statt 58004040", str(e.exception))
+
+    def test_block_lost_once_is_asked_for_again(self):
+        # bench 30.12.2026 22:24 (#246): block 0a00 reached the node in full but not the host (UDP)
+        r = self._broken(0x0A00, lambda b: b"", times=1)
+        res = radio_clone.download(r, settle=0, retry_s=0)
+        self.assertEqual(res["image"][8:8 + 0x1800], bytes(r.mem[0:0x1800]))
+        self.assertTrue(any("Block 0a00" in m and "erneut angefordert" in m for m in res["steps"]))
+        self.assertTrue(any(m.endswith("1 erneut angefordert") for m in res["steps"]))
+        reqs = [int.from_bytes(d[1:3], "big") for d, _ in r.writes if d[:1] == b"S"]
+        self.assertEqual(reqs.count(0x0A00), 2)
+        frames = {d[:1] for d, _ in r.writes}
+        self.assertNotIn(b"W", frames)                       # still read only
+
+    def test_retries_are_bounded(self):
+        r = self._broken(0x0A00, lambda b: b[:-5])
+        with self.assertRaises(radio_clone.CloneError):
+            radio_clone.download(r, settle=0, retry_s=0)
+        reqs = [int.from_bytes(d[1:3], "big") for d, _ in r.writes if d[:1] == b"S"]
+        self.assertEqual(reqs.count(0x0A00), 1 + radio_clone.BLOCK_RETRIES)
+
+    def test_download_reports_block_times(self):
+        res = radio_clone.download(FakeRadio(), settle=0, retry_s=0)
+        self.assertTrue(any(re.match(r"\d+ Blöcke in [0-9.]+ s, langsamster [0-9.]+ s", m) for m in res["steps"]))
+
     def test_silent_radio_raises_and_leaves_clone_mode(self):
         r = FakeRadio(answer_magic=b"never")
         with self.assertRaises(radio_clone.CloneError):
@@ -321,6 +384,9 @@ class LinkClone(unittest.TestCase):
             self.assertTrue(link.accept_session(sess("0071ad87", 0xabcd), addr))
             self.assertTrue(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))
             self.assertFalse(link.accept_clone(x("0071ad87", 0xabcd, 40), addr))     # replay
+            self.assertEqual(link.clone_gaps, 0)                    # the first one after a session is no gap
+            self.assertTrue(link.accept_clone(x("0071ad87", 0xabcd, 43), addr))
+            self.assertEqual(link.clone_gaps, 2)                    # 41 and 42 lost on the way (#246)
             # the node reboots: new boot id, its seq starts at 1 again
             with f._cond:
                 f.nboot = "11111111"
@@ -328,7 +394,7 @@ class LinkClone(unittest.TestCase):
                 link._session()                     # drops the old session
             self.assertTrue(link.accept_session(sess("11111111", 0x1234), addr))
             self.assertTrue(link.accept_clone(x("11111111", 0x1234, 1), addr))
-            self.assertEqual(link.clone_read(2, 0.1), b"\x06\x06")
+            self.assertEqual(link.clone_read(3, 0.1), b"\x06\x06\x06")
         finally:
             link.close()
 

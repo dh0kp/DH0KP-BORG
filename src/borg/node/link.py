@@ -392,6 +392,7 @@ class NodeLink:
         self.audio = queue.Queue(maxsize=300)   # ((nboot, snonce), seq, pcm), ~3 s
         self.clone_rx = queue.Queue(maxsize=2000)  # radio bytes in clone mode (#6)
         self.clone_sent = 0                        # bytes handed to cl_tx since the last clone_on
+        self.clone_gaps = 0                        # BORG/1X datagrams missing by seq (UDP loss, #246)
         self._x_last = 0
         self.rejected = 0
         self.audio_drops = 0
@@ -527,6 +528,8 @@ class NodeLink:
             if not ok:
                 self.rejected += 1
                 return False
+            if self._x_last:
+                self.clone_gaps += m["seq"] - self._x_last - 1   # lost on the way: their bytes are gone
             self._x_last = m["seq"]
         for b in m["data"]:
             try:
