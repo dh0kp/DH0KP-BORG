@@ -95,3 +95,21 @@ A segment ends when the squelch closes. For CW keyed on an FM carrier, such as a
 `tools/cw_wav.py encode "CQ DE DB0XX" out.wav --wpm 20 [--effective-wpm 12] [--pitch 700] [--rate 16000] [--level 0.5] [--ramp-ms 5]` writes text as an ITU Morse tone (raised-cosine edges, PARIS timing, optional Farnsworth spacing) into a mono PCM16 WAV file. `tools/cw_wav.py decode in.wav [--json]` reads one back with the BORG decoder; the text is a candidate. Together they are the first acceptance of CW encoding from #20: a roundtrip through a real file, tested for 12 to 30 WPM, Farnsworth, 550 to 800 Hz and 8 and 16 kHz.
 
 Files only: the tool opens no audio device and has no PTT, VOX, CAT or keying path. It refuses paths under `/dev`, `/proc` and `/sys` (also through a symlink), anything that is not a regular file, and names not ending in `.wav`. Files are opened without following a final symlink (`O_NOFOLLOW`) and checked on the open handle; `encode` always creates a new file and replaces an existing one only with `--force`, atomically (temporary file, then rename); without `--force` the file is put in place with a hard link that fails if anything exists, so nothing is ever overwritten; `decode` refuses files over 32 MiB and reports a broken WAV with exit code 2. The tone is audible Morse on audio, as sent on FM (MCW); it is not A1A keyed HF CW, which needs a separate keying interface on a suitable radio and its own technical and legal acceptance (#5/#17/#30). Stage A. Comparison with Fldigi is still open.
+
+## Offline benchmark
+`tools/cw_bench.py` measures the decoder on synthetic audio, for the DB0SE scenario of #20 (false alarm rate, character and callsign error rate, latency). It opens no device and plays, stores or transmits nothing. Stage A (ADR-0016).
+
+```
+python3 tools/cw_bench.py                 # default sweep, text table
+python3 tools/cw_bench.py --json          # the same as JSON
+python3 tools/cw_bench.py --quick         # tiny sweep, as used by the tests
+python3 tools/cw_bench.py --snr=-6,0,10 --wpm 15,25 --text "CQ DE Q1ABC K" --trials 5 --fa-seconds 60
+```
+
+- **Sweep:** for each SNR × WPM point a Morse tone from `borg.academy.morse` (PARIS timing, 700 Hz, amplitude 0.1 FS, 8 kHz by default) plus white Gaussian noise goes through `CwDecoder` in 20 ms frames, the pitch estimated as in the RX monitor (`--known-pitch` gives it). SNR is tone power over noise power in 2500 Hz; all SNR points of one speed and trial share one noise realisation, only scaled.
+- **Per point:** `cer` (`morse.char_error_rate`); `call_ok`, the share of trials in which every callsign of the reference text came out as an unambiguous candidate of `borg.ear.callsign.candidates`; `extra_calls`, other callsign candidates (misreadings that look like a callsign); `latency_s`, stream time from the end of the last mark to the frame that returned the last character (mostly `pause_s`; `null` if nothing came before `flush()`); `rtf`, processing time over audio duration on this machine.
+- **False alarms:** white noise, a 1750 Hz tone call (3 s on, 2 s off) and a speech-like signal (pulse train with jittered F0 through three formant resonators, syllables and pauses), each decoded with the pitch estimated and with the decoder set to 700 Hz (the tone call also at 1750 Hz). Reported per minute: characters, known characters, callsign candidates, carrier events.
+- **Determinism:** fixed seeds (`--seed`); the same arguments give the same numbers except `rtf`.
+- Reference texts use the Q prefix (`Q1ABC`, `Q1TEST`), never real callsigns.
+
+**Limits.** Synthetic only: an ideal tone with exact timing in white noise. No fading, QSB, QRM, chirp, hand keying, AGC, FM or receiver filter. The speech-like signal is not speech. A few seconds of audio per point give coarse rates; use `--trials` and `--fa-seconds` for more. The numbers describe this decoder on this test signal and are no substitute for real recordings from the radio or a comparison with Fldigi; they are not a physical acceptance.
