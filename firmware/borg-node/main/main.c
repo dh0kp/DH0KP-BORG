@@ -105,6 +105,7 @@ static void report_boot(void)
 
 /* Receive on RXD_GPIO. A TX pin exists only in clone mode (#6, clone_attach): then UART1 TX is
    routed to the PTT pin as open drain; otherwise nothing calls uart_write_bytes. */
+static QueueHandle_t s_rxdq;                /* UART driver events: only errors are counted (#6) */
 static bool rxd_start(void)
 {
     const uart_config_t cfg = {
@@ -112,7 +113,7 @@ static bool rxd_start(void)
         .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    return uart_driver_install(RXD_UART, 1024, 0, 0, NULL, 0) == ESP_OK &&
+    return uart_driver_install(RXD_UART, 1024, 0, 16, &s_rxdq, 0) == ESP_OK &&
            uart_param_config(RXD_UART, &cfg) == ESP_OK &&
            uart_set_pin(RXD_UART, UART_PIN_NO_CHANGE, RXD_GPIO, UART_PIN_NO_CHANGE,
                         UART_PIN_NO_CHANGE) == ESP_OK;
@@ -176,6 +177,9 @@ static void clone_attach(void)
 /* Bytes of the current clone session (#6): tx = accepted by the UART driver (not proof they reached
    the pin), rx = received; one writer each, 32-bit; reported when clone mode ends. */
 static volatile uint32_t s_clone_tx, s_clone_rx;
+/* UART receive errors of the current clone session (#6, 0.7.3): frame = framing errors, brk =
+   breaks (line low longer than a frame), ovf = FIFO or buffer overflow. Written by the main loop. */
+static volatile uint32_t s_clone_frame, s_clone_brk, s_clone_ovf;
 
 static void clone_detach(const char *why)
 {
@@ -189,7 +193,8 @@ static void clone_detach(const char *why)
     clone_tx_t m;
     while (xQueueReceive(s_cloneq, &m, 0) == pdTRUE) {
     }
-    out("BORG CLONE state=off reason=%s tx_bytes=%" PRIu32 " rx_bytes=%" PRIu32, why, s_clone_tx, s_clone_rx);
+    out("BORG CLONE state=off reason=%s tx_bytes=%" PRIu32 " rx_bytes=%" PRIu32 " frame_err=%" PRIu32
+        " brk=%" PRIu32 " ovf=%" PRIu32, why, s_clone_tx, s_clone_rx, s_clone_frame, s_clone_brk, s_clone_ovf);
 }
 
 /* Last T audio with a signal, written by the netctl task, read by the PTT task: 32-bit, so the
@@ -367,9 +372,13 @@ static void ptt_task(void *arg)
             } else if (nc == 'C' && !s_clone) {
                 ptt_release("clone", &st.keyed);
                 s_clone_tx = s_clone_rx = 0;
+                s_clone_frame = s_clone_brk = s_clone_ovf = 0;
                 clone_attach();
                 clone_last = t;
-                out("BORG CLONE state=on idle_ms=%d rxd_level=%d", CLONE_IDLE_MS, gpio_get_level(RXD_GPIO));
+                uint32_t baud = 0;
+                uart_get_baudrate(RXD_UART, &baud);
+                out("BORG CLONE state=on idle_ms=%d rxd_level=%d baud=%" PRIu32, CLONE_IDLE_MS,
+                    gpio_get_level(RXD_GPIO), baud);
             } else if (nc == 'E' && s_clone) {
                 clone_detach("host");
             }
@@ -479,7 +488,34 @@ void app_main(void)
         }
         int got = 0;
         if (rxd) {
-            got = uart_read_bytes(RXD_UART, buf, sizeof buf, pdMS_TO_TICKS(next_hb - now));
+            /* Wait for the first byte only, then take what is buffered (#6, 0.7.3): a read of
+               sizeof buf waits for 32 bytes or the heartbeat, which held a one-byte clone ACK back
+               for up to HEARTBEAT_MS, longer than the host waits for it. */
+            const int64_t wait_ms = ptt_clone_active() ? 20 : next_hb - now;
+            got = uart_read_bytes(RXD_UART, buf, 1, pdMS_TO_TICKS(wait_ms));
+            size_t avail = 0;
+            if (got == 1 && uart_get_buffered_data_len(RXD_UART, &avail) == ESP_OK && avail > 0) {
+                if (avail > sizeof buf - 1) {
+                    avail = sizeof buf - 1;
+                }
+                int more = uart_read_bytes(RXD_UART, buf + 1, avail, 0);
+                if (more > 0) {
+                    got += more;
+                }
+            }
+            uart_event_t ev;
+            while (s_rxdq != NULL && xQueueReceive(s_rxdq, &ev, 0) == pdTRUE) {
+                if (!ptt_clone_active()) {
+                    continue;
+                }
+                if (ev.type == UART_FRAME_ERR) {
+                    s_clone_frame++;
+                } else if (ev.type == UART_BREAK) {
+                    s_clone_brk++;
+                } else if (ev.type == UART_FIFO_OVF || ev.type == UART_BUFFER_FULL) {
+                    s_clone_ovf++;
+                }
+            }
         } else {
             vTaskDelay(pdMS_TO_TICKS(next_hb - now));
         }

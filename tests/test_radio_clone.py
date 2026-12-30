@@ -371,6 +371,32 @@ class Firmware(unittest.TestCase):
         self.assertIn("ptt_net('E')", down[:300])
         self.assertIn("ptt_clone_active()", self.net[self.net.index('"ota") == 0'):][:600])  # no OTA in clone
 
+class WrongAnswerRestTests(unittest.TestCase):
+    """#6, bench 2026-12-30 17:24: the radio sent 10 bytes, the log showed only the first."""
+
+    class Link:
+        def __init__(self, rx):
+            self.rx = bytearray(rx)
+
+        def clone_read(self, n, timeout):
+            out, self.rx = bytes(self.rx[:n]), self.rx[n:]
+            return out
+
+    def test_rest_after_wrong_byte_is_shown(self):
+        link = self.Link(b"\x00\xf8\x80\x00")
+        first = link.clone_read(1, 1.0)
+        self.assertEqual(radio_clone._rest(link, first), " (danach 3 Bytes: f88000)")
+
+    def test_no_rest_after_ack_or_silence(self):
+        link = self.Link(b"\x99")
+        self.assertEqual(radio_clone._rest(link, radio_clone.ACK), "")
+        self.assertEqual(radio_clone._rest(link, b""), "")
+        self.assertEqual(link.rx, bytearray(b"\x99"))          # nothing consumed
+
+    def test_wrong_byte_without_rest(self):
+        self.assertEqual(radio_clone._rest(self.Link(b""), b"\x00"), " (danach nichts)")
+
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -78,6 +78,18 @@ def read_block(link, addr: int, first: bool, timeout: float = 1.0, size: int = 0
     return data
 
 
+REST_S = 0.3                     # after a wrong answer: how long to collect what else arrives
+
+
+def _rest(link, ack: bytes) -> str:
+    """After an answer that is not ACK: the bytes that follow it, so a wrong first byte is not
+    all the log shows (#6). Empty after ACK or no answer; the bytes are not interpreted."""
+    if not ack or ack == ACK:
+        return ""
+    more = link.clone_read(64, REST_S)
+    return f" (danach {len(more)} Bytes: {more.hex()})" if more else " (danach nichts)"
+
+
 def _enter(link, step):
     """clone_on; a node link answers whether the node confirmed clone mode (None: not known)."""
     if link.clone_on() is False:
@@ -116,7 +128,7 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0
         for name, magic in MAGICS:
             link.clone_write(magic, gap_ms=10)
             ack = link.clone_read(1, 1.0)
-            step(f"{name}: magic {magic.hex()} -> {ack.hex() or 'keine Antwort'}")
+            step(f"{name}: magic {magic.hex()} -> {ack.hex() or 'keine Antwort'}{_rest(link, ack)}")
             if ack != ACK:
                 time.sleep(retry_s)
                 continue
@@ -157,7 +169,7 @@ def _handshake(link, step, retry_s):
     for name, magic in MAGICS:
         link.clone_write(magic, gap_ms=10)
         ack = link.clone_read(1, 1.0)
-        step(f"{name}: magic -> {ack.hex() or 'keine Antwort'}")
+        step(f"{name}: magic -> {ack.hex() or 'keine Antwort'}{_rest(link, ack)}")
         if ack != ACK:
             time.sleep(retry_s)
             continue
