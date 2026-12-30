@@ -239,6 +239,9 @@ typedef struct {
 static void con_line(ptt_state *p, const char *line, int64_t now)
 {
     if (strcmp(line, "PTT K") == 0) {
+        if (p->keyed && s_path != PATH_TEXT) {
+            return;                        /* keyed over Wi-Fi or USB frames: one path per keying */
+        }
         if (!p->keyed) {
             s_path = PATH_TEXT;            /* serial PTT: the host plays its own audio */
         }
@@ -265,15 +268,17 @@ static void con_event(void *ctx, const cf_reader *r)
         con_line(p, r->line, now);
         return;
     }
-    if (!cf_seq_accept(&p->gate, r->seq)) {
-        return;                            /* duplicate or late, counted in the gate */
-    }
-    if (r->type == 'U') {                  /* a release works on every path */
+    if (r->type == 'U') {                  /* a release works on every path, whatever its seq */
         ptt_release("host", &p->keyed);
         p->locked = false;
         cf_seq_reset(&p->gate);
         p->prev = 0;
-    } else if (r->type == 'K') {
+        return;
+    }
+    if (!cf_seq_accept(&p->gate, r->seq)) {
+        return;                            /* duplicate or late, counted in the gate */
+    }
+    if (r->type == 'K') {
         if (p->keyed && s_path != PATH_USB) {
             return;                        /* keyed over another path: one path per keying */
         }

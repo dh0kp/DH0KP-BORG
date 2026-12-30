@@ -149,7 +149,8 @@ The node reads the console with four states:
 ### Same rules as `T` over Wi-Fi
 - The node plays frames only while PTT is keyed.
 - The watchdog (1 s without `K`, latched until `U`), `PTT_MAX_MS` and the no-signal release apply unchanged, whichever path keyed.
-- One keying uses one path: while keyed over USB, Wi-Fi `T` and `ptt_k` are ignored, and the other way round. **A release works on every path:** a Wi-Fi `ptt_u`, a `U` frame, a `PTT U` line, link loss and every local release end the keying, whichever path keyed.
+- One keying uses one path: while keyed over USB, Wi-Fi `T` and `ptt_k` are ignored, and the other way round. **A release works on every path:** a Wi-Fi `ptt_u`, a `U` frame, a `PTT U` line, link loss and every local release end the keying, whichever path keyed. A `U` frame is never dropped by the seq rule (firmware 0.7.1). A text `PTT K` while keyed over Wi-Fi or USB frames is ignored like any key from another path.
+- **Line end (firmware 0.7.0):** only `\n` ends a text line; `\r` is ignored wherever it is. Before 0.7.0 a lone `\r` ended a line too. The host tools send `\n`.
 
 ### Host selection
 - The monitor uses the node's console only with a lab allocation (JAR-JAR #15) and the 2-s check above at 921 600 baud.
