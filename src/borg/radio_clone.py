@@ -91,7 +91,10 @@ def _leave(link, step):
     except OSError:
         return                           # the node leaves clone mode by itself after 10 s
     sent = getattr(link, "clone_sent", None)
-    if counts is None or sent is None:
+    if sent is None:
+        return                           # a link without node counters (USB, test doubles)
+    if counts is None:
+        step(f"S3: keine Zeile state=off gesehen, {sent} Bytes gesendet, Zähler des S3 unbekannt")
         return
     tx, rx = counts
     note = "" if tx == sent else f" – {sent - tx} Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)"

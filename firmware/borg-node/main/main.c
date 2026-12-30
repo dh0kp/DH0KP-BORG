@@ -160,6 +160,10 @@ static void clone_attach(void)
        (IDF v5.5 gpio.c), and UART TX would never reach BLAU. The OD bit set above survives
        esp_rom_gpio_connect_out_signal; gpio_od_enable asserts it once more. */
     gpio_od_enable(PTT_GPIO);
+    /* RX pull-up only in clone mode (#6, 0.6.13): uart_set_pin enables none while awake (IDF v5.5
+       uart.c), and with BLAU bridged to BRAUN for a loop test nothing else holds the line high.
+       With the radio attached its TXD drives BRAUN; the weak pull-up changes nothing there. */
+    gpio_pullup_en(RXD_GPIO);
     uart_flush_input(RXD_UART);
     s_clone = true;
 }
@@ -175,6 +179,7 @@ static void clone_detach(const char *why)
     gpio_set_level(PTT_GPIO, 1);
     gpio_config(&s_ptt_io);
     gpio_set_level(PTT_GPIO, 1);
+    gpio_pullup_dis(RXD_GPIO);
     s_clone = false;
     clone_tx_t m;
     while (xQueueReceive(s_cloneq, &m, 0) == pdTRUE) {
@@ -282,7 +287,7 @@ static void ptt_task(void *arg)
                 s_clone_tx = s_clone_rx = 0;
                 clone_attach();
                 clone_last = t;
-                out("BORG CLONE state=on idle_ms=%d", CLONE_IDLE_MS);
+                out("BORG CLONE state=on idle_ms=%d rxd_level=%d", CLONE_IDLE_MS, gpio_get_level(RXD_GPIO));
             } else if (nc == 'E' && s_clone) {
                 clone_detach("host");
             }
