@@ -396,7 +396,7 @@ setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
-(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · ESP-Verbindung weg':'')+(s.last_end?' · Ende: '+s.last_end:'');
+(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
 txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
@@ -649,15 +649,24 @@ def main(argv=None) -> int:
             ap.error(f"--node: {e}")
         finder.start()
         cur = finder.wait(a.node_wait)
-        if cur is None:
+        if cur is None and not a.reconnect:
             link.close()
             finder.close()
             ap.error(f"no telemetry from {a.node} within {a.node_wait:g} s (key, network, port 47801?)")
-        if not link.wait_session(10.0):
-            link.close()
-            finder.close()
-            ap.error(f"{a.node} did not answer the session opening (signed BORG/1S) within 10 s")
-        print(f"rx_monitor: node {a.node} at {cur[0]}, boot {cur[1]}, session open", flush=True)
+        if cur is None:
+            # --reconnect: the page runs without the node; the link opens the session when its
+            # telemetry arrives. Until then TX and K1 refuse (no session), nothing keys.
+            print(f"rx_monitor: no telemetry from {a.node} within {a.node_wait:g} s (key, network, "
+                  "port 47801?); page runs, waiting for the node (--reconnect)", file=sys.stderr, flush=True)
+        elif not link.wait_session(10.0):
+            if not a.reconnect:
+                link.close()
+                finder.close()
+                ap.error(f"{a.node} did not answer the session opening (signed BORG/1S) within 10 s")
+            print(f"rx_monitor: {a.node} did not answer the session opening within 10 s; "
+                  "page runs, retrying (--reconnect)", file=sys.stderr, flush=True)
+        else:
+            print(f"rx_monitor: node {a.node} at {cur[0]}, boot {cur[1]}, session open", flush=True)
     if a.test_tone:
         source = TestTone()
     elif link is not None and a.reconnect:
