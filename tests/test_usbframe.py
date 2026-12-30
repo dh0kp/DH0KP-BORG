@@ -207,6 +207,7 @@ class SerialBaud(unittest.TestCase):
 
             def close(self):
                 self.closed = True
+                return True
 
         t = [0.0]
 
@@ -217,10 +218,38 @@ class SerialBaud(unittest.TestCase):
             t[0] = 0.0
             with mock.patch.object(radio_tx.SerialLink, "__init__", Fake.__init__), \
                     mock.patch.object(radio_tx.SerialLink, "close", Fake.close, create=True):
-                link = radio_tx.SerialLink.auto("/dev/x", sleep=sleep, clock=lambda: t[0])
+                logged = []
+                link = radio_tx.SerialLink.auto("/dev/x", sleep=sleep, clock=lambda: t[0], log=logged.append)
+            self.assertEqual(bool(logged), answering is None)      # silence on both rates is said
             self.assertEqual([m.baud for m in made], want)
             self.assertEqual(link.baud, want[-1])
             self.assertTrue(all(m.closed for m in made[:-1]))   # the 921600 try is given back
+        # a heartbeat 2.4 s after opening (no reset, unlucky phase) still keeps 921600
+        class Late(Fake):
+            def __init__(self, path, baud=115200):
+                Fake.__init__(self, path, baud)
+                self.lines = _LateLines(t, 2.4)
+
+        class _LateLines(list):
+            def __init__(self, clock, at):
+                super().__init__()
+                self.clock, self.at = clock, at
+
+            def __bool__(self):
+                return self.clock[0] >= self.at
+        made.clear()
+        t[0] = 0.0
+        answering = None
+        with mock.patch.object(radio_tx.SerialLink, "__init__", Late.__init__), \
+                mock.patch.object(radio_tx.SerialLink, "close", Fake.close, create=True):
+            link = radio_tx.SerialLink.auto("/dev/x", sleep=sleep, clock=lambda: t[0], log=lambda m: None)
+        self.assertEqual(link.baud, 921600)
+        # a reader that does not stop is never reopened over
+        with mock.patch.object(radio_tx.SerialLink, "__init__", Fake.__init__), \
+                mock.patch.object(radio_tx.SerialLink, "close", lambda self: False, create=True):
+            t[0] = 0.0
+            with self.assertRaises(OSError):
+                radio_tx.SerialLink.auto("/dev/x", sleep=sleep, clock=lambda: t[0], log=lambda m: None)
 
     def test_serial_link_opens_at_921600_and_writes_frames_whole(self):
         import os
