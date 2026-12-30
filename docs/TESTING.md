@@ -16,6 +16,7 @@
 Run all automated tests:
 
 ```sh
+python3 tools/public_gate.py   # public content and privacy gate, fail closed (docs/PUBLIC_GATE.md)
 python3 -m unittest discover -s tests -v
 python3 tools/validate_manifest.py contracts/examples/*.json
 ```

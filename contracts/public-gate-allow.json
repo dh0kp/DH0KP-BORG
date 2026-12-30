@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "about": "Reviewed exceptions for tools/public_gate.py (#25, docs/PUBLIC_GATE.md). Each entry: path (exact or glob), rule, optional match (exact matched text), reason. Unused entries fail the gate.",
+  "entries": [
+    {"path": "tests/test_core_auth.py", "rule": "private-ipv4", "match": "10.0.0.1",
+     "reason": "Synthetic negative input: the core client must refuse a non-loopback URL. Not a station address."},
+    {"path": "tests/test_hamlib_adapter.py", "rule": "private-ipv4", "match": "10.0.0.1",
+     "reason": "Synthetic negative input: the Hamlib adapter must refuse a non-loopback host. Not a station address."},
+    {"path": "tests/test_pool.py", "rule": "private-ipv4", "match": "192.168.1.20",
+     "reason": "Synthetic negative input: the hardware pool must reject private identifiers in free text."},
+    {"path": "tests/test_pool.py", "rule": "private-ipv4", "match": "10.0.0.1",
+     "reason": "Synthetic negative input: the hardware pool must reject private identifiers in free text."},
+    {"path": "tests/test_pool.py", "rule": "mac-address", "match": "24:6f:28:aa:bb:cc",
+     "reason": "Synthetic negative input (vendor prefix plus aa:bb:cc): the hardware pool must reject MAC addresses."},
+    {"path": "tests/test_hqf_report.py", "rule": "mac-address", "match": "48:af:f3:00:11:22",
+     "reason": "Synthetic negative input (vendor prefix plus 00:11:22): HQF reports must reject MAC addresses."},
+    {"path": "tests/test_hqf_report.py", "rule": "mac-address", "match": "ab-cd-ef-01-23-45",
+     "reason": "Synthetic negative input (counting pattern): HQF reports must reject dash-separated MAC addresses."},
+    {"path": "tests/test_rx_monitor.py", "rule": "tailnet-name", "match": "station.tail0.ts.net",
+     "reason": "Synthetic tailnet host name for the login-check tests of the RX monitor; no real tailnet."},
+    {"path": "tests/test_identity.py", "rule": "secret-assignment", "match": "test-only-password-not-real",
+     "reason": "Synthetic password for the identity unit tests; it opens nothing outside the test."}
+  ]
+}

@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Public content and privacy gate (fail closed, docs/PUBLIC_GATE.md)
+        run: python3 tools/public_gate.py
       - name: Install PoC counterparts (Hamlib rigctld/rotctld dummies, Dire Wolf atest; ADR-0005)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils direwolf
       - name: Validate registry and required docs
