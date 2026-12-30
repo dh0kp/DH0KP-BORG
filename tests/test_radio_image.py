@@ -183,6 +183,80 @@ class FakeDriverTests(unittest.TestCase):
             radio_image.decode(blank(fw=b"UNKNOWN"), chirp=FAKE)
 
 
+M291 = bytes.fromhex("50bbff20120725")       # the magics as in radio_clone.MAGICS
+MORIG = bytes.fromhex("50bbff0125984d")
+M82 = bytes.fromhex("50bbff20130105")
+
+
+def family(name, model, basetype, idents):
+    """A synthetic class shaped like CHIRP's uv5r classes: substring match on the firmware field."""
+    def match_model(cls, data, filename):
+        fw = data[radio_image.FW_OFFSET:radio_image.FW_OFFSET + radio_image.FW_LEN]
+        return len(data) == radio_clone.IMAGE_SIZE and any(b in fw for b in cls._basetype)
+    return type(name, (FakeRadio,), {"VENDOR": "Synth", "MODEL": model, "_basetype": basetype,
+                                     "_idents": idents, "match_model": classmethod(match_model)})
+
+
+UV5R = family("UV5R", "UV-5R", [b"BFB", b"N5RV"], [M291, MORIG])
+F8HP = family("F8HP", "BF-F8HP", [b"N5RV"], [M291])
+X3 = family("X3", "UV-82X3", [b"HN5RV01"], [M82])
+FAMILY = types.SimpleNamespace(classes=[Other, UV5R, X3, F8HP], MemoryMapBytes=lambda b: ("mmap", b),
+                               commit=None)
+
+
+class AmbiguityTests(unittest.TestCase):
+    """#252: one firmware string can fit several CHIRP models (substring match); never pick silently."""
+
+    def test_hn5rv011_fits_three_models(self):
+        c = radio_image.candidates(blank(fw=b"HN5RV011"), chirp=FAMILY)
+        self.assertEqual([x["model"] for x in c], ["UV-5R", "UV-82X3", "BF-F8HP"])
+        self.assertEqual(c[0]["basetype_hits"], ["N5RV"])
+        self.assertEqual(c[1]["basetype_hits"], ["HN5RV01"])
+        self.assertIsNone(c[0]["handshake"])
+        self.assertEqual(c[1]["idents"], [M82.hex()])
+
+    def test_ambiguous_image_is_refused_without_model(self):
+        with self.assertRaisesRegex(radio_image.ImageError, "several CHIRP models.*UV-5R, UV-82X3, BF-F8HP"):
+            radio_image.decode(blank(fw=b"HN5RV011"), chirp=FAMILY)
+
+    def test_magic_narrows_but_may_leave_two(self):
+        c = radio_image.candidates(blank(fw=b"HN5RV011"), chirp=FAMILY, magic=M291)
+        self.assertEqual([(x["model"], x["handshake"]) for x in c],
+                         [("UV-5R", True), ("UV-82X3", False), ("BF-F8HP", True)])
+        with self.assertRaisesRegex(radio_image.ImageError, "UV-5R, BF-F8HP"):
+            radio_image.decode(blank(fw=b"HN5RV011"), chirp=FAMILY, magic=M291)
+        res = radio_image.decode(blank(fw=b"HN5RV011"), chirp=FAMILY, magic=M82)
+        self.assertEqual(res["decoder"]["model"], "UV-82X3")
+        res = radio_image.decode(blank(fw=b"HN5RV011"), chirp=FAMILY, magic=MORIG)
+        self.assertEqual(res["decoder"]["model"], "UV-5R")
+
+    def test_unambiguous_and_explicit(self):
+        self.assertEqual(radio_image.decode(blank(fw=b"BFB298"), chirp=FAMILY)["decoder"]["model"], "UV-5R")
+        res = radio_image.decode(blank(fw=b"HN5RV011"), model="BF-F8HP", chirp=FAMILY)
+        self.assertEqual(res["decoder"]["model"], "BF-F8HP")
+        with self.assertRaisesRegex(radio_image.ImageError, "recognises no UV-5R model"):
+            radio_image.decode(blank(fw=b"XYZ"), chirp=FAMILY)
+
+    def test_magic_matching_no_candidate_keeps_the_ambiguity(self):
+        with self.assertRaisesRegex(radio_image.ImageError, "several"):
+            radio_image.decode(blank(fw=b"HN5RV011"), chirp=FAMILY, magic=b"\x00" * 7)
+
+    def test_cli_candidates_and_bad_magic(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = pathlib.Path(t) / "x.img"
+            f.write_bytes(blank(fw=b"HN5RV011"))
+            out = io.StringIO()
+            with mock.patch.object(radio_image, "load_chirp", return_value=FAMILY), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(radio_image_cli.main([str(f), "--candidates", "--magic", M291.hex()]), 0)
+            res = json.loads(out.getvalue())
+            self.assertEqual(res["schema"], "borg.radio-image.candidates.v1")
+            self.assertEqual(len(res["candidates"]), 3)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(radio_image_cli.main([str(f), "--magic", "zz"]), 2)
+
+
 class DiffTests(unittest.TestCase):
     """#207 A: compare two images offline, read only."""
 

@@ -44,6 +44,25 @@ Statuses: `documented`, `implemented-simulated` (in BORG, tested against a fake 
 
 **Separation.** *Live control* (normal operation, independent readback, no clone): nothing evidenced for any variant found. *Configuration change*: clone write of the whole image, documented in CHIRP, not implemented in BORG. *Not supported / not evidenced*: everything in the live rows. The negative finding rests on CHIRP's driver design and one 2014 maintainer statement. It does not cover every firmware sold since, so it is not a proof of "impossible" for the UV-5R++.
 
+## Model identification is ambiguous (#252)
+For a raw 0x1948 image, CHIRP's `model_match` (chirp-uv5r at the pinned commit) checks the firmware field for a **substring** from each class's `_basetype`. `chirp.directory.get_radio_by_image` then takes the first class that matches, in registration order.
+
+The operator's unit reads `HN5RV011` (bench 30.12.2026, #246). That string fits three registered models:
+
+| Model | Matching substring | Handshake magics |
+|---|---|---|
+| UV-5R (`BaofengUV5RGeneric`) | `N5RV` | `UV5R_MODEL_291`, `UV5R_MODEL_ORIG` |
+| BF-F8HP | `N5RV` | include `UV5R_MODEL_291` |
+| Radioddity UV-82X3 | `HN5RV01` | `UV5R_MODEL_UV82` |
+
+A plain `BFB298` fits only the UV-5R.
+
+The unit answered the `UV5R_MODEL_291` magic. Whether it also answers `UV5R_MODEL_UV82` has not been tested.
+
+`borg.radio_image.candidates()` lists every class that fits, with the substring, the class's magics and, if a magic is given, whether it agrees with the handshake. `decode()` never picks silently: when more than one model fits, it narrows by the answered magic if one is given, and otherwise refuses with the list. The model must then be named explicitly. The CLI shows the same with `tools/radio_image.py IMAGE --candidates [--magic HEX]`.
+
+A firmware string alone proves neither a third RF stage nor separate PTTs nor extra TX ranges (#252).
+
 ## Clone mode side effects (sourced only)
 - CHIRP tells the user to switch the radio off, plug in the cable, switch on (volume possibly at 100 %) and tune to a channel without activity before download or upload (chirp-uv5r `get_prompts`). This implies that RX activity can disturb the clone; it does not say what the radio does with RX audio during clone.
 - An aborted upload made one UV-5RA (BFB-307) reboot with its previous settings (chirp-issue-5193, user report).
