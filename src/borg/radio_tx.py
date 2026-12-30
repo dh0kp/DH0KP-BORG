@@ -54,6 +54,7 @@ MAX_QUEUE_S = 1.0
 # order (#23, "Kauderwelsch" in the QSO): each chunk carries its number, and the host plays them in
 # order. A chunk that is more than REORDER_MAX behind the newest is given up as lost.
 REORDER_MAX = 4
+SKIP_MEMO = 50       # remember at most this many numbers given up as lost (0.5 s); bounds memory and time
 # Jitter buffer: playing starts (and starts again after running dry) only with this much queued, so
 # network jitter does not cut the speech into pieces with silence between them.
 PRIME_S = 0.12
@@ -172,6 +173,7 @@ class Transmitter:
         self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
         self.reordered = self.late = self.lost = self.duplicates = self.underruns = self.unplayed = 0   # voice path, since start (#23)
         self._next_seq, self._pending = None, {}
+        self._skipped = set()         # numbers given up as lost: only these can still arrive late
         self._drain_until = None              # set by stop(): play out the buffer until then
         self.mode = None              # None, "tone", "voice"
         self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
@@ -220,6 +222,7 @@ class Transmitter:
                 self._begin("voice")
                 self._press, self.locked = press, False
                 self._next_seq, self._pending = (None if seq is None else 0), {}   # the page starts at 0
+                self._skipped = set()
             self._last_audio = self.clock()
             if has_signal(pcm):
                 self._last_signal = self._last_audio
@@ -238,7 +241,11 @@ class Transmitter:
             self.duplicates += 1
             return
         if seq < self._next_seq:
-            self.late += 1                                  # already played past it
+            if seq in self._skipped:                        # given up as lost, then it came
+                self._skipped.discard(seq)
+                self.late += 1
+            else:
+                self.duplicates += 1                        # already played: a second copy
             return
         if seq != self._next_seq:
             self.reordered += 1
@@ -246,6 +253,9 @@ class Transmitter:
         if max(self._pending) - self._next_seq > REORDER_MAX:
             first = min(self._pending)
             self.lost += first - self._next_seq             # blocks given up, play on
+            if first - self._next_seq <= SKIP_MEMO:          # a huge jump is never expanded into a set
+                self._skipped.update(range(self._next_seq, first))
+            self._skipped = {s for s in self._skipped if s >= first - SKIP_MEMO}
             self._next_seq = first
         while self._next_seq in self._pending:
             self._audio.append(mono_to_stereo(self._pending.pop(self._next_seq)))
