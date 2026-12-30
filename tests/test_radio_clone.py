@@ -101,6 +101,20 @@ class Ident(unittest.TestCase):
         self.assertEqual(res["steps"][-1], "S3: 7 von 14 Bytes an den UART übergeben, 0 Bytes vom Funkgerät"
                          " – 7 Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)")
 
+    def test_a_missing_state_off_line_is_reported(self):
+        class Link(FakeRadio):
+            clone_sent = 0
+
+            def clone_write(self, data, gap_ms=0):
+                self.clone_sent += len(data)
+                return super().clone_write(data, gap_ms)
+
+            def clone_off(self):
+                super().clone_off()
+                return None                                      # the node's line never came
+        res = radio_clone.ident(Link(answer_magic=b"none"), settle=0, retry_s=0)
+        self.assertEqual(res["steps"][-1], "S3: keine Zeile state=off gesehen, 14 Bytes gesendet, Zähler des S3 unbekannt")
+
     def test_older_magic_tried_and_clone_mode_always_ends(self):
         r = FakeRadio(answer_magic=bytes.fromhex("50bbff0125984d"))
         res = radio_clone.ident(r, settle=0, retry_s=0)
@@ -338,6 +352,16 @@ class Firmware(unittest.TestCase):
         self.assertIn("uart_write_bytes(RXD_UART", loop[:600])
         self.assertIn('clone_detach("idle")', self.main)
         self.assertIn("ptt_release(\"clone\", &keyed);", self.main)
+
+    def test_rx_pull_up_only_in_clone_mode(self):
+        # #6, 0.6.13: the loop test BLAU-BRAUN needs a pull-up; outside clone mode none is set
+        attach = self.main[self.main.index("static void clone_attach"):self.main.index("static void clone_detach")]
+        detach = self.main[self.main.index("static void clone_detach"):]
+        detach = detach[:detach.index("\n}\n")]
+        self.assertIn("gpio_pullup_en(RXD_GPIO)", attach)
+        self.assertIn("gpio_pullup_dis(RXD_GPIO)", detach)
+        self.assertEqual(self.main.count("gpio_pullup_en("), 1)
+        self.assertIn("rxd_level=%d", self.main)
 
     def test_clone_only_signed_in_session_and_ends_on_link_loss(self):
         self.assertIn('strcmp(cmd, "cl_on") == 0', self.net)
