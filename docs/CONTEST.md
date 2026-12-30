@@ -62,6 +62,15 @@ REG1TEST text, as far as the format is publicly documented. Lines end with CRLF.
 
   With the shipped register every gate is closed (docs/RELEASE_GATES.md), so a submission export is always refused at the moment.
 
+- **Reading (`parse_edi(text)`, #18):** gives `(header, entries, info)` for replay and round trips.
+  - **Entries:** Every QSO line becomes a logbook `Entry` of kind `qso_candidate` with source `edi-import`. An EDI file is no operator confirmation, as with ADIF import.
+  - **Fields for the engine:** The engine fields go where `evaluate` reads them: `STX`, `SRX`, `GRIDSQUARE`, `BAND` (from `PBand`) and `MY_GRIDSQUARE` (from `PWWLo`) in `extra`.
+  - **Untrusted fields:** The file's points, `NewExch`/`NewWWL`/`NewDXCC` and the duplicate flag are kept as `EDI_*` fields and never trusted. Scoring is done again by `evaluate`.
+  - **Band:** A `PBand` that is not in the small table (50, 70, 144/145, 432/435 MHz, 1,3 GHz) gives no band. `info["notes"]` says so, instead of guessing.
+  - **Shadow files:** `info["shadow"]` is true when the shadow marker is in `TName` or `[Remarks]`.
+  - **Errors:** Any malformed line, wrong field count, unknown section, duplicate header key, or a `[QSORecords;n]` that does not match raises `EdiError` with the line number for the whole file. Nothing is read halfway.
+  - **Round trip:** `export_edi` → `parse_edi` → `evaluate` gives the same status and points per contact (test with synthetic Q-prefix calls). Real contest files are not in the repo.
+
 ## ADIF
 ADIF export reuses the logbook exporter `borg.logbook.adif.export` unchanged. The contest fields `STX`, `SRX`, `GRIDSQUARE` and `MY_GRIDSQUARE` live in `Entry.extra` and are written back verbatim. Candidates are never exported (docs/LOGBOOK.md).
 

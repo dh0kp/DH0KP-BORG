@@ -143,3 +143,103 @@ def export_edi(result: ContestResult, profile, header: dict | None = None, mode:
                   "D" if c.status is Status.DUPE else ""]
         lines.append(";".join(_clean("QSO", f) for f in fields))
     return "\r\n".join(lines) + "\r\n"
+
+
+# --- reading (#18): EDI text back into logbook candidates, for replay and round trips ---
+
+# PBand text -> ADIF band. Only the bands the profiles know; anything else is reported.
+EDI_BAND = {"50 MHz": "6m", "70 MHz": "4m", "144 MHz": "2m", "145 MHz": "2m",
+            "432 MHz": "70cm", "435 MHz": "70cm", "1,3 GHz": "23cm", "1.3 GHz": "23cm"}
+EDI_MODE_BACK = {v: k for k, v in EDI_MODE.items()}
+QSO_FIELDS = 15
+
+
+class EdiError(ValueError):
+    """The EDI text is malformed; the message names the line."""
+
+
+def parse_edi(text: str, by: str = "edi-import"):
+    """(header, entries, info) from REG1TEST text.
+
+    Every QSO line becomes an `Entry` of kind QSO_CANDIDATE with source `by`: an EDI
+    file is no operator confirmation, as with ADIF import. The fields the contest engine
+    reads go where `evaluate` expects them: STX, SRX, GRIDSQUARE, BAND (from PBand) and
+    MY_GRIDSQUARE (from PWWLo) in `extra`. Points, NewExch/NewWWL/NewDXCC and the
+    duplicate flag of the file are kept in `extra` as EDI_* fields, never trusted.
+    Any malformed line raises EdiError for the whole file (nothing half-read)."""
+    from datetime import datetime
+    from ..logbook import Entry, Path as LogPath
+
+    if not isinstance(text, str):
+        raise EdiError("EDI text must be a string")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if not lines or lines[0].strip() != "[REG1TEST;1]":
+        raise EdiError("line 1: [REG1TEST;1] expected")
+    header, section, n_decl, records = {}, "header", None, []
+    for no, raw in enumerate(lines[1:], start=2):
+        line = raw.strip()
+        if not line:
+            continue
+        if not line.isascii():
+            raise EdiError(f"line {no}: not ASCII")
+        if line.startswith("["):
+            if line == "[Remarks]":
+                section = "remarks"
+            elif line.startswith("[QSORecords;") and line.endswith("]"):
+                try:
+                    n_decl = int(line[len("[QSORecords;"):-1])
+                except ValueError:
+                    raise EdiError(f"line {no}: bad [QSORecords;n]") from None
+                section = "qso"
+            else:
+                raise EdiError(f"line {no}: unknown section {line[:40]!r}")
+            continue
+        if section == "header":
+            k, sep, v = line.partition("=")
+            if not sep or not k:
+                raise EdiError(f"line {no}: key=value expected in the header")
+            if k in header:
+                raise EdiError(f"line {no}: {k} twice")
+            header[k] = v
+        elif section == "remarks":
+            header.setdefault("_remarks", []).append(line)
+        else:
+            f = line.split(";")
+            if len(f) != QSO_FIELDS:
+                raise EdiError(f"line {no}: {len(f)} fields, {QSO_FIELDS} expected")
+            records.append((no, f))
+    if n_decl is None:
+        raise EdiError("no [QSORecords;n] section")
+    if n_decl != len(records):
+        raise EdiError(f"[QSORecords;{n_decl}] but {len(records)} QSO lines")
+    pband = header.get("PBand", "")
+    band = EDI_BAND.get(pband)
+    own_call = header.get("PCall") or None
+    own_loc = header.get("PWWLo") or None
+    shadow = SHADOW_MARK in header.get("TName", "") or SHADOW_MARK in header.get("_remarks", [])
+    entries = []
+    for no, f in records:
+        date, hhmm, call, mode, rs, ns, rr, nr, rexch, wwl, pts, nexch, nwwl, ndxcc, dupe = f
+        try:
+            start = datetime.strptime(date + hhmm, "%y%m%d%H%M").replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise EdiError(f"line {no}: date/time {date};{hhmm} malformed") from None
+        if not call:
+            raise EdiError(f"line {no}: call missing")
+        extra = {k: v for k, v in (("STX", ns.lstrip("0") or ("0" if ns else "")),
+                                   ("SRX", nr.lstrip("0") or ("0" if nr else "")),
+                                   ("GRIDSQUARE", wwl), ("BAND", band), ("MY_GRIDSQUARE", own_loc),
+                                   ("EDI_RCVD_EXCH", rexch), ("EDI_POINTS", pts), ("EDI_NEW_EXCH", nexch),
+                                   ("EDI_NEW_WWL", nwwl), ("EDI_NEW_DXCC", ndxcc), ("EDI_DUPE", dupe))
+                 if v}
+        try:
+            entries.append(Entry(kind=Kind.QSO_CANDIDATE, start_utc=start, call_raw=call, own_call=own_call,
+                                 mode=EDI_MODE_BACK.get(mode), rst_sent=rs or None, rst_rcvd=rr or None,
+                                 path=LogPath.UNKNOWN, source=by, extra=extra).validated())
+        except ValueError as e:
+            raise EdiError(f"line {no}: {e}") from None
+    info = {"records": len(entries), "band": band, "pband": pband, "shadow": shadow,
+            "notes": ([] if band or not pband else [f"PBand {pband!r} not mapped to a band"])
+            + ([] if pband else ["no PBand: entries carry no band"])}
+    header.pop("_remarks", None)
+    return header, entries, info
