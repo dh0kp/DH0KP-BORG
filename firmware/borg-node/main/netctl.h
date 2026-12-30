@@ -38,3 +38,5 @@ void netctl_clone_rx(const uint8_t *b, int n);
 /* Implemented in audio.c (a no-op without USB audio): verified T audio of the session host,
    48 kHz mono S16LE. Played to the radio's mic only while PTT is keyed. */
 void audio_tx_pcm(const int16_t *pcm, int samples);
+/* True while PTT is keyed by a Wi-Fi ptt_k (not over the USB console): T datagrams play only then. */
+bool ptt_audio_from_net(void);

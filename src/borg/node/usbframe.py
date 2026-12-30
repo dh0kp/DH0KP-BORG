@@ -17,7 +17,8 @@ VERSION = 1
 TYPES = (b"T", b"K", b"U")
 RATE = 16000
 MAX_SAMPLES = 320                 # 20 ms at 16 kHz
-IDLE_S = 0.020                    # silence that ends HUNT, and cuts a partial frame
+IDLE_S = 0.020                    # silence that ends HUNT, and cuts a partial frame or line
+LINE_MAX = 300                    # a longer text line is dropped whole (as the firmware does)
 BAUD = 921600
 
 
@@ -40,7 +41,7 @@ class FrameParser:
     Counters: crc_err, bad_frame, cut_frame, cut_line. In HUNT no text line is accepted."""
 
     def __init__(self):
-        self.state, self.buf, self.last_byte = "LINE", bytearray(), None
+        self.state, self.buf, self.last_byte, self.too_long = "LINE", bytearray(), None, False
         self.crc_err = self.bad_frame = self.cut_frame = self.cut_line = 0
 
     def _idle(self, now):
@@ -53,7 +54,10 @@ class FrameParser:
                 self.state, self.buf = "LINE", bytearray()
 
     def feed(self, data: bytes, now: float) -> list:
-        self._idle(now)
+        """Bytes read at `now`. An empty read is the poll that finds the line quiet: only then is
+        the 20 ms checked, as the firmware polls (a late poll that finds bytes is no gap)."""
+        if not data:
+            self._idle(now)
         out = []
         for b in data:
             self._byte(b, out)
@@ -74,14 +78,22 @@ class FrameParser:
             if b == 0xA5:
                 self.state, self.buf = "FRAME", bytearray([b])
             elif b != 0x0A:
-                self.state, self.buf = "TEXT", bytearray([b])
+                bad = b != 0x0D and not 0x20 <= b <= 0x7E
+                self.state, self.buf, self.too_long = "TEXT", bytearray(b"" if b == 0x0D or bad else [b]), bad
             return
         if st == "TEXT":
             if b == 0x0A:
-                out.append(("text", self.buf.decode("ascii", "replace").rstrip("\r")))
+                if not self.too_long:
+                    out.append(("text", self.buf.decode("ascii")))
                 self.state, self.buf = "LINE", bytearray()
-            elif len(self.buf) < 400:
+            elif b == 0x0D:
+                pass
+            elif not 0x20 <= b <= 0x7E:
+                self.too_long = True                 # not printable ASCII (a NUL would cut C strcmp)
+            elif len(self.buf) < LINE_MAX:
                 self.buf.append(b)
+            else:
+                self.too_long = True
             return
         if st == "HUNT":
             if not self.buf:

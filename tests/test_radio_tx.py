@@ -114,7 +114,7 @@ class TxTests(unittest.TestCase):
     def test_node_watchdog_release_is_latched(self):
         # #23: after a network gap the node released; a late K must not key it again (only U unlocks)
         src = (ROOT / "firmware/borg-node/main/main.c").read_text()
-        i = src.index('ptt_release("watchdog", &keyed);')
+        i = src.index('ptt_release("watchdog", &st.keyed);')
         self.assertIn("locked = true;", src[i:i + 80])
         self.assertIn('if (!*keyed && !locked && !s_clone)', src)
 

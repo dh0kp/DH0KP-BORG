@@ -112,7 +112,7 @@ class FirmwareWifiRules(unittest.TestCase):
         without nvs_open; radio=wifi only when the station really started."""
         i = MAIN_C.index('strncmp(line, "PROV ", 5) == 0')
         branch = MAIN_C[i:i + 400]
-        self.assertLess(branch.index('ptt_release("prov", &keyed)'), branch.index("wifi_console_line(line)"))
+        self.assertLess(branch.index('ptt_release("prov", &p->keyed)'), branch.index("wifi_console_line(line)"))
         self.assertIn("locked = true", branch)
         clear = WIFI_C[WIFI_C.index('if (strcmp(line + 5, "CLEAR") == 0)'):]
         self.assertLess(clear.index("nvs_flash_erase()"), clear.index("nvs_open("))
@@ -161,7 +161,7 @@ class FirmwareWifiRules(unittest.TestCase):
     def test_provision_tool_checks_before_creating_the_key(self):
         src = (ROOT / "tools/node_provision.py").read_text()
         self.assertLess(src.index("passphrase_problem(psk)"), src.index("load_or_create_key(pathlib"))
-        self.assertLess(src.index("return 2"), src.index("SerialLink(a.port)"))
+        self.assertLess(src.index("return 2"), src.index("SerialLink(a.port, baud=a.baud)"))
 
     def test_provision_tool_prints_only_firmware_answers(self):
         src = (ROOT / "tools/node_provision.py").read_text()
@@ -189,8 +189,8 @@ class FirmwareWifiRules(unittest.TestCase):
         self.assertIn("(uint32_t)seq <= s_seq", NETCTL_C)        # replays dropped
         self.assertIn("(uint32_t)nboot != wifi_boot()", NETCTL_C) # bound to this boot
         # the same task, watchdog and maximum as the console PTT
-        self.assertIn('ptt_key(&keyed, locked, t, &since, &last_k, "net")', MAIN_C)
-        self.assertEqual(MAIN_C.count("now - last_k > PTT_WATCHDOG_MS"), 1)
+        self.assertIn('ptt_key(&st.keyed, st.locked, t, &st.since, &st.last_k, "net")', MAIN_C)
+        self.assertEqual(MAIN_C.count("now - st.last_k > PTT_WATCHDOG_MS"), 1)
 
     def test_session_nonce_drawn_by_the_node(self):
         # review of #201: a recorded session must not be replayable into a later one
@@ -206,7 +206,7 @@ class FirmwareWifiRules(unittest.TestCase):
 
     def test_link_loss_keeps_locks(self):
         self.assertIn("ptt_net('R');", NETCTL_C)
-        self.assertIn('ptt_release("link", &keyed);', MAIN_C)
+        self.assertIn('ptt_release("link", &st.keyed);', MAIN_C)
 
     def test_tx_audio_only_while_keyed(self):
         audio = (ROOT / "firmware/borg-node/main/audio.c").read_text()

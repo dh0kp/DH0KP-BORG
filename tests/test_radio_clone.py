@@ -351,7 +351,7 @@ class Firmware(unittest.TestCase):
         loop = self.main[self.main.index("while (s_clone && xQueueReceive(s_cloneq"):]
         self.assertIn("uart_write_bytes(RXD_UART", loop[:600])
         self.assertIn('clone_detach("idle")', self.main)
-        self.assertIn("ptt_release(\"clone\", &keyed);", self.main)
+        self.assertIn("ptt_release(\"clone\", &st.keyed);", self.main)
 
     def test_rx_pull_up_only_in_clone_mode(self):
         # #6, 0.6.13: the loop test BLAU-BRAUN needs a pull-up; outside clone mode none is set

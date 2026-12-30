@@ -441,6 +441,9 @@ static void audio_in(const uint8_t *b, int n)
         return;
     }
     s_tseq = seq;
+    if (!ptt_audio_from_net()) {
+        return;                            /* keyed over USB frames: one path per keying (#23) */
+    }
     const int16_t *pcm = (const int16_t *)(b + 20);
     for (int i = 0; i < samples; i++) {
         if (pcm[i] >= SIGNAL_MIN || pcm[i] <= -SIGNAL_MIN) {
