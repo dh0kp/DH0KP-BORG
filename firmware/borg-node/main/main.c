@@ -24,8 +24,9 @@
 //
 // What it never does: it initialises no Bluetooth, no Wi-Fi unless
 // provisioned, reads no network socket, configures no GPIO as a push-pull
-// output (PTT_GPIO open-drain only, for PTT as above; UART1 gets no TX pin,
-// so RXD_GPIO is never driven), writes no flash or eFuse. NVS is written by a PROV
+// output outside clone mode (PTT_GPIO open-drain for PTT as above; only while
+// clone mode runs it is UART1 TX push-pull, from 0.7.5, ADR-0019 amendment 4;
+// RXD_GPIO is never driven), writes no flash or eFuse. NVS is written by a PROV
 // line on the USB console, and erased (whole partition) by PROV CLEAR or at
 // boot when nvs_flash_init reports a full or newer-format partition. Integers only in the output, so a host-side
 // parser needs no float handling.
@@ -104,7 +105,8 @@ static void report_boot(void)
 }
 
 /* Receive on RXD_GPIO. A TX pin exists only in clone mode (#6, clone_attach): then UART1 TX is
-   routed to the PTT pin as open drain; otherwise nothing calls uart_write_bytes. */
+   routed to the PTT pin (push-pull from 0.7.5, ADR-0019 amendment 4); otherwise nothing calls
+   uart_write_bytes. */
 static QueueHandle_t s_rxdq;                /* UART driver events: only errors are counted (#6) */
 static bool rxd_start(void)
 {
@@ -127,7 +129,7 @@ bool ptt_audio_from_net(void) { return s_keyed && s_path == PATH_NET; }
 static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi control channel */
 
 /* Clone mode (#6): the radio's data input shares BLAU with PTT. For a clone handshake the PTT
-   task hands the pin to UART1 TX as open drain (idle released, the radio's pull-up holds it high;
+   task hands the pin to UART1 TX, push-pull from 0.7.5 (driven high between bits, see clone_attach;
    every start bit pulls it low, see hardware/adapters/borg-k1-adapter-v1.1.md). While it runs, PTT
    is locked; after CLONE_IDLE_MS without a clone command, on cl_off or on link loss the pin goes
    back to the released PTT output. */
@@ -159,13 +161,19 @@ bool ptt_clone_tx(const uint8_t *b, int n, int gap_ms)
 
 static void clone_attach(void)
 {
+    /* Push-pull while in clone mode (#6, 0.7.5, operator GO 2026-12-30): a USB-UART cable drives
+       the radio's data input actively; open drain left the high level to the radio's pull-up
+       alone. The bench line picture (0.7.4) showed clean edges, but not the voltage of the high
+       level, so this is the A/B test. Allowed because BLAU idles at no more than 3.3 V (operator,
+       adapter checklist step 2); high is the released state, so driving it never keys. Outside
+       clone mode BLAU stays open drain and released (s_ptt_io, restored in clone_detach). */
     gpio_set_level(PTT_GPIO, 1);
-    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT_OD);   /* open drain before UART TX takes the pin */
+    gpio_set_direction(PTT_GPIO, GPIO_MODE_OUTPUT);      /* level high first, then the UART */
     uart_set_pin(RXD_UART, PTT_GPIO, RXD_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     /* not gpio_set_direction here: its gpio_output_enable routes the plain GPIO back to the pin
-       (IDF v5.5 gpio.c), and UART TX would never reach BLAU. The OD bit set above survives
-       esp_rom_gpio_connect_out_signal; gpio_od_enable asserts it once more. */
-    gpio_od_enable(PTT_GPIO);
+       (IDF v5.5 gpio.c), and UART TX would never reach BLAU. gpio_od_disable clears the OD bit
+       once more after esp_rom_gpio_connect_out_signal. */
+    gpio_od_disable(PTT_GPIO);
     gpio_input_enable(PTT_GPIO);   /* only so clone_wave can read the pad (#6, 0.7.4); no output change */
     /* RX pull-up only in clone mode (#6, 0.6.13): uart_set_pin enables none while awake (IDF v5.5
        uart.c), and with BLAU bridged to BRAUN for a loop test nothing else holds the line high.

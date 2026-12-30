@@ -469,7 +469,12 @@ class FirmwareTests(unittest.TestCase):
     def test_ptt_pin_is_open_drain_with_watchdog(self):
         src = (ROOT / "firmware/borg-node/main/main.c").read_text()
         self.assertIn("GPIO_MODE_OUTPUT_OD", src)
-        self.assertNotRegex(src, r"GPIO_MODE_OUTPUT[^_]|GPIO_MODE_INPUT_OUTPUT[^_]")
+        # push-pull exists only in clone mode (#6, 0.7.5, operator GO 2026-12-30), never for PTT
+        a = src.index("static void clone_attach")
+        b = src.index("}", src.index("s_clone = true;", a))
+        outside = src[:a] + src[b:]
+        self.assertNotRegex(outside, r"GPIO_MODE_OUTPUT[^_]|GPIO_MODE_INPUT_OUTPUT[^_]")
+        self.assertEqual(len(re.findall(r"GPIO_MODE_OUTPUT[^_]", src[a:b])), 1)
         self.assertEqual(int(re.search(r"#define PTT_WATCHDOG_MS (\d+)", src).group(1)), 1000)
         self.assertLessEqual(int(re.search(r"#define PTT_MAX_MS (\d+)", src).group(1)), 185000)   # #23, 29.12.
         start = src[src.index("static bool ptt_start(void)"):]

@@ -3,7 +3,7 @@
 
 The radio's data input shares BLAU with PTT, so every byte sent to it pulls BLAU low for its start
 bit. The node does this only in clone mode (firmware 0.6.11, `cl_on`; first tried as bench build 0.6.9): PTT is locked, the pin is
-UART TX as open drain, and it falls back to the released PTT after 10 s without a command or on
+UART TX (open drain up to firmware 0.7.4, push-pull from 0.7.5, ADR-0019 amendment 4), and it falls back to the released PTT after 10 s without a command or on
 link loss. This module only *reads*: the handshake, the radio's ident block, the firmware version
 block and (#207) the whole memory as CHIRP's raw image. It never writes the radio's memory.
 

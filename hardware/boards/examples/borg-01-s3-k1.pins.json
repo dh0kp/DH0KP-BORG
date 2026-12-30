@@ -11,7 +11,7 @@
       "function": "uart",
       "safety_class": "tx",
       "inactive_level": "high",
-      "note": "NOT FAIL-SAFE, as on the classic board (ADR-0013): BLAU (PTT / radio RXD) direct; low keys the radio. Open-drain, released (high impedance) from reset; the radio's own pull-up holds the line high only while the ESP32 has power. The reset state of GPIO17 (pulls) and the level at the radio side must be measured before the radio is switched on (#23). UART TX here only with an operator GO"
+      "note": "NOT FAIL-SAFE, as on the classic board (ADR-0013): BLAU (PTT / radio RXD) direct; low keys the radio. Open-drain, released (high impedance) from reset; push-pull only while clone mode runs (firmware 0.7.5, ADR-0019 amendment 4; BLAU idles at 1.25 V, measured 2026-12-30); the radio's own pull-up holds the line high only while the ESP32 has power. The reset state of GPIO17 (pulls) and the level at the radio side must be measured before the radio is switched on (#23). UART TX here only with an operator GO"
     },
     {
       "name": "radio_txd",
