@@ -78,6 +78,26 @@ def read_block(link, addr: int, first: bool, timeout: float = 1.0, size: int = 0
     return data
 
 
+def _enter(link, step):
+    """clone_on; a node link answers whether the node confirmed clone mode (None: not known)."""
+    if link.clone_on() is False:
+        step("S3: Klonmodus nicht bestätigt (keine Zeile state=on), Bytes können verworfen werden")
+
+
+def _leave(link, step):
+    """clone_off and the node's byte counters against what the host handed over (#6)."""
+    try:
+        counts = link.clone_off()
+    except OSError:
+        return                           # the node leaves clone mode by itself after 10 s
+    sent = getattr(link, "clone_sent", None)
+    if counts is None or sent is None:
+        return
+    tx, rx = counts
+    note = "" if tx == sent else f" – {sent - tx} Bytes fehlen im S3 (Befehl verloren oder vor dem Klonmodus)"
+    step(f"S3: {tx} von {sent} Bytes an den UART übergeben, {rx} Bytes vom Funkgerät{note}")
+
+
 def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0.3,
           retry_s: float = RETRY_S) -> dict:
     """Clone handshake. dict(ok, model, ident, version, steps); the node leaves clone mode after."""
@@ -87,7 +107,7 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0
         steps.append(m)
         log(m)
 
-    link.clone_on()
+    _enter(link, step)
     time.sleep(settle)
     try:
         for name, magic in MAGICS:
@@ -117,10 +137,7 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0
             return {"ok": ack2 == ACK, "model": name, "ident": idb.hex(), "version": version, "steps": steps}
         return {"ok": False, "model": None, "ident": None, "version": None, "steps": steps}
     finally:
-        try:
-            link.clone_off()
-        except OSError:
-            pass                         # the node leaves clone mode by itself after 10 s
+        _leave(link, step)
 
 
 # --- full image, read only (#207) ---------------------------------------------------------
@@ -168,7 +185,7 @@ def download(link, log=lambda m: None, settle: float = 0.3, retry_s: float = RET
         log(m)
 
     total = (MAIN[1] - MAIN[0]) + (AUX[1] - AUX[0])
-    link.clone_on()
+    _enter(link, step)
     time.sleep(settle)
     try:
         model, idb = _handshake(link, step, retry_s)
@@ -204,10 +221,7 @@ def download(link, log=lambda m: None, settle: float = 0.3, retry_s: float = RET
         return {"model": model, "ident": idb.hex(), "version": version, "dropped_byte": dropped,
                 "image": bytes(data), "sha256": hashlib.sha256(data).hexdigest(), "steps": steps}
     finally:
-        try:
-            link.clone_off()
-        except OSError:
-            pass
+        _leave(link, step)
 
 
 def save_image(res: dict, directory) -> "pathlib.Path":

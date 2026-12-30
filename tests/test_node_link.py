@@ -241,6 +241,43 @@ class LinkSockets(unittest.TestCase):
         return L.pack_audio(KEY, k.get("typ", "R"), k.get("nboot", int(NBOOT, 16)), k.get("snonce", self.link.snonce),
                             seq, k.get("pcm", bytes(960)), k.get("rate", 48000))
 
+    def test_clone_on_waits_for_the_node_confirmation(self):
+        # #6: the node drops cl_tx while clone mode is off; the host waits for "state=on"
+        def node():
+            self.node.until("cl_on")
+            self.finder.feed(telem(2, payload="BORG CLONE state=on idle_ms=10000"), LO)
+        th = threading.Thread(target=node)
+        th.start()
+        self.assertTrue(self.link.clone_on(confirm_s=2))
+        th.join(2)
+
+    def test_clone_on_is_repeated_and_reports_no_confirmation(self):
+        self.assertFalse(self.link.clone_on(confirm_s=0.05, tries=3))
+        cmds = []
+        self.node.sock.settimeout(0.3)
+        with contextlib.suppress(socket.timeout):
+            while True:
+                m, _ = self.node.step()
+                if m is not None:
+                    cmds.append(m["cmd"])
+        self.assertEqual(cmds.count("cl_on"), 3)
+
+    def test_clone_off_returns_the_node_byte_counts(self):
+        self.link.clone_sent = 99
+        self.finder.feed(telem(2, payload="BORG CLONE state=on idle_ms=10000"), LO)
+        self.link.clone_on(confirm_s=0.05, tries=1)              # resets what was sent
+        self.link.clone_write(bytes(40), gap_ms=10)              # two cl_tx lines, 32 + 8 bytes
+        self.assertEqual(self.link.clone_sent, 40)
+
+        def node():
+            self.node.until("cl_off")
+            self.finder.feed(telem(3, payload="BORG CLONE state=off reason=host tx_bytes=32 rx_bytes=0"), LO)
+        th = threading.Thread(target=node)
+        th.start()
+        self.assertEqual(self.link.clone_off(confirm_s=2), (32, 0))
+        th.join(2)
+        self.assertIsNone(self.link.clone_off(confirm_s=0.05))   # no new state=off line
+
     def test_ptt_mapping_and_seq(self):
         self.link.send("PTT K")
         self.link.send("PTT U")
