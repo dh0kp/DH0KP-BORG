@@ -64,8 +64,10 @@ decodes (characters may be missing or cut at the start). A carrier is
 reported when it ends; a carrier that never ends is never reported. `t` must
 grow with the samples: a jump back or lost frames give wrong durations.
 
-Speech is not told apart from Morse: voice energy on the pitch can give
-characters. Do not feed it voice channels without a check of its own.
+Speech is not told apart from Morse here: voice energy on the pitch can give
+characters. Do not feed it voice channels without a check of its own;
+borg.ear.segclass classes a whole segment, and tools/rx_monitor.py drops the
+text of every segment that is not tonal_keyed.
 
 RX only. No device, no storage, no transmission.
 """

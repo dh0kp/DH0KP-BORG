@@ -246,6 +246,45 @@ class LevelTests(unittest.TestCase):
         hub.chain.flush()
         hub._cw_step(True)
 
+    @staticmethod
+    def _voice_frames():
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_ear_segclass import voice_like
+        pcm = bytes(2 * 8000) + voice_like(16000, 4.0, f0=150.0, seed=11) + bytes(2 * 40000)
+        return [pcm[i:i + 2048] for i in range(0, len(pcm), 2048)]
+
+    def test_cw_text_only_from_tonal_keyed_segments(self):
+        hub, frames = self._cw_hub()
+        self._feed(hub, frames)
+        snap = hub.snapshot()["cw"]
+        self.assertEqual([(d["text"], d["class"]) for d in snap["decoded"]], [("DB0XX", "tonal_keyed")])
+        self.assertEqual(snap["last_class"]["class"], "tonal_keyed")
+        self.assertEqual(snap["suppressed"], [])
+
+    def test_cw_voice_gives_no_text(self):
+        hub, _ = self._cw_hub()
+        self._feed(hub, self._voice_frames())
+        snap = hub.snapshot()["cw"]
+        self.assertEqual(snap["decoded"], [])                   # no CW text from voice
+        self.assertIsNotNone(snap["last_class"])
+        self.assertNotIn(snap["last_class"]["class"], ("tonal_keyed", "carrier"))
+        for d in snap["suppressed"]:
+            self.assertEqual(set(d), {"segment", "class", "reason", "chars"})   # no text kept
+            self.assertNotEqual(d["class"], "tonal_keyed")
+
+    def test_cw_characters_from_voice_are_counted_not_shown(self):
+        from unittest import mock
+        fake = [{"kind": "char", "t": 0.1, "text": "E", "code": ".", "known": True, "wpm": 20,
+                 "snr_db": 20.0}, {"kind": "pause", "t": 0.5, "forced": False, "word_gap": True}]
+        hub, _ = self._cw_hub()
+        with mock.patch.object(M.CwDecoder, "flush", return_value=fake):
+            self._feed(hub, self._voice_frames())
+        snap = hub.snapshot()["cw"]
+        self.assertEqual(snap["decoded"], [])
+        self.assertTrue(snap["suppressed"])
+        self.assertTrue(all(d["chars"] >= 1 and d["class"] != "tonal_keyed" for d in snap["suppressed"]))
+        self.assertNotIn('"E"', json.dumps(snap["suppressed"]))
+
     def test_cw_no_candidate_from_a_dropped_burst(self):
         from borg.audio.segment import SquelchConfig
         hub, frames = self._cw_hub(SquelchConfig(min_s=10.0))   # the ~3 s ID is "too short"
