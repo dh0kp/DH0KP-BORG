@@ -592,8 +592,13 @@ void app_main(void)
             }
         }
         if (now >= next_hb) {
-            out("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32,
-                n++, now, esp_get_free_heap_size(), total);
+            /* aud: sound-card streams (r capture, t playback, - none), afr RX frames, are stall
+               reopens (#23). The connect line comes before Wi-Fi is up and is lost to the host;
+               the heartbeat shows the state every 2 s. */
+            const unsigned as = audio_streams();
+            out("BORG HB n=%" PRIu32 " up_ms=%" PRId64 " heap=%" PRIu32 " rxd_bytes=%" PRIu32 " aud=%s%s%s afr=%lu are=%lu",
+                n++, now, esp_get_free_heap_size(), total, (as & 1) ? "r" : "", (as & 2) ? "t" : "",
+                as ? "" : "-", audio_rx_frames(), audio_reopens());
             next_hb += HEARTBEAT_MS;
             continue;
         }

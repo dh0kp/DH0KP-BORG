@@ -368,6 +368,21 @@ static void stat_task(void *arg)
     }
 }
 
+unsigned audio_streams(void)
+{
+    return (s_rx != NULL ? 1u : 0u) | (s_tx != NULL ? 2u : 0u);
+}
+
+unsigned long audio_rx_frames(void)
+{
+    return s_rx_frames;
+}
+
+unsigned long audio_reopens(void)
+{
+    return s_rx_reopen;
+}
+
 bool audio_start(void)
 {
     s_evq = xQueueCreate(4, sizeof(drv_evt_t));
