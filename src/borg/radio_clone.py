@@ -46,6 +46,22 @@ MAGICS = (
     ("a58", bytes.fromhex("50bbff20140413")),          # UV5R_MODEL_A58
     ("uv5g", bytes.fromhex("50bbff20120625")),         # UV5R_MODEL_UV5G
 )
+# The other CHIRP family, chirp/drivers/baofeng_common.py with baofeng_wp970i.py (GT-3WP, UV-82WP,
+# WP970I, BF-A58, UV-9G, UV-S9X3; upstream commit 6b872c1407e5e17887dc1699b5216dae803fefff), sends
+# the magic in one write, without the 10 ms between bytes of uv5r.py (#6, bench 2026-12-30: the
+# radio answered no magic sent byte by byte). Values only.
+MAGICS_BURST = (
+    ("wp970i", bytes.fromhex("50bbff20140413")),       # MSTRING_WP970I (GT-3WP, UV-82WP, BF-A58)
+    ("uv9g", bytes.fromhex("50bbff20120525")),         # MSTRING_UV9G
+)
+# Order of the attempts: (label, magic, gap_ms). First the UV-5R magic as uv5r.py sends it, then the
+# same magic and the baofeng_common magics in one burst, then the rest of the uv5r.py family.
+ATTEMPTS = (
+    (MAGICS[0][0], MAGICS[0][1], 10),
+    (MAGICS[0][0] + " burst", MAGICS[0][1], 0),
+    *((n + " burst", m, 0) for n, m in MAGICS_BURST),
+    *((n, m, 10) for n, m in MAGICS[1:]),
+)
 DUMMY_ADDR = 0x1E80          # read and discarded first (CHIRP _get_radio_firmware_version)
 VERSION_ADDR = 0x1EC0        # firmware version string block
 RETRY_S = 2.0                # pause before the next magic (CHIRP _ident_radio)
@@ -140,8 +156,8 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = S
     _enter(link, step)
     time.sleep(settle)
     try:
-        for name, magic in MAGICS:
-            link.clone_write(magic, gap_ms=10)
+        for name, magic, gap in ATTEMPTS:
+            link.clone_write(magic, gap_ms=gap)
             ack = link.clone_read(1, 1.0)
             step(f"{name}: magic {magic.hex()} -> {ack.hex() or 'keine Antwort'}{_rest(link, ack)}")
             if ack != ACK:
@@ -181,8 +197,8 @@ class CloneError(Exception):
 
 
 def _handshake(link, step, retry_s):
-    for name, magic in MAGICS:
-        link.clone_write(magic, gap_ms=10)
+    for name, magic, gap in ATTEMPTS:
+        link.clone_write(magic, gap_ms=gap)
         ack = link.clone_read(1, 1.0)
         step(f"{name}: magic -> {ack.hex() or 'keine Antwort'}{_rest(link, ack)}")
         if ack != ACK:
