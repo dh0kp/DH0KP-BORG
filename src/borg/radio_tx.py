@@ -76,9 +76,13 @@ def db_to_amp(db) -> float:
 
 
 class SerialLink:
-    """The ESP32 console UART, raw 115200 8N1, without pyserial."""
+    """The ESP32 console UART, raw 8N1 (115200, or 921600 from firmware 0.7.0), without pyserial."""
 
-    def __init__(self, path: str):
+    BAUDS = {115200: termios.B115200, 921600: termios.B921600}
+
+    def __init__(self, path: str, baud: int = 115200):
+        if baud not in self.BAUDS:
+            raise ValueError(f"baud {baud}: only {sorted(self.BAUDS)}")
         fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             import fcntl
@@ -87,7 +91,7 @@ class SerialLink:
             a[1] = 0                                       # oflag
             a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
             a[3] = 0                                       # lflag
-            a[4] = a[5] = termios.B115200
+            a[4] = a[5] = self.BAUDS[baud]
             a[6][termios.VMIN], a[6][termios.VTIME] = 0, 1
             termios.tcsetattr(fd, termios.TCSANOW, a)
             # DTR and RTS low: on the ESP32 boards they drive EN and IO0 (auto reset).
@@ -98,6 +102,7 @@ class SerialLink:
             raise
         self.fd = fd
         self.path = path
+        self.baud = baud
         self.lines = collections.deque(maxlen=50)
         self.alive = True
         self.ptt_confirmed = False
@@ -105,9 +110,16 @@ class SerialLink:
         threading.Thread(target=self._read, daemon=True).start()
 
     def send(self, line: str):
+        self.write_raw((line + "\n").encode())
+
+    def write_raw(self, data: bytes):
+        """Bytes as they are (USB frames, ADR-0019 amendment 3); written whole, under the lock."""
         with self._lock:
             try:
-                os.write(self.fd, (line + "\n").encode())
+                view = memoryview(data)
+                while view:
+                    n = os.write(self.fd, view)
+                    view = view[n:]
             except OSError:
                 self.alive = False
                 raise
