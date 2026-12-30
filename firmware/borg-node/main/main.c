@@ -174,7 +174,7 @@ static void clone_attach(void)
        (IDF v5.5 gpio.c), and UART TX would never reach BLAU. gpio_od_disable clears the OD bit
        once more after esp_rom_gpio_connect_out_signal. */
     gpio_od_disable(PTT_GPIO);
-    gpio_input_enable(PTT_GPIO);   /* only so clone_wave can read the pad (#6, 0.7.4); no output change */
+    gpio_input_enable(PTT_GPIO);   /* only so the edge trace can read the pad (#246); no output change */
     /* RX pull-up only in clone mode (#6, 0.6.13): uart_set_pin enables none while awake (IDF v5.5
        uart.c), and with BLAU bridged to BRAUN for a loop test nothing else holds the line high.
        With the radio attached its TXD drives BRAUN; the weak pull-up changes nothing there. */
@@ -190,34 +190,99 @@ static volatile uint32_t s_clone_tx, s_clone_rx;
    breaks (line low longer than a frame), ovf = FIFO or buffer overflow. Written by the main loop. */
 static volatile uint32_t s_clone_frame, s_clone_brk, s_clone_ovf;
 
-/* Line picture of a clone byte (#6, 0.7.4): right after the first byte of a cl_tx burst has gone
-   to the UART, BLAU (the pad the UART drives, open drain) and BRAUN (the receive pad) are read
-   every WAVE_STEP_US for WAVE_N samples, about 1.25 ms: one 9600-baud frame plus margin. Busy
-   wait in the PTT task; only for the first WAVE_MAX bursts of a clone session. The pads are only
-   read, nothing is driven. One line per burst: "BORG CLONE wave byte=50 step_us=13 blau=... braun=..."
-   with 0/1 per sample; a frame of 0x50 should read start, 4 x 0, 1, 0, 1, 0, stop in both. */
-#define WAVE_N 96
-#define WAVE_STEP_US 13
-#define WAVE_MAX 2
-static int s_wave_left;
+/* Edge trace of a clone handshake (#246, 0.7.6; replaces the 0.7.4 line picture, whose busy wait
+   saw only 1.25 ms of the first byte). From the first cl_tx burst of a clone session, a GPIO
+   interrupt on either edge of BLAU (PTT_GPIO, the UART TX pad) and BRAUN (RXD_GPIO) stores the time
+   in microseconds and the new level, for EDGE_WINDOW_US: all seven request bytes with their gaps
+   and the one-second answer window. Nothing is printed while it records; afterwards one start line
+   and the edges in lines of up to EDGE_PER_LINE:
+     BORG CLONE edges n=<edges> ovf=<0|1> window_us=<us> blau0=<level> braun0=<level>
+     BORG CLONE edges part=<i>/<parts> d=<c><dt>,...
+   with c = B/b (BLAU to 1/0) or R/r (BRAUN to 1/0) and dt the microseconds since the previous edge
+   (the first since the start). tools/clone_trace.py decodes it as UART 8N1. The pads are only read:
+   no pull, no output change; the interrupt is off outside the window. */
+#define EDGE_MAX 1024
+#define EDGE_WINDOW_US 1500000
+#define EDGE_PER_LINE 32
+static uint32_t s_edge_t[EDGE_MAX];
+static uint8_t s_edge_v[EDGE_MAX];          /* bit 1: BRAUN (else BLAU), bit 0: level after the edge */
+static volatile int s_edge_n;
+static volatile bool s_edge_on, s_edge_ovf, s_edge_done;
+static int64_t s_edge_t0;
+static int s_edge_b0, s_edge_r0;
+static bool s_isr_ok;
 
-static void clone_wave(uint8_t byte)
+static void edge_isr(void *arg)
 {
-    char blau[WAVE_N + 1], braun[WAVE_N + 1];
-    const int64_t t0 = esp_timer_get_time();
-    for (int i = 0; i < WAVE_N; i++) {
-        while (esp_timer_get_time() - t0 < (int64_t)i * WAVE_STEP_US) {
-        }
-        blau[i] = gpio_get_level(PTT_GPIO) ? '1' : '0';
-        braun[i] = gpio_get_level(RXD_GPIO) ? '1' : '0';
+    if (!s_edge_on) {
+        return;
     }
-    blau[WAVE_N] = braun[WAVE_N] = 0;
-    out("BORG CLONE wave byte=%02x step_us=%d blau=%s braun=%s", byte, WAVE_STEP_US, blau, braun);
+    const int n = s_edge_n;
+    if (n >= EDGE_MAX) {
+        s_edge_ovf = true;
+        return;
+    }
+    const gpio_num_t pin = (gpio_num_t)(intptr_t)arg;
+    s_edge_t[n] = (uint32_t)(esp_timer_get_time() - s_edge_t0);
+    s_edge_v[n] = (uint8_t)((pin == RXD_GPIO ? 2 : 0) | (gpio_get_level(pin) & 1));
+    s_edge_n = n + 1;
+}
+
+static void edge_arm(void)
+{
+    if (!s_isr_ok || s_edge_on || s_edge_done) {
+        return;                               /* one trace per clone session */
+    }
+    s_edge_n = 0;
+    s_edge_ovf = false;
+    s_edge_b0 = gpio_get_level(PTT_GPIO);
+    s_edge_r0 = gpio_get_level(RXD_GPIO);
+    s_edge_t0 = esp_timer_get_time();
+    gpio_set_intr_type(PTT_GPIO, GPIO_INTR_ANYEDGE);
+    gpio_set_intr_type(RXD_GPIO, GPIO_INTR_ANYEDGE);
+    gpio_isr_handler_add(PTT_GPIO, edge_isr, (void *)(intptr_t)PTT_GPIO);
+    gpio_isr_handler_add(RXD_GPIO, edge_isr, (void *)(intptr_t)RXD_GPIO);
+    s_edge_on = true;
+    gpio_intr_enable(PTT_GPIO);
+    gpio_intr_enable(RXD_GPIO);
+}
+
+static void edge_dump(void)
+{
+    if (!s_edge_on) {
+        return;
+    }
+    gpio_intr_disable(PTT_GPIO);
+    gpio_intr_disable(RXD_GPIO);
+    s_edge_on = false;
+    gpio_isr_handler_remove(PTT_GPIO);
+    gpio_isr_handler_remove(RXD_GPIO);
+    gpio_set_intr_type(PTT_GPIO, GPIO_INTR_DISABLE);
+    gpio_set_intr_type(RXD_GPIO, GPIO_INTR_DISABLE);
+    s_edge_done = true;
+    const int n = s_edge_n;
+    const int parts = (n + EDGE_PER_LINE - 1) / EDGE_PER_LINE;
+    out("BORG CLONE edges n=%d ovf=%d window_us=%d blau0=%d braun0=%d", n, s_edge_ovf ? 1 : 0,
+        EDGE_WINDOW_US, s_edge_b0, s_edge_r0);
+    uint32_t prev = 0;
+    for (int p = 0; p < parts; p++) {
+        char line[280];
+        int k = snprintf(line, sizeof line, "BORG CLONE edges part=%d/%d d=", p + 1, parts);
+        for (int i = p * EDGE_PER_LINE; i < n && i < (p + 1) * EDGE_PER_LINE && k < (int)sizeof line - 16; i++) {
+            const char c = (s_edge_v[i] & 2) ? ((s_edge_v[i] & 1) ? 'R' : 'r') : ((s_edge_v[i] & 1) ? 'B' : 'b');
+            k += snprintf(line + k, sizeof line - (size_t)k, "%s%c%" PRIu32, i % EDGE_PER_LINE ? "," : "", c,
+                          s_edge_t[i] - prev);
+            prev = s_edge_t[i];
+        }
+        out("%s", line);
+        vTaskDelay(pdMS_TO_TICKS(5));         /* do not flood the Wi-Fi telemetry queue */
+    }
 }
 
 static void clone_detach(const char *why)
 {
     uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(200));
+    edge_dump();                              /* a trace cut short by the end of clone mode */
     esp_rom_gpio_connect_out_signal(PTT_GPIO, SIG_GPIO_OUT_IDX, false, false);
     gpio_set_level(PTT_GPIO, 1);
     gpio_config(&s_ptt_io);
@@ -407,7 +472,7 @@ static void ptt_task(void *arg)
                 ptt_release("clone", &st.keyed);
                 s_clone_tx = s_clone_rx = 0;
                 s_clone_frame = s_clone_brk = s_clone_ovf = 0;
-                s_wave_left = WAVE_MAX;
+                s_edge_done = false;
                 clone_attach();
                 clone_last = t;
                 uint32_t baud = 0;
@@ -420,32 +485,29 @@ static void ptt_task(void *arg)
         }
         clone_tx_t cm;
         while (s_clone && xQueueReceive(s_cloneq, &cm, 0) == pdTRUE) {
-            const bool wave = s_wave_left > 0;
-            if (wave) {
-                s_wave_left--;
-            }
+            edge_arm();                       /* from the first burst of the session on */
             if (cm.gap_ms == 0) {
                 int w = uart_write_bytes(RXD_UART, cm.b, cm.len);
                 if (w > 0) {
                     s_clone_tx += (uint32_t)w;
-                }
-                if (wave) {
-                    clone_wave(cm.b[0]);
                 }
             } else {
                 for (int i = 0; i < cm.len; i++) {
                     if (uart_write_bytes(RXD_UART, &cm.b[i], 1) == 1) {
                         s_clone_tx++;
                     }
-                    if (wave && i == 0) {
-                        clone_wave(cm.b[0]);
-                    }
                     uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(20));
-                    vTaskDelay(pdMS_TO_TICKS(cm.gap_ms));
+                    /* at least gap_ms like CHIRP's time.sleep(0.01) (#246): one tick of a 100 Hz
+                       FreeRTOS waits only until the next tick, 0-10 ms; one tick more makes it
+                       gap_ms to gap_ms + one tick */
+                    vTaskDelay(pdMS_TO_TICKS(cm.gap_ms) + 1);
                 }
             }
             uart_wait_tx_done(RXD_UART, pdMS_TO_TICKS(200));
             clone_last = esp_timer_get_time() / 1000;
+        }
+        if (s_edge_on && esp_timer_get_time() - s_edge_t0 > EDGE_WINDOW_US) {
+            edge_dump();
         }
         if (s_clone && esp_timer_get_time() / 1000 - clone_last > CLONE_IDLE_MS) {
             clone_detach("idle");
@@ -480,6 +542,10 @@ static bool ptt_start(void)
     gpio_set_level(PTT_GPIO, 1);
     s_netq = xQueueCreate(16, 1);
     s_cloneq = xQueueCreate(4, sizeof(clone_tx_t));
+    /* GPIO interrupt service for the clone edge trace (#246); no handler is added before a trace.
+       Another component may have installed it already. */
+    const esp_err_t isr = gpio_install_isr_service(0);
+    s_isr_ok = isr == ESP_OK || isr == ESP_ERR_INVALID_STATE;
     return s_netq != NULL && s_cloneq != NULL && gpio_config(&s_ptt_io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
            uart_driver_install(CON_UART, 8192, 0, 0, NULL, 0) == ESP_OK &&   /* about 85 ms of frames */
            xTaskCreate(ptt_task, "ptt", 6144, NULL, 10, NULL) == pdPASS;
