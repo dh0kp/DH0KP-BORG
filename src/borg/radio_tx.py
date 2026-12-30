@@ -256,7 +256,8 @@ class Transmitter:
         with self._lock:
             self._ended_press = max(self._ended_press, press)
             self.locked = False
-            if self.mode == "voice" and self._drain_until is None:
+            stale = 0 < press < self._press              # a late release of an earlier press
+            if self.mode == "voice" and self._drain_until is None and not stale:
                 for s in sorted(self._pending):              # what came behind a gap, in order
                     self._audio.append(mono_to_stereo(self._pending.pop(s)))
                 self._drain_until = self.clock() + TAIL_S
