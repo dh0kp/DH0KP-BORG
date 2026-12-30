@@ -233,8 +233,22 @@ typedef struct {
     int64_t last_k, since;
     cf_seqgate gate;
     int16_t prev;                      /* last 16 kHz sample, for the upsampler */
-    uint32_t usb_samples;
+    uint32_t usb_samples, usb_frames;
+    bool usb_tx;                       /* a transmission keyed over USB frames is running or just ended */
+    uint32_t k_crc, k_bad, k_cutf, k_dups, k_late;   /* counters at its keying, for the report */
 } ptt_state;
+
+/* One line after each transmission keyed over USB frames (bench evidence for #23): what reached
+   the sound card and what the reader and the seq rule dropped during it. */
+static void usb_report(ptt_state *p, const cf_reader *r)
+{
+    out("BORG USBA frames=%" PRIu32 " samples=%" PRIu32 " crc_err=%" PRIu32 " bad=%" PRIu32
+        " cut=%" PRIu32 " dups=%" PRIu32 " late=%" PRIu32,
+        p->usb_frames, p->usb_samples, r->crc_err - p->k_crc, r->bad_frame - p->k_bad,
+        r->cut_frame - p->k_cutf, p->gate.dups - p->k_dups, p->gate.late - p->k_late);
+    p->usb_tx = false;
+    p->usb_frames = p->usb_samples = 0;
+}
 
 static void con_line(ptt_state *p, const char *line, int64_t now)
 {
@@ -262,6 +276,7 @@ static void con_line(ptt_state *p, const char *line, int64_t now)
 /* Every text line and good frame from the console (ADR-0019 amendment 3). */
 static void con_event(void *ctx, const cf_reader *r)
 {
+    /* a K frame that keys snapshots the reader's counters (see usb_report) */
     ptt_state *p = ctx;
     int64_t now = esp_timer_get_time() / 1000;
     if (r->type == 0) {
@@ -282,11 +297,21 @@ static void con_event(void *ctx, const cf_reader *r)
         if (p->keyed && s_path != PATH_USB) {
             return;                        /* keyed over another path: one path per keying */
         }
+        bool was = p->keyed;
         if (!p->keyed) {
             s_path = PATH_USB;
             s_signal_ms = (uint32_t)now;   /* the pause counts from keying */
         }
         ptt_key(&p->keyed, p->locked, now, &p->since, &p->last_k, "usbf");
+        if (!was && p->keyed) {
+            p->usb_tx = true;
+            p->usb_frames = p->usb_samples = 0;
+            p->k_crc = r->crc_err;
+            p->k_bad = r->bad_frame;
+            p->k_cutf = r->cut_frame;
+            p->k_dups = p->gate.dups;
+            p->k_late = p->gate.late;
+        }
     } else if (r->type == 'T' && p->keyed && s_path == PATH_USB) {
         static int16_t up[3 * CF_MAX_SAMPLES];
         for (int i = 0; i < r->samples; i++) {
@@ -298,6 +323,7 @@ static void con_event(void *ctx, const cf_reader *r)
         cf_upsample3(r->pcm, r->samples, &p->prev, up);
         audio_tx_pcm(up, 3 * r->samples);  /* plays only while keyed (audio.c) */
         p->usb_samples += r->samples;
+        p->usb_frames++;
     }
 }
 
@@ -384,6 +410,9 @@ static void ptt_task(void *arg)
             st.locked = true;
         }
         if (!st.keyed) {
+            if (st.usb_tx) {
+                usb_report(&st, &rd);          /* after any release: U, watchdog, max, nosignal, link */
+            }
             cf_seq_reset(&st.gate);            /* every release is a reset point for seq */
             st.prev = 0;
         }
