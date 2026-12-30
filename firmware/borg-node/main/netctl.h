@@ -28,7 +28,7 @@ bool ptt_keyed(void);
    transmission keyed over Wi-Fi is released and locked after PTT_NOSIGNAL_MS without one. */
 #define SIGNAL_MIN 16
 void ptt_signal(void);
-/* Clone mode (#6): 'C' hands the PTT pin to UART1 TX (open drain, PTT locked), 'E' gives it back.
+/* Clone mode (#6): 'C' hands the PTT pin to UART1 TX (push-pull from 0.7.5, PTT locked), 'E' gives it back.
    ptt_clone_tx queues 1..64 bytes (gap_ms 0..50 between bytes); false if not in clone mode. */
 bool ptt_clone_active(void);
 bool ptt_clone_tx(const uint8_t *b, int n, int gap_ms);

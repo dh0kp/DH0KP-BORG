@@ -181,3 +181,14 @@ The node reads the console with four states:
 - B: bench checks with a dummy load and the lab allocation.
 - C: not planned here. No measurement without free radiation is part of this amendment; an audio level check into a dummy load would be one.
 - D: on air with the TX release. Every keying still needs the single GO for each transmission (operator rule: every press is a GO).
+
+## Amendment 4 (2026-12-30): clone mode drives BLAU push-pull (#6)
+- **Change:** From firmware 0.7.5 the pin is push-pull while clone mode runs. It is set high first and then handed to UART1 TX, so BLAU is driven to 3.3 V between bits instead of resting at the radio's pull-up. Amendment 1's "never drives BLAU" holds outside clone mode only.
+- **Why:** On the bench (30.12.2026) BLAU rested at 1.25 V, the radio's own pull-up, so with open drain every high bit had that level. A programming cable drives the line actively to 3.3 V or 5 V. Operator GO for the A/B test on 30.12.2026.
+- **Condition:** BLAU idles at no more than 3.3 V (operator measured 1.25 V). With a radio whose line sits higher, push-pull must not be used.
+- **Unchanged:**
+  - Outside clone mode the pin is open drain and released, as in the PTT design (ADR-0013); `clone_detach` restores it on `cl_off`, after 10 s without a clone command and on link loss.
+  - High is the released state, so driving it high never keys. Every start bit still pulls BLAU low, as before and as a cable does.
+  - PTT is locked while clone mode runs.
+- **Evidence:** at the radio's plug BLAU reads just under 3 V (meter average) during the handshake with 0.7.5. The radio (BFB298) still did not answer; push-pull alone did not explain the missing ACK. Whether push-pull stays is the operator's decision after the next bench runs (#6).
+- **Stage:** B, dummy load, read only.

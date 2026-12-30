@@ -24,8 +24,9 @@
 //
 // What it never does: it initialises no Bluetooth, no Wi-Fi unless
 // provisioned, reads no network socket, configures no GPIO as a push-pull
-// output (PTT_GPIO open-drain only, for PTT as above; UART1 gets no TX pin,
-// so RXD_GPIO is never driven), writes no flash or eFuse. NVS is written by a PROV
+// output outside clone mode (PTT_GPIO open-drain for PTT as above; only while
+// clone mode runs it is UART1 TX push-pull, from 0.7.5, ADR-0019 amendment 4;
+// RXD_GPIO is never driven), writes no flash or eFuse. NVS is written by a PROV
 // line on the USB console, and erased (whole partition) by PROV CLEAR or at
 // boot when nvs_flash_init reports a full or newer-format partition. Integers only in the output, so a host-side
 // parser needs no float handling.
@@ -104,7 +105,8 @@ static void report_boot(void)
 }
 
 /* Receive on RXD_GPIO. A TX pin exists only in clone mode (#6, clone_attach): then UART1 TX is
-   routed to the PTT pin as open drain; otherwise nothing calls uart_write_bytes. */
+   routed to the PTT pin (push-pull from 0.7.5, ADR-0019 amendment 4); otherwise nothing calls
+   uart_write_bytes. */
 static QueueHandle_t s_rxdq;                /* UART driver events: only errors are counted (#6) */
 static bool rxd_start(void)
 {
@@ -127,7 +129,7 @@ bool ptt_audio_from_net(void) { return s_keyed && s_path == PATH_NET; }
 static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi control channel */
 
 /* Clone mode (#6): the radio's data input shares BLAU with PTT. For a clone handshake the PTT
-   task hands the pin to UART1 TX as open drain (idle released, the radio's pull-up holds it high;
+   task hands the pin to UART1 TX, push-pull from 0.7.5 (driven high between bits, see clone_attach;
    every start bit pulls it low, see hardware/adapters/borg-k1-adapter-v1.1.md). While it runs, PTT
    is locked; after CLONE_IDLE_MS without a clone command, on cl_off or on link loss the pin goes
    back to the released PTT output. */
