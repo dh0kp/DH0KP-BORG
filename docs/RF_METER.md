@@ -25,10 +25,32 @@ Formulas: |Γ| = √(P_rev/P_fwd), VSWR = (1+|Γ|)/(1−|Γ|), return loss = −
 
 `borg.rfmeter.calfile.load(path)` reads it fail-safe: a missing, unreadable, oversized (over 256 KiB), non-regular or symlinked file, invalid JSON (including `NaN`/`Infinity`), or any malformed record gives no records at all, so `measure()` and `envelope()` can only report `invalid`. Record ids must be unique. `select(calfile, freq_hz)` returns a record only when exactly one covers the frequency; outside every range, or where ranges overlap, it returns none with a reason. The loader checks form, never physical truth.
 
+## Sweep analysis
+
+`borg.rfmeter.sweep.analyse(points, thresholds=(1.5, 2.0))` evaluates a scalar sweep: `(freq_hz, result)` pairs, where each result comes from `measure()`. It reports:
+
+- the **minimum**: the lowest point, refined by a parabola through it and its two neighbours;
+- the **bandwidth** at each threshold: the contiguous region around the minimum where SWR is at most the threshold. Each edge is linearly interpolated between the points around the crossing.
+
+The curve can be exported as CSV with `to_csv()`. Frequencies must strictly increase, and at least three points are needed.
+
+Points that are not `valid` do not count as full values:
+- An `invalid` point leaves a gap in the curve.
+- An `uncertain` point contributes the upper end of its SWR band.
+
+A result is `uncertain` in any of these cases:
+- the minimum lies at a sweep edge, so the resonance may lie outside the sweep;
+- a gap lies next to the minimum or at a band edge;
+- a band reaches the sweep edge, so the value is a bound only;
+- a band is narrower than three steps;
+- the result rests on an uncertain point.
+
+It is scalar only: no phase and no complex impedance. Synthetic sweeps are no acceptance value.
+
 ## Limits
 - The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".
 - The calibrated range is `p_min_w` ≤ P < `p_max_w` in both functions; a reading at `p_max_w` may already be clipping.
 - One calibrated range for both detectors; a separate reverse range is not modelled yet.
 
 ## Not included
-Hardware, detector curves, calibration procedure, sweep mode, Command Deck view (#49), any PTT inhibit (only under #5/#17, fail-inactive). The AD7606 samples conditioned detector voltages, not RF (#144 reservation for #191).
+Hardware, detector curves, calibration procedure, the sweep source and switching path, Command Deck view (#49), any PTT inhibit (only under #5/#17, fail-inactive). The AD7606 samples conditioned detector voltages, not RF (#144 reservation for #191).
