@@ -65,7 +65,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `f4exb-sdrangel` | sdr-ui | GPL-3.0 | v8.4.0 | #2, #11, #15 |
 | `freedv-freedv-gui` | digital-voice | NOASSERTION | v3.0.0 | #9, #20 |
 | `gnuradio-gnuradio` | sdr-dsp | GPL-3.0 | v3.10.12.0 | #10, #11, #15 |
-| `hamlib-hamlib` | cat-rotor | NOASSERTION | 4.7.2 | #2, #7, #8, #14 |
+| `hamlib-hamlib` | cat-rotor | NOASSERTION (verified: LGPL-2.1-or-later AND GPL-2.0-or-later) | 4.7.2 | #2, #7, #8, #14 |
 | `jbdubbs-rig-control-web` | remote | NOASSERTION | v1.6.0 | #2, #9, #23, #24 |
 | `jgaeddert-liquid-dsp` | sdr-dsp | MIT | v1.8.4 | #10, #11, #15 |
 | `jketterl-openwebrx` | sdr-ui | AGPL-3.0 | – | #2, #11, #15 |
@@ -89,5 +89,5 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `w1hkj-fldigi` | digital-modes | GPL-3.0 | – | #9, #19 |
 | `w1hkj-flrig` | cat-rotor | GPL-2.0 | – | #2, #7 |
 | `wavelog-wavelog` | log-contest | MIT | 3.2.7 | #31, #18 |
-| `wb2osz-direwolf` | packet-aprs | GPL-2.0 | 1.8.1 | #9, #23 |
+| `wb2osz-direwolf` | packet-aprs | GPL-2.0 (verified: GPL-2.0-or-later) | 1.8.1 | #9, #23 |
 | `wsjt-x` | digital-modes | – | – | #9, #19 |
