@@ -377,8 +377,20 @@ class Output(Tmp):
             self.assertEqual(cli.main(["--root", str(self.dir), str(self.dir / "ok.md")]), 0)
 
 
+def _git_usable(root) -> bool:
+    """A working git checkout: an export, a worktree whose main repo is not mounted, or a repo
+    git calls dubious (other owner) cannot list files; the CI checkout can."""
+    if not shutil.which("git"):
+        return False
+    try:
+        return subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True,
+                              timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 class Repository(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("git") and (ROOT / ".git").exists(), "needs a git checkout")
+    @unittest.skipUnless(_git_usable(ROOT), "needs a usable git checkout (the CI step runs the gate itself)")
     def test_repository_is_clean(self):
         findings = G.run(ROOT)
         self.assertEqual([f.format() for f in findings], [])
