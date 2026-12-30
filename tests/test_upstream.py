@@ -38,6 +38,12 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertTrue(up.may_integrate(e))
                     self.assertNotIn("ci", {x["kind"] for x in e["evidence"]})
                     continue
+                if e["id"] in ("hamlib-hamlib", "wb2osz-direwolf"):   # #46: licence checked, CI unpinned
+                    self.assertEqual(e["status"], "evaluated")
+                    self.assertFalse(up.may_integrate(e))           # no pinned version: not a reuse release
+                    self.assertIs(e["license"]["verified"], True)
+                    self.assertEqual(e["integration"], "api-cli")
+                    continue
                 self.assertEqual(e["status"], "discovered")
                 self.assertFalse(up.may_integrate(e))
                 self.assertIs(e["license"]["verified"], False)

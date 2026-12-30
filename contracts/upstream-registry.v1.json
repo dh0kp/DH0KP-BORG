@@ -389,14 +389,14 @@
     8,
     14
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/Hamlib/Hamlib",
    "listed_as": "https://github.com/Hamlib/Hamlib",
    "license": {
-    "spdx_detected": "NOASSERTION",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "LGPL-2.1-or-later AND GPL-2.0-or-later",
+    "source": "LICENSE, COPYING and COPYING.LIB at tag 4.7.2 (commit f4fe0e5feab233cf45606f63d7f2fdcb7d5579dc), read via the GitHub API; LICENSE sha256 5d126027f62cc1fe3b167aab65cbad384360e56d1163e0ab9fd9e64f6aa4abad",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -405,9 +405,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "PoC adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46 PoC 1)"
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "Hamlib LICENSE at 4.7.2: the frontend and backend library under LGPL-2.1-or-later, the supplied programs (rigctld, rotctld) under GPL-2.0-or-later. Both are compatible with GPL-3.0-or-later. BORG does not link or copy Hamlib: it talks to rigctld/rotctld over TCP, a process boundary."
+    }
+   ],
+   "notes": "PoC 1: the adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46). The hosted CI installs the distribution package libhamlib-utils unpinned, so there is no pinned_version yet and the entry stays evaluated, not approved-for-simulation."
   },
   {
    "id": "jbdubbs-rig-control-web",
@@ -1027,14 +1032,14 @@
     23,
     46
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/wb2osz/direwolf",
    "listed_as": "https://github.com/wb2osz/direwolf",
    "license": {
-    "spdx_detected": "GPL-2.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-2.0-or-later",
+    "source": "LICENSE (GPL-2.0 text, sha256 c1dd2970ee89f6e55b1b6513129abd703cd7f58175cd61720414061b20279bff) and the notices in src/direwolf.c and src/atest.c (\"either version 2 of the License, or (at your option) any later version\") at tag 1.8.1, read via the GitHub API",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -1043,9 +1048,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "PoC 3: its atest program, from the distribution package on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46)"
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "direwolf 1.8.1: the LICENSE file is the GPL-2.0 text; the source notices grant version 2 or any later version, so GPL-2.0-or-later, compatible with GPL-3.0-or-later. BORG only runs the atest program on WAV files in the hosted CI; nothing is linked or copied."
+    }
+   ],
+   "notes": "PoC 3: atest from the distribution package, on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46). The package is installed unpinned, so there is no pinned_version yet and the entry stays evaluated."
   },
   {
    "id": "wsjt-x",
