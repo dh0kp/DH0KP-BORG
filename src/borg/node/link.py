@@ -246,6 +246,7 @@ class NodeFinder:
         self.clone_ons = 0                         # "BORG CLONE state=on" lines seen (#6)
         self.clone_offs = 0
         self.clone_counts = None                   # (tx_bytes, rx_bytes) of the last "state=off" line
+        self.hb_n = None                           # n of the last "BORG HB" line (console check, #23)
         self._cond = threading.Condition()
         self._sock = None
 
@@ -261,6 +262,8 @@ class NodeFinder:
             p = msg["payload"]
             if not p.startswith("BORG HB "):
                 self.log.append((time.time(), p[:200]))   # the page shows these (#6); under _cond
+            elif (m := re.match(r"BORG HB n=(\d+) ", p)):
+                self.hb_n = int(m[1])
             if p.startswith("BORG PTT on"):
                 self.ptt_on = True
             elif p.startswith("BORG PTT off"):

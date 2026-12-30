@@ -208,7 +208,7 @@ class SerialBaud(unittest.TestCase):
             self.assertEqual(os.read(master, 64), f)
             with self.assertRaises(ValueError):
                 radio_tx.SerialLink(os.ttyname(slave), baud=9600)
-            os.close(link.fd)
+            self.assertTrue(link.close())
         finally:
             os.close(master)
             os.close(slave)

@@ -107,14 +107,29 @@ class SerialLink:
         self.alive = True
         self.ptt_confirmed = False
         self._lock = threading.Lock()
-        threading.Thread(target=self._read, daemon=True).start()
+        self._closing = threading.Event()
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
 
     def send(self, line: str):
         self.write_raw((line + "\n").encode())
 
+    def close(self, timeout: float = 1.0):
+        """Give the console back (a failed path check, review #229).
+
+        Only the reader closes the fd, after its read returned (VTIME: within 0.1 s), so it never
+        reads a later fd that got the same number. Writes refuse from now on."""
+        with self._lock:
+            self.alive = False
+            self._closing.set()
+        self._reader.join(timeout)
+        return not self._reader.is_alive()
+
     def write_raw(self, data: bytes):
         """Bytes as they are (USB frames, ADR-0019 amendment 3); written whole, under the lock."""
         with self._lock:
+            if self._closing.is_set():
+                raise OSError("console closed")
             try:
                 view = memoryview(data)
                 while view:
@@ -127,6 +142,10 @@ class SerialLink:
     def _read(self):
         buf = b""
         while True:
+            if self._closing.is_set():
+                with self._lock:          # no write is running on the fd any more
+                    os.close(self.fd)
+                return
             try:
                 d = os.read(self.fd, 256)
             except OSError:
@@ -205,6 +224,7 @@ class Transmitter:
                 "seconds": None if self.started is None else round(self.clock() - self.started, 1),
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
                 "link_alive": getattr(self.link, "alive", None),
+                "path": getattr(self.link, "path", None),   # "usb" or "wifi" with --tx-usb (#23)
                 "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S,
                 "k_gaps": self.k_gaps, "max_k_gap_s": round(self.max_k_gap, 2),
                 "audio": {"reordered": self.reordered, "late": self.late, "lost": self.lost,
