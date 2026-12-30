@@ -215,6 +215,48 @@ class Image(unittest.TestCase):
         tail = [int.from_bytes(d[1:3], "big") for d, _ in r.writes if d[:1] == b"S" and d[3] == 0x10]
         self.assertEqual(tail, [0x1FC0, 0x1FD0, 0x1FE0, 0x1FF0])
 
+    def _broken(self, addr, cut):
+        r = FakeRadio()
+        orig = r.clone_write
+
+        def write(data, gap_ms=0):
+            if data[:1] == b"S" and int.from_bytes(data[1:3], "big") == addr:
+                orig(data, gap_ms)
+                left = []
+                while not r.rx.empty():
+                    left.append(r.rx.get_nowait())
+                for b in cut(bytes(left)):
+                    r.rx.put(b)
+                return
+            orig(data, gap_ms)
+        r.clone_write = write
+        return r
+
+    def test_short_block_says_how_many_bytes_arrived(self):
+        # bench 30.12.2026 (#246): "Block 0200 nicht gelesen" with no detail; now the error says what came
+        r = self._broken(0x0200, lambda b: b[:-5])           # ACK + head + 59 of 64 data bytes
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        msg = str(e.exception)
+        self.assertIn("Block 0200 nicht gelesen", msg)
+        self.assertIn("Daten 59 von 64 Bytes", msg)
+        self.assertIn("11 Blöcke davor", msg)               # 3 version blocks + 0x0000..0x01C0
+        self.assertEqual(r.state, ["on", "off"])
+
+    def test_missing_ack_and_wrong_head_are_named(self):
+        r = self._broken(0x0040, lambda b: b"")
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        self.assertIn("ACK vor dem Block: keins", str(e.exception))
+        r = self._broken(0x0040, lambda b: b[:1] + b"X\x00\x41\x40" + b[5:])
+        with self.assertRaises(radio_clone.CloneError) as e:
+            radio_clone.download(r, settle=0, retry_s=0)
+        self.assertIn("Kopf 58004140 statt 58004040", str(e.exception))
+
+    def test_download_reports_block_times(self):
+        res = radio_clone.download(FakeRadio(), settle=0, retry_s=0)
+        self.assertTrue(any(re.match(r"\d+ Blöcke in [0-9.]+ s, langsamster [0-9.]+ s", m) for m in res["steps"]))
+
     def test_silent_radio_raises_and_leaves_clone_mode(self):
         r = FakeRadio(answer_magic=b"never")
         with self.assertRaises(radio_clone.CloneError):

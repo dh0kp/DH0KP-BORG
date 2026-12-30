@@ -93,17 +93,28 @@ def _read_ident(link, timeout: float) -> bytes:
     return bytes(out)
 
 
-def read_block(link, addr: int, first: bool, timeout: float = 1.0, size: int = 0x40) -> bytes | None:
-    """One block of size bytes (0x40 or 0x10), or None. Read only: 'S' is the radio's read request."""
+def read_block(link, addr: int, first: bool, timeout: float = 1.0, size: int = 0x40,
+               why: list | None = None) -> bytes | None:
+    """One block of size bytes (0x40 or 0x10), or None. Read only: 'S' is the radio's read request.
+    On None, `why` (if given) gets what did arrive (#246): the ACK, the head and how many data
+    bytes, so a short block is told apart from a missing one."""
+    def fail(m):
+        if why is not None:
+            why.append(m)
+        return None
+
     link.clone_write(bytes([0x53, addr >> 8, addr & 0xFF, size]))
-    if not first and link.clone_read(1, timeout) != ACK:
-        return None
+    if not first:
+        ack = link.clone_read(1, timeout)
+        if ack != ACK:
+            return fail(f"ACK vor dem Block: {ack.hex() or 'keins'}{_rest(link, ack)}")
+    want = bytes([0x58, addr >> 8, addr & 0xFF, size])
     head = link.clone_read(4, timeout)
-    if head != bytes([0x58, addr >> 8, addr & 0xFF, size]):
-        return None
+    if head != want:
+        return fail(f"Kopf {head.hex() or '-'} statt {want.hex()}{_rest(link, head[:1] or ACK)}")
     data = link.clone_read(size, timeout)
     if len(data) != size:
-        return None
+        return fail(f"Kopf ok, Daten {len(data)} von {size} Bytes")
     link.clone_write(ACK)
     time.sleep(BLOCK_PAUSE_S)
     return data
@@ -237,12 +248,19 @@ def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float 
         model, idb = _handshake(link, step, retry_s)
         first = True
 
+        times = []
+
         def blk(addr, size=0x40):
             nonlocal first
-            b = read_block(link, addr, first, size=size)
+            why, t0 = [], time.monotonic()
+            b = read_block(link, addr, first, size=size, why=why)
+            dt = time.monotonic() - t0
             first = False
             if b is None:
-                raise CloneError(f"Block {addr:04x} nicht gelesen")
+                slow = f", langsamster Block bisher {max(times):.2f} s" if times else ""
+                raise CloneError(f"Block {addr:04x} nicht gelesen ({'; '.join(why) or 'unbekannt'}; "
+                                 f"nach {dt:.2f} s, {len(times)} Blöcke davor{slow})")
+            times.append(dt)
             return b
 
         blk(0x1E80)                                    # discarded
@@ -261,6 +279,7 @@ def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float 
             for a in range(0x1FC0, AUX[1], 0x10):
                 data += blk(a, 0x10)
         progress(total, total)
+        step(f"{len(times)} Blöcke in {sum(times):.1f} s, langsamster {max(times):.2f} s")
         if len(data) != IMAGE_SIZE:
             raise CloneError(f"Abbild hat {len(data)} statt {IMAGE_SIZE} Bytes")
         import hashlib
