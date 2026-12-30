@@ -116,7 +116,7 @@ class TxTests(unittest.TestCase):
         src = (ROOT / "firmware/borg-node/main/main.c").read_text()
         i = src.index('ptt_release("watchdog", &keyed);')
         self.assertIn("locked = true;", src[i:i + 80])
-        self.assertIn('if (!*keyed && !locked && !s_clone)', src),
+        self.assertIn('if (!*keyed && !locked && !s_clone)', src)
 
     def test_voice_chunks_are_played_in_number_order(self):
         # #23: POSTs overtake each other; the host must play them by number, not by arrival
@@ -129,9 +129,49 @@ class TxTests(unittest.TestCase):
             got = [array.array("h", c)[0] for c in self.tx._audio]
         self.assertEqual(got, [100, 101, 102, 103, 104, 105])
         self.assertEqual(self.tx.reordered, 2)
-        self.assertTrue(self.tx.voice(chunk(1), press=7, seq=1))          # late duplicate: dropped
+        self.assertTrue(self.tx.voice(chunk(1), press=7, seq=1))          # late: dropped
         self.assertEqual(self.tx.late, 1)
+
+    def test_first_block_overtaken_is_not_lost(self):
+        # review #218: the numbering starts at 0 even when block 1 arrives first
+        def chunk(v):
+            return array.array("h", [v] * 480).tobytes()
+        for s in (1, 0, 2):
+            self.tx.voice(chunk(10 + s), press=11, seq=s)
+        with self.tx._lock:
+            got = [array.array("h", c)[0] for c in self.tx._audio]
+        self.assertEqual(got, [10, 11, 12])
+        self.assertEqual((self.tx.late, self.tx.lost), (0, 0))
+        self.tx.voice(chunk(5), press=11, seq=5)
+        self.tx.voice(chunk(5), press=11, seq=5)                           # a duplicate
+        self.assertEqual(self.tx.duplicates, 1)
         self.assertIn('&seq=', M.PAGE)
+
+    def test_release_plays_out_the_buffer_for_at_most_tail_s(self):
+        # operator 2026-12-30 (#23): the last syllable is not cut, but at most TAIL_S after release
+        def chunk(s):
+            return array.array("h", [300] * 480).tobytes()
+        n = int(0.6 * T.RATE / 480)                     # 0.6 s queued, more than TAIL_S
+        for s in range(n):
+            self.tx.voice(chunk(s), press=12, seq=s)
+        time.sleep(T.KEYUP_S + 0.05)
+        t0 = time.monotonic()
+        self.tx.stop(press=12)
+        self.assertTrue(wait_idle(self.tx))
+        took = time.monotonic() - t0
+        self.assertGreater(took, 0.1)                    # it played on after release
+        self.assertLess(took, T.TAIL_S + 0.15)           # but not past TAIL_S
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+        self.assertFalse(self.tx.voice(chunk(0), press=12, seq=n))   # nothing new for that press
+
+    def test_abort_still_releases_at_once(self):
+        for s in range(30):
+            self.tx.voice(array.array("h", [300] * 480).tobytes(), press=13, seq=s)
+        time.sleep(T.KEYUP_S + 0.05)
+        t0 = time.monotonic()
+        self.tx.abort("test")
+        self.assertTrue(wait_idle(self.tx))
+        self.assertLess(time.monotonic() - t0, 0.1)
 
     def test_a_lost_chunk_does_not_stall_the_voice(self):
         def chunk(v):
@@ -142,7 +182,11 @@ class TxTests(unittest.TestCase):
         with self.tx._lock:
             got = [array.array("h", c)[0] for c in self.tx._audio]
         self.assertEqual(got, [0] + list(range(2, 2 + T.REORDER_MAX + 1)))
-        self.assertEqual(self.tx.lost, 1)
+        self.assertEqual(self.tx.lost, 1)                   # one block given up
+        self.tx.voice(chunk(99), press=8, seq=2 + T.REORDER_MAX + 3)       # behind a new gap
+        self.tx.abort("test")
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.tx.unplayed, 1)
 
     def test_playing_waits_for_the_jitter_buffer(self):
         # one short chunk alone must not play; it waits until PRIME_S is queued
@@ -153,9 +197,16 @@ class TxTests(unittest.TestCase):
         n = int(T.PRIME_S * T.RATE / 480) + 1
         for s in range(1, n + 1):
             self.tx.voice(array.array("h", [500] * 480).tobytes(), press=9, seq=s)
-        time.sleep(0.1)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            with self.tx._lock:
+                if not self.tx._audio:
+                    break
+            time.sleep(0.01)
         with self.tx._lock:
-            self.assertLess(len(self.tx._audio), n + 1)
+            self.assertEqual(len(self.tx._audio), 0)         # the full buffer played
+        time.sleep(0.05)
+        self.assertEqual(self.tx.underruns, 1)               # then it ran dry once
 
     def test_voice_ends_when_the_browser_goes_silent(self):
         self.assertTrue(self.tx.voice(bytes(1920), press=1))
