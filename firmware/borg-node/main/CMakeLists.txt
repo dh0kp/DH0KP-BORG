@@ -8,7 +8,7 @@ set(extra "")
 if(target STREQUAL "esp32s3")
     set(extra usb usb_host_uac)
 endif()
-idf_component_register(SRCS "main.c" "wifi.c" "usb.c" "netctl.c" "audio.c"
+idf_component_register(SRCS "main.c" "wifi.c" "usb.c" "netctl.c" "audio.c" "conframe.c"
                        EMBED_TXTFILES "ota_pubkey.pem"
                        PRIV_REQUIRES esp_partition spi_flash esp_app_format esp_timer esp_driver_uart esp_driver_gpio
                                     esp_wifi esp_netif esp_event nvs_flash lwip mbedtls app_update esp_ringbuf ${extra})

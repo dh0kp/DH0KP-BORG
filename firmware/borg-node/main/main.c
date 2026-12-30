@@ -49,6 +49,7 @@
 #include "usb.h"
 #include "wifi.h"
 #include "netctl.h"
+#include "conframe.h"
 #include "audio.h"
 #include "esp_ota_ops.h"
 #include "freertos/queue.h"
@@ -64,7 +65,7 @@
 #define PTT_WATCHDOG_MS 1000
 #define PTT_NOSIGNAL_MS 25000   /* net keying without signal; the host ends after 20 s first (#23) */
 #define PTT_MAX_MS 185000      /* operator 2026-12-29 (#23): speak at least 1 min; host ends at 180 s */
-#define PTT_TICK_MS 20
+#define PTT_TICK_MS 10          /* one FreeRTOS tick (100 Hz); the console poll for USB frames */
 #define CON_UART UART_NUM_0
 
 /* One BORG line: on the console and, when Wi-Fi is up, as signed UDP telemetry (#22). */
@@ -118,6 +119,10 @@ static bool rxd_start(void)
 }
 
 static volatile bool s_keyed;               /* mirror of keyed in ptt_task, for other tasks */
+/* Which path keyed the running transmission (ADR-0019 amendment 3): one path per keying. */
+enum { PATH_TEXT, PATH_NET, PATH_USB };
+static volatile int s_path = PATH_TEXT;
+bool ptt_audio_from_net(void) { return s_keyed && s_path == PATH_NET; }
 static QueueHandle_t s_netq;                 /* 'K', 'U', 'L' from the Wi-Fi control channel */
 
 /* Clone mode (#6): the radio's data input shares BLAU with PTT. For a clone handshake the PTT
@@ -222,68 +227,114 @@ static void ptt_key(bool *keyed, bool locked, int64_t now, int64_t *since, int64
     *last_k = now;
 }
 
+/* State of the PTT task that the console reader's handler works on (same task, no lock). */
+typedef struct {
+    bool keyed, locked;
+    int64_t last_k, since;
+    cf_seqgate gate;
+    int16_t prev;                      /* last 16 kHz sample, for the upsampler */
+    uint32_t usb_samples;
+} ptt_state;
+
+static void con_line(ptt_state *p, const char *line, int64_t now)
+{
+    if (strcmp(line, "PTT K") == 0) {
+        if (!p->keyed) {
+            s_path = PATH_TEXT;            /* serial PTT: the host plays its own audio */
+        }
+        ptt_key(&p->keyed, p->locked, now, &p->since, &p->last_k, "usb");
+    } else if (strcmp(line, "PTT U") == 0) {
+        ptt_release("host", &p->keyed);
+        p->locked = false;
+        cf_seq_reset(&p->gate);
+    } else if (strncmp(line, "PROV ", 5) == 0) {
+        /* PROV writes or erases NVS and restarts: release first and stay locked,
+           so a slow flash erase never holds a keyed PTT past the watchdog (#130). */
+        ptt_release("prov", &p->keyed);
+        p->locked = true;
+        wifi_console_line(line);   /* USB console only (N5); answered there */
+    }
+}
+
+/* Every text line and good frame from the console (ADR-0019 amendment 3). */
+static void con_event(void *ctx, const cf_reader *r)
+{
+    ptt_state *p = ctx;
+    int64_t now = esp_timer_get_time() / 1000;
+    if (r->type == 0) {
+        con_line(p, r->line, now);
+        return;
+    }
+    if (!cf_seq_accept(&p->gate, r->seq)) {
+        return;                            /* duplicate or late, counted in the gate */
+    }
+    if (r->type == 'U') {                  /* a release works on every path */
+        ptt_release("host", &p->keyed);
+        p->locked = false;
+        cf_seq_reset(&p->gate);
+        p->prev = 0;
+    } else if (r->type == 'K') {
+        if (p->keyed && s_path != PATH_USB) {
+            return;                        /* keyed over another path: one path per keying */
+        }
+        if (!p->keyed) {
+            s_path = PATH_USB;
+            s_signal_ms = (uint32_t)now;   /* the pause counts from keying */
+        }
+        ptt_key(&p->keyed, p->locked, now, &p->since, &p->last_k, "usbf");
+    } else if (r->type == 'T' && p->keyed && s_path == PATH_USB) {
+        static int16_t up[3 * CF_MAX_SAMPLES];
+        for (int i = 0; i < r->samples; i++) {
+            if (r->pcm[i] >= SIGNAL_MIN || r->pcm[i] <= -SIGNAL_MIN) {
+                ptt_signal();
+                break;
+            }
+        }
+        cf_upsample3(r->pcm, r->samples, &p->prev, up);
+        audio_tx_pcm(up, 3 * r->samples);  /* plays only while keyed (audio.c) */
+        p->usb_samples += r->samples;
+    }
+}
+
 static void ptt_task(void *arg)
 {
-    bool by_net = false;               /* the running transmission was keyed over Wi-Fi */
     int64_t clone_last = 0;
     (void)arg;
-    bool keyed = false, locked = false;
-    int64_t last_k = 0, since = 0;
-    char line[300];
-    size_t len = 0;
+    static ptt_state st;
+    static cf_reader rd;
+    cf_init(&rd, con_event, &st);
     for (;;) {
-        uint8_t c;
-        while (uart_read_bytes(CON_UART, &c, 1, 0) == 1) {
-            if (c != '\n' && c != '\r') {
-                if (len < sizeof line - 1) {
-                    line[len++] = (char)c;
-                } else {
-                    len = sizeof line;            /* too long: discard until newline */
-                }
-                continue;
-            }
-            if (len >= sizeof line) {
-                len = 0;
-                continue;
-            }
-            line[len] = 0;
-            len = 0;
-            int64_t now = esp_timer_get_time() / 1000;
-            if (strcmp(line, "PTT K") == 0) {
-                if (!keyed) {
-                    by_net = false;            /* serial PTT: the host plays its own audio */
-                }
-                ptt_key(&keyed, locked, now, &since, &last_k, "usb");
-            } else if (strcmp(line, "PTT U") == 0) {
-                ptt_release("host", &keyed);
-                locked = false;
-            } else if (strncmp(line, "PROV ", 5) == 0) {
-                /* PROV writes or erases NVS and restarts: release first and stay locked,
-                   so a slow flash erase never holds a keyed PTT past the watchdog (#130). */
-                ptt_release("prov", &keyed);
-                locked = true;
-                wifi_console_line(line);   /* USB console only (N5); answered there */
-            }
+        static uint8_t rb[512];
+        int got, polled = 0;
+        while ((got = uart_read_bytes(CON_UART, rb, sizeof rb, 0)) > 0) {
+            cf_feed(&rd, rb, got, esp_timer_get_time() / 1000);
+            polled += got;
+        }
+        if (polled == 0) {
+            cf_idle(&rd, esp_timer_get_time() / 1000);   /* a quiet poll: cut a broken frame */
         }
         char nc;
         while (xQueueReceive(s_netq, &nc, 0) == pdTRUE) {
             int64_t t = esp_timer_get_time() / 1000;
             if (nc == 'K') {
-                if (!keyed) {
-                    by_net = true;
+                if (st.keyed && s_path == PATH_USB) {
+                    continue;                  /* keyed over USB frames: one path per keying */
+                }
+                if (!st.keyed) {
+                    s_path = PATH_NET;
                     s_signal_ms = (uint32_t)t; /* the pause counts from keying */
                 }
-                ptt_key(&keyed, locked, t, &since, &last_k, "net");
+                ptt_key(&st.keyed, st.locked, t, &st.since, &st.last_k, "net");
             } else if (nc == 'U') {
-                ptt_release("net", &keyed);
-                locked = false;
+                ptt_release("net", &st.keyed);
+                st.locked = false;
             } else if (nc == 'R') {
-                ptt_release("link", &keyed);
+                ptt_release("link", &st.keyed);
             } else if (nc == 'L') {
-                ptt_release("lock", &keyed);
-                locked = true;
+                ptt_release("lock", &st.keyed);
+                st.locked = true;
             } else if (nc == 'C' && !s_clone) {
-                ptt_release("clone", &keyed);
+                ptt_release("clone", &st.keyed);
                 s_clone_tx = s_clone_rx = 0;
                 clone_attach();
                 clone_last = t;
@@ -315,17 +366,21 @@ static void ptt_task(void *arg)
             clone_detach("idle");
         }
         int64_t now = esp_timer_get_time() / 1000;
-        if (keyed && now - last_k > PTT_WATCHDOG_MS) {
+        if (st.keyed && now - st.last_k > PTT_WATCHDOG_MS) {
             /* latched like max/nosignal (#23): a K arriving after a network gap must not key
                again; only U over the net or PTT U on USB unlocks it */
-            ptt_release("watchdog", &keyed);
-            locked = true;
-        } else if (keyed && now - since > PTT_MAX_MS) {
-            ptt_release("max", &keyed);
-            locked = true;
-        } else if (keyed && by_net && (uint32_t)now - s_signal_ms > PTT_NOSIGNAL_MS) {
-            ptt_release("nosignal", &keyed);
-            locked = true;
+            ptt_release("watchdog", &st.keyed);
+            st.locked = true;
+        } else if (st.keyed && now - st.since > PTT_MAX_MS) {
+            ptt_release("max", &st.keyed);
+            st.locked = true;
+        } else if (st.keyed && s_path != PATH_TEXT && (uint32_t)now - s_signal_ms > PTT_NOSIGNAL_MS) {
+            ptt_release("nosignal", &st.keyed);
+            st.locked = true;
+        }
+        if (!st.keyed) {
+            cf_seq_reset(&st.gate);            /* every release is a reset point for seq */
+            st.prev = 0;
         }
         vTaskDelay(pdMS_TO_TICKS(PTT_TICK_MS));
     }
@@ -338,7 +393,7 @@ static bool ptt_start(void)
     s_netq = xQueueCreate(16, 1);
     s_cloneq = xQueueCreate(4, sizeof(clone_tx_t));
     return s_netq != NULL && s_cloneq != NULL && gpio_config(&s_ptt_io) == ESP_OK && gpio_set_level(PTT_GPIO, 1) == ESP_OK &&
-           uart_driver_install(CON_UART, 256, 0, 0, NULL, 0) == ESP_OK &&
+           uart_driver_install(CON_UART, 8192, 0, 0, NULL, 0) == ESP_OK &&   /* about 85 ms of frames */
            xTaskCreate(ptt_task, "ptt", 6144, NULL, 10, NULL) == pdPASS;
 }
 

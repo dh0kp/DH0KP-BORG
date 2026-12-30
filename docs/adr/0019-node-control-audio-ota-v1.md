@@ -98,7 +98,7 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
   - Audio frames are sent only at 921 600 baud. At 115 200 only the text lines of ADR-0014 are used, so PTT works over USB but audio stays on Wi-Fi.
 
 ### Opening the console
-- On many ESP32 boards DTR and RTS drive EN and IO0 (auto reset). Linux raises both when a tty is opened, before the program can clear them. So opening the console can reset the node; for BORG-01 this is not checked.
+- On many ESP32 boards DTR and RTS drive EN and IO0 (auto reset). Linux raises both when a tty is opened, before the program can clear them. So opening the console can reset the node; on BORG-01 (CH343 bridge) it does, as seen at the bench on 29.12.2026 (`tools/node_provision.py` waits for the boot for that reason).
 - A reset is safe: boot leaves PTT released (ADR-0014). But it ends a Wi-Fi session and any transmission.
 - The host clears DTR and RTS right after opening, as `SerialLink` does today. It opens the console once when the monitor starts, not for each press.
 - Its 2-s check passes only if no new boot (`BORG BOOT`, or a new `boot=` in the telemetry) follows the opening, so a check that reset the node is never taken as a working path. If the check saw such a boot, the host checks once more 5 s later on the console it keeps open, without opening it again; a second failure leaves Wi-Fi in use until the monitor restarts.
@@ -128,6 +128,7 @@ The node reads the console with four states:
 - **HUNT:** entered on a wrong second sync byte, an unknown version or type, `n` out of range, or a CRC error. The frame is dropped and counted (`crc_err`, `bad_frame`).
   - In HUNT **no text line is accepted**. The node discards bytes until it finds `0xA5 0x5A` and tries a frame from there, starting at the byte after the old sync. Bytes are not skipped by the bad `n`.
   - HUNT also ends after 20 ms without a byte on the line (UART idle): the state returns to LINE.
+  - **How the node measures the 20 ms:** it polls the console every 10 ms (one FreeRTOS tick). The 20 ms check runs only on a poll that finds no byte, against the time of the last poll that found bytes. A poll that comes late and finds bytes in the UART buffer is no gap, because the bytes arrived in time and the task was late. The Python reference (`borg.node.usbframe.FrameParser.feed`) does the same: an empty read is the quiet poll.
   - While the host sends frames it sends **K and U only as frames, never as text**, so a lost text line cannot hide in audio.
 - A wrongly accepted frame needs the sync, a valid header and a matching CRC-32, about 2^-32 per try. Even then a `K` keys only a node that is not locked (watchdog, max and nosignal still lock until U). The watchdog releases 1 s after the last good `K` in any case.
 

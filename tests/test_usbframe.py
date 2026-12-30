@@ -76,21 +76,32 @@ class Parser(unittest.TestCase):
     def test_idle_ends_hunt_and_cuts_a_partial_frame(self):
         f = U.pack(b"T", 0, pcm(100))
         self.p.feed(f[:50], 0.0)                                # cable pulled mid-frame
-        ev = self.p.feed(b"PTT U\n", 0.0 + U.IDLE_S + 0.001)
+        self.p.feed(b"", U.IDLE_S + 0.001)                      # the poll that finds the line quiet
+        ev = self.p.feed(b"PTT U\n", U.IDLE_S + 0.002)
         self.assertEqual(self.p.cut_frame, 1)
         self.assertEqual(ev, [("text", "PTT U")])
         bad = bytearray(U.pack(b"K", 0))
         bad[-1] ^= 1
         self.p.feed(bytes(bad), 1.0)
         self.assertEqual(self.p.feed(b"PTT U\n", 1.0), [])     # in HUNT
-        self.assertEqual(self.p.feed(b"PTT U\n", 1.0 + U.IDLE_S + 0.001), [("text", "PTT U")])
+        self.p.feed(b"", 1.0 + U.IDLE_S + 0.001)
+        self.assertEqual(self.p.feed(b"PTT U\n", 1.0 + U.IDLE_S + 0.002), [("text", "PTT U")])
 
     def test_a_cut_text_line_does_not_swallow_the_next_frame(self):
         # review #225: "PTT" without a newline, then 20 ms quiet, then a frame
         self.p.feed(b"PTT", 0.0)
-        ev = self.p.feed(U.pack(b"U", 4), U.IDLE_S + 0.001)
+        self.p.feed(b"", U.IDLE_S + 0.001)
+        ev = self.p.feed(U.pack(b"U", 4), U.IDLE_S + 0.002)
         self.assertEqual(self.p.cut_line, 1)
         self.assertEqual(ev, [("frame", b"U", 4, b"")])
+
+    def test_a_late_poll_with_bytes_is_no_gap(self):
+        # the node polls every 10 ms; a poll delayed by 50 ms that finds the rest of a frame
+        # in the UART buffer must not cut it
+        f = U.pack(b"T", 0, pcm(100))
+        self.p.feed(f[:50], 0.0)
+        self.assertEqual(self.p.feed(f[50:], 0.05), [("frame", b"T", 0, pcm(100))])
+        self.assertEqual(self.p.cut_frame, 0)
 
     def test_random_garbage_never_yields_a_frame_or_crash(self):
         rnd = random.Random(1)

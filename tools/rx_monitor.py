@@ -582,6 +582,8 @@ def main(argv=None) -> int:
                     help="also run the RX chain (#9): energy squelch and segments on /status; "
                          "placeholder thresholds, not measured")
     ap.add_argument("--tx-serial", help="ESP32 console UART with the PTT firmware, e.g. /dev/ttyUSB0")
+    ap.add_argument("--tx-baud", type=int, choices=(115200, 921600), default=921600,
+                    help="console rate of --tx-serial: 921600 from firmware 0.7.0, 115200 before")
     ap.add_argument("--tx-device", help="ALSA playback device to the radio's mic, e.g. /dev/snd/pcmC1D0p")
     ap.add_argument("--tx-node", action="store_true",
                     help="with --node: PTT and TX audio over the signed Wi-Fi link to the node")
@@ -698,7 +700,7 @@ def main(argv=None) -> int:
         if a.tx_node:
             tx = radio_tx.Transmitter(link, nodelink.sink_factory(link))
         else:
-            tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial),
+            tx = radio_tx.Transmitter(radio_tx.SerialLink(a.tx_serial, baud=a.tx_baud),
                                       lambda: Playback(a.tx_device, radio_tx.RATE, 2))
 
         def _term(signum, frame):            # kill, systemd stop, Ctrl-C: release before exiting
