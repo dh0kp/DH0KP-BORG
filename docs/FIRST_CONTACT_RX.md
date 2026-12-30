@@ -103,3 +103,28 @@ Limits:
 - **Duplicates:** `record` leaves out an SWL entry whose call, band, mode and start minute are already in the logbook (as an entry of any kind, a QSO included) or earlier in the same transcript (`skip_duplicates=False` turns this off). RX events without a callsign are never merged.
 - **Command line:** `PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc 2026-12-27T18:30:00Z --freq-mhz 438.95 --mode FM (--text "…" | --stdin) [--dry-run]`. It prints the ids of the new entries. `--dry-run` prints `new` or `duplicate` (the same rule as storing), kind, call, confidence and note; it works on a read-only in-memory snapshot (`Logbook.snapshot`), so it never creates, migrates or changes the logbook file. A missing directory fails as it would when storing. A transcript may have at most 10,000 characters.
 - **Export only after a check:** `export-adif` leaves out SWL entries from transcripts (`source: asr`) until the operator has checked the callsign: `confirm-swl --id ID --operator NAME` (`Logbook.confirm_swl`). It reports how many were left out; `--include-unconfirmed-asr` exports them anyway. The check is kept in its own fields `call_checked_by` and `call_checked_at`: it is not a QSO confirmation, and the entry stays an SWL entry. A later correction of the callsign removes the check.
+
+## Exchange fields from a transcript (`borg.ear.exchange`, #20)
+
+`borg.ear.exchange.extract(transcript, mode=None)` reads report (RS/RST), Maidenhead locator and contest serial number from an ASR or CW transcript string, German or English. Stage A (ADR-0016): synthetic transcripts only, no audio, no ASR. Tests: `tests/test_ear_exchange.py`.
+
+Each result is an `ExchangeField` with `kind` (`report`, `serial`, `locator`, or `report_serial` when ambiguous), `status`, `value`, `alternatives`, and `evidence`: the character offsets and exact text of the words it was read from, plus the cue words in `cue`. There is no confidence value. The module imports only `re`, `dataclasses`, the callsign word table and the locator validator; it stores, logs and confirms nothing (#31).
+
+Rules (voluntary quality standard):
+- **Words.** Digits are tokens (`59`, `001`) or digit words as for callsigns (English, ICAO `niner`, German `null` … `neun`, `zwo`). Letters are ICAO/NATO spelling words with the ASR variants `alpha`, `juliet`, `xray`, `whisky`. The German spelling alphabet (`Anton`, `Berta`) is not in the repository and is not read, nor are tens words (`fifty-nine`, `neunundfünfzig`).
+- **Groups.** Digits next to each other without another word or punctuation between them form one group. `and`/`und` joins two single spoken digits (`five and nine`). A token is never split (`59001` stays five digits); spoken digits may be split anywhere.
+- **Report.** The first 2 (RS) or 3 (RST) digits of a group: R 1–5, S 1–9, T 1–9. `mode="phone"` allows only RS, `mode="cw"` only RST, `None` both. CW forms with N for 9 (`5NN`) count as RST in every mode. `59+20` gives 59; the plus part is not kept. The whole group must be used: the report alone, or the report and a serial of 1–4 digits greater than 0. So `69`, `0171 …` and long digit runs give nothing.
+- **Serial.** Only (a) the group right after a serial cue (`number`, `Nummer`, `Nr.`, `serial`, `Seriennummer`, optionally `is`/`ist` between), 1–4 digits greater than 0, leading zeros kept; or (b) the rest of a report group (`59 001`). A bare number is never a serial. `you are 59, 001`: the comma separates the serial from the report, so only the report is read.
+- **Locator.** A token (`JO40AB`) or a run of spelling words and digits that is exactly a locator (`Juliett Oscar vier null Alfa Bravo`). Every candidate goes through `borg.contest.locator.validate_locator`; nothing is completed.
+- **Status.**
+  - `read`: one reading, and something marks it: a report after a cue (`you are`, `report`, `Rapport`, `RST`, `UR`, `du bist`, …) or in CW form; a serial after its own cue or after a `read` report in the same group; a 6-character locator, or a 4-character one after `locator`/`QTH`/`grid`.
+  - `uncued`: one reading, but nothing says what it is; it may be another number.
+  - `ambiguous`: several readings of one group (`five nine nine` without a mode: RST 599, or RS 59 and serial 9). `value` is `None`, and `alternatives` lists `report=… serial=…` per reading. A cue does not resolve the split.
+- **Blocked contexts.** No field from a group right after `Kanal`/`channel`, `um`/`at`, `QRG`/`frequency`, `Telefon`/`phone`, `plus`/`minus`, `seit`, or right before a unit (`Uhr`, `UTC`, `MHz`, `kHz`, `W`, `km`, `dB`, `Minuten`, …). The same holds next to `point`/`Komma` or a decimal or time token (`145.500`, `14:30`). `Nummer` after `Telefon`, `Zimmer`, `Kanal`, … is no serial cue.
+
+Limits:
+- The blocked lists are short. A bare `145 500` is read as RST 145 with serial 500, `uncued`; `15 30` as RS 15 with serial 30. A caller must never treat `uncued` as `read`.
+- A report or locator in the same spelled run as a callsign (`… Bravo Charlie five nine`, `… Charlie Juliett Oscar four zero`) is not read. A word or punctuation must separate them (`you are`, `in`, a comma).
+- Only the CW cut number N=9 is read (`5NN`), not T=0 or A=1 (`TT1`).
+- Separately written locator parts (`JO 40 AB`) and bare letters are not read as a locator.
+- Recognition rate on real recordings is unmeasured (#20 acceptance). Nothing here is physical evidence.
