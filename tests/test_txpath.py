@@ -96,6 +96,57 @@ class CheckConsole(unittest.TestCase):
         self.assertIn("after a boot", why)
 
 
+    def test_a_boot_right_after_opening_is_not_cleared_away(self):
+        # review #229: lines that came before the first look still count
+        self.c.lines.append("BORG BOOT fw=0.7.1")
+        self.c.lines.append("BORG HB n=40 up_ms=2000 heap=1 rxd_bytes=0")   # a stale hb_n could match
+        self.clk.events[6.0] = lambda: self.c.lines.append("BORG HB n=41 up_ms=4000 heap=1 rxd_bytes=0")
+        ok, why = self.check()
+        self.assertTrue(ok, why)
+        self.assertGreaterEqual(self.clk.t, 5.0)          # passed only in the second look
+
+
+class SerialClose(unittest.TestCase):
+    def test_close_ends_the_reader_before_the_fd_number_is_free(self):
+        import os
+        from unittest import mock
+        from borg import radio_tx
+        master, slave = os.openpty()
+        try:
+            with mock.patch("fcntl.ioctl"):                  # a pty has no DTR/RTS lines
+                link = radio_tx.SerialLink(os.ttyname(slave), baud=921600)
+            fd = link.fd
+            self.assertTrue(link.close())                    # reader gone within the timeout
+            self.assertFalse(link.alive)
+            with self.assertRaises(OSError):
+                os.fstat(fd)                                 # closed by the reader itself
+            with self.assertRaises(OSError):
+                link.write_raw(b"x")
+        finally:
+            os.close(master)
+            os.close(slave)
+
+
+class UsbPathInMonitor(unittest.TestCase):
+    def test_a_failing_check_gives_the_console_back_and_keeps_wifi(self):
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("rx_monitor_t", ROOT / "tools/rx_monitor.py")
+        mon = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mon)
+        con = mock.Mock(baud=921600)
+        with mock.patch.object(mon.radio_tx, "SerialLink", return_value=con), \
+                mock.patch.object(mon.txpath, "check_console", return_value=(False, "no heartbeat")):
+            self.assertIsNone(mon._usb_path("/dev/null", Finder()))
+        con.close.assert_called_once()
+        with mock.patch.object(mon.radio_tx, "SerialLink", return_value=con), \
+                mock.patch.object(mon.txpath, "check_console", return_value=(True, "ok")):
+            usb = mon._usb_path("/dev/null", Finder())
+        self.assertIsInstance(usb, mon.usbframe.UsbLink)
+        with mock.patch.object(mon.radio_tx, "SerialLink", side_effect=OSError("busy")):
+            self.assertIsNone(mon._usb_path("/dev/null", Finder()))
+
+
 class Link:
     def __init__(self, name, alive=True):
         self.name, self.alive, self.sent, self.audio = name, alive, [], []

@@ -8,6 +8,7 @@ transmission over USB while that console is alive, else over Wi-Fi. It never cha
 inside a transmission, and it sends every release on both paths."""
 
 import re
+import threading
 import time
 
 HB_RE = re.compile(r"BORG HB n=(\d+) ")
@@ -16,10 +17,13 @@ RETRY_S = 5.0        # a second look after a boot that the opening caused, witho
 HB_SLACK = 2         # console and Wi-Fi heartbeat numbers may differ by a line in flight
 
 
-def _window(serial, finder, check_s, clock, sleep):
-    """(ok, reason) for one look at the console lines that arrive within check_s."""
-    serial.lines.clear()
-    boots = finder.boots
+def _window(serial, finder, check_s, clock, sleep, boots, fresh):
+    """(ok, reason) for one look at the console lines within check_s.
+
+    The first look keeps the lines since opening (a BORG BOOT right after it counts);
+    the second one starts empty, after the 5 s pause."""
+    if fresh:
+        serial.lines.clear()
     end = clock() + check_s
     while clock() < end:
         lines = list(serial.lines)
@@ -41,11 +45,11 @@ def check_console(serial, finder, check_s=CHECK_S, retry_s=RETRY_S, clock=time.m
     """(ok, reason). Only at 921 600 baud; a check that saw a boot is repeated once after retry_s."""
     if getattr(serial, "baud", None) != 921600:
         return False, "console not at 921600 baud: frames need firmware 0.7.0 or later"
-    ok, why = _window(serial, finder, check_s, clock, sleep)
+    ok, why = _window(serial, finder, check_s, clock, sleep, finder.boots, fresh=False)
     if ok or why != "boot":
         return ok, why
     sleep(retry_s)                     # the opening reset the node: look again on the same console
-    ok, why = _window(serial, finder, check_s, clock, sleep)
+    ok, why = _window(serial, finder, check_s, clock, sleep, finder.boots, fresh=True)
     return ok, why if ok else f"after a boot at opening: {why}"
 
 
@@ -58,6 +62,7 @@ class PathLink:
     def __init__(self, wifi, usb=None):
         self.wifi, self.usb = wifi, usb
         self._active = None
+        self._lock = threading.Lock()      # the send thread and abort() both use _active
 
     def _pick(self):
         return self.usb if self.usb is not None and self.usb.alive else self.wifi
@@ -75,21 +80,24 @@ class PathLink:
     def ptt_confirmed(self):
         return getattr(self._active or self._pick(), "ptt_confirmed", None)
 
+    def _fix(self):
+        with self._lock:
+            if self._active is None:
+                self._active = self._pick()
+            return self._active
+
     def _session(self):
-        if self._active is None:
-            self._active = self._pick()
-        self._active._session()
+        self._fix()._session()
 
     def send(self, line: str):
         if line == "PTT K":
-            if self._active is None:
-                self._active = self._pick()
-            self._active.send(line)
+            self._fix().send(line)
             return
         if line != "PTT U":
             raise ValueError(f"PathLink sends only PTT K and PTT U, not {line!r}")
-        first = self._active or self._pick()
-        self._active = None
+        with self._lock:
+            first = self._active or self._pick()
+            self._active = None
         other = self.wifi if first is self.usb else self.usb
         try:
             first.send(line)
