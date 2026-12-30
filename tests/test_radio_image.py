@@ -260,6 +260,60 @@ class AmbiguityTests(unittest.TestCase):
                 self.assertEqual(radio_image_cli.main([str(f), "--diff", str(f), "--bytes", "--magic", "00"]), 2)
 
 
+class SequenceTests(unittest.TestCase):
+    """#252 test window: a row of images read in order, one change per step, compared bit by bit."""
+
+    def _img(self, **pokes):
+        img = bytearray(blank())
+        for off, v in pokes.items():
+            img[int(off[1:])] = v
+        return bytes(img)
+
+    def test_bits_and_addresses(self):
+        a, b = blank(), self._img(o3860=0x05, o3879=0x80)
+        ch = radio_image.bit_changes(a, b)
+        self.assertEqual([(c["offset"], c["address"], c["address_hex"]) for c in ch],
+                         [(3860, 0x0F0C, "0x0F0C"), (3879, 0x0F1F, "0x0F1F")])
+        self.assertEqual((ch[0]["old"], ch[0]["new"], ch[0]["bits"]), ("11111111", "00000101", [7, 6, 5, 4, 3, 1]))
+        self.assertEqual(ch[1]["bits"], [7, 6, 5, 4, 3, 2, 1, 0][1:])      # 0xff -> 0x80: bits 6..0
+        aux = radio_clone.IMAGE_SIZE - 1
+        self.assertEqual(radio_image.bit_changes(a, self._img(**{f"o{aux}": 0}))[0]["address"], 0x1FFF)
+        self.assertIsNone(radio_image.bit_changes(a, self._img(o0=0x00))[0]["address"])   # inside the ident
+
+    def test_sequence_steps_and_undo(self):
+        base = blank()
+        one = self._img(o3879=0x7F)
+        two = self._img(o3879=0x7F, o3900=0x00)
+        r = radio_image.sequence([("0.img", base), ("1.img", one), ("2.img", two), ("3.img", base)])
+        self.assertEqual(r["schema"], "borg.radio-image.sequence.v1")
+        self.assertEqual([s["bytes_changed"] for s in r["steps"]], [1, 1, 2])
+        self.assertEqual(r["steps"][1]["changes"][0]["offset"], 3900)       # only what changed in this step
+        self.assertEqual([s["equals_earlier"] for s in r["steps"]], [None, None, "0.img"])
+        self.assertEqual(json.loads(json.dumps(r)), r)
+
+    def test_sequence_needs_two_valid_images(self):
+        with self.assertRaises(radio_image.ImageError):
+            radio_image.sequence([("0.img", blank())])
+        with self.assertRaises(radio_image.ImageError):
+            radio_image.sequence([("0.img", blank()), ("1.img", b"short")])
+
+    def test_cli_sequence(self):
+        with tempfile.TemporaryDirectory() as t:
+            fs = []
+            for k, img in enumerate((blank(), self._img(o3879=0x7F), blank())):
+                f = pathlib.Path(t) / f"{k}.img"
+                f.write_bytes(img)
+                fs.append(str(f))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(radio_image_cli.main([fs[0], "--sequence", *fs[1:]]), 0)
+            res = json.loads(out.getvalue())
+            self.assertEqual(res["steps"][1]["equals_earlier"], "0.img")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(radio_image_cli.main([fs[0], "--sequence", fs[1], "--model", "UV-5R"]), 2)
+
+
 class DiffTests(unittest.TestCase):
     """#207 A: compare two images offline, read only."""
 

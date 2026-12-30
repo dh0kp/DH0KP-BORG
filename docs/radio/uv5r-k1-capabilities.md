@@ -63,6 +63,24 @@ The unit answered the `UV5R_MODEL_291` magic. Whether it also answers `UV5R_MODE
 
 A firmware string alone proves neither a third RF stage nor separate PTTs nor extra TX ranges (#252).
 
+### Test window: one change per step (#252)
+`tools/radio_image.py FIRST.img --sequence NEXT.img …` compares images in the order they were read. It needs no CHIRP. For each step it reports:
+- every changed byte, with its offset, its radio address and old and new value as bits, MSB first;
+- the changed bit numbers (7 is the MSB, which is the first field in CHIRP's bitwise notation);
+- whether the image equals an earlier one, which shows a change was fully undone.
+
+The monitor names its images with a UTC timestamp, so sorting the file names gives the read order. The images stay on the host. Only addresses, bits and field names are published.
+
+Bench 30.12.2026 with `HN5RV011`:
+
+| Change | Result |
+|---|---|
+| none (a second read) | the same sha256, so the read is reproducible |
+| VFO A frequency −25 kHz | 2 bytes at 0x0F0C–0x0F0D, BCD digits 5–6 of `vfoa.freq` |
+| VFO A power HIGH → LOW (the menu offers two levels) | bit 7 of 0x0F1F, `vfoa.txpower`; `txpower3` unchanged |
+
+Each change, once undone, gave the original sha256 again.
+
 ## Clone mode side effects (sourced only)
 - CHIRP tells the user to switch the radio off, plug in the cable, switch on (volume possibly at 100 %) and tune to a channel without activity before download or upload (chirp-uv5r `get_prompts`). This implies that RX activity can disturb the clone; it does not say what the radio does with RX audio during clone.
 - An aborted upload made one UV-5RA (BFB-307) reboot with its previous settings (chirp-issue-5193, user report).
