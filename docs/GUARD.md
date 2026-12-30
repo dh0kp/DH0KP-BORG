@@ -71,4 +71,24 @@ Software is not enough. Every TX or actuator node additionally needs:
 - **F1** Call `tick()` on a fixed period of at most a quarter of the shortest time-out (e.g. ≤ 0.5 s at a 2 s link timeout), independent of network traffic. The output properties re-check inhibits and interlocks on every read, but time-outs and the link watchdog act only in `tick()`. H3 catches a hung tick loop in hardware.
 - **F2** `heartbeat()` checks the watchdog against the previous heartbeat before refreshing it, so a late heartbeat cannot hide a link loss.
 
-Open: mapping onto firmware (#22, #23), regulatory release conditions (#17), measured release times and the rotor's full-turn time (awaiting bench evidence).
+## Mapping onto the BORG-01 firmware (0.7.2, #22, #23)
+`src/borg/guard.py` is the reference model. The node does not run it: `firmware/borg-node/main/main.c` implements the TX part of it directly in its PTT task, and `src/borg/radio_tx.py` adds the host's limits. This table maps each guard concept onto the code as merged. `tests/test_guard_firmware_map.py` checks that every value here equals the constant in the code, so the table cannot drift. Software and build only: no release times were measured (H6 stays open).
+
+| Guard concept | Firmware or host | Constant | Value | Behaviour |
+|---|---|---|---:|---|
+| `tick()` period (F1) | node, PTT task | `PTT_TICK_MS` | 10 ms | One FreeRTOS tick. F1 holds: 10 ms ≤ ¼ of the 1000 ms watchdog. |
+| `link_timeout_s` | node | `PTT_WATCHDOG_MS` | 1000 ms | No K (text, frame or Wi-Fi `ptt_k`) for 1 s releases PTT and latches. |
+| Heartbeat while keyed | host | `KEEPALIVE_S` | 0.2 s | The host repeats K every 0.2 s, five times per watchdog period. |
+| Link loss | node | `'R'` from netctl | – | The Wi-Fi session ending releases PTT at once (`ptt_release("link")`), without waiting for the watchdog. |
+| `tx_timeout_s` | host | `VOICE_MAX_S` | 180 s | The host ends a transmission after 180 s and needs a new press. |
+| `tx_timeout_s` (fallback) | node | `PTT_MAX_MS` | 185000 ms | The node releases after 185 s and latches; behind the host and the radio TOT of 180 s (ADR-0014 amendment 4). |
+| No signal (no guard.py counterpart) | host | `NO_SIGNAL_S` | 20 s | Voice without signal for 20 s ends the transmission. |
+| No signal (fallback) | node | `PTT_NOSIGNAL_MS` | 25000 ms | Keyed over Wi-Fi or USB frames without signal for 25 s: release and latch. Not for the old serial PTT, whose audio the node does not see. |
+| `lockout_on_tx_timeout` | node | `locked` | on | Watchdog, maximum and no-signal latch: a later K does not key again. Only a release (Wi-Fi `ptt_u`, `U` frame, `PTT U`) unlocks. |
+| `INHIBITED` at boot or reset | node | `ptt_start()` | – | The level is set high (released, open drain) before the pin mode; boot leaves PTT released. |
+| `arm_timeout_s`, `authorize(local)` | – | – | – | **No counterpart.** The operator's press on the page is the GO for each transmission (ADR-0014 amendment 2026-12-29). The node has no arming state. |
+| HW inhibit (H2), HW time-out (H3) | – | – | – | **Not documented for BORG-01.** The software limits above do not replace them; they stay open in H6. |
+
+Classification (ADR-0016): the 1 s watchdog, the maximum and the no-signal limits are operator contract (ADR-0014 and its amendments). That the host acts before the node is a requirement derived by the lane. None of the values is a measurement.
+
+Open: regulatory release conditions (#17), measured release times and the rotor's full-turn time (awaiting bench evidence).
