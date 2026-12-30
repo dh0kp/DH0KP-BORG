@@ -49,6 +49,10 @@ MAGICS = (
 DUMMY_ADDR = 0x1E80          # read and discarded first (CHIRP _get_radio_firmware_version)
 VERSION_ADDR = 0x1EC0        # firmware version string block
 RETRY_S = 2.0                # pause before the next magic (CHIRP _ident_radio)
+# Time between clone mode on and the first magic (#6, bench 2026-12-30): outside clone mode BLAU
+# rests at the radio's 1.25 V (PTT/mic state); a USB cable holds the data line high for seconds
+# before CHIRP sends anything. Clone mode drives it high (0.7.5); 2 s give the radio that time.
+SETTLE_S = 2.0
 BLOCK_PAUSE_S = 0.05         # after each block ack (CHIRP _read_block)
 
 
@@ -124,7 +128,7 @@ def _leave(link, step):
     step(f"S3: {tx} von {sent} Bytes an den UART übergeben, {rx} Bytes vom Funkgerät{note}")
 
 
-def ident(link, want_version: bool = True, log=lambda m: None, settle: float = 0.3,
+def ident(link, want_version: bool = True, log=lambda m: None, settle: float = SETTLE_S,
           retry_s: float = RETRY_S) -> dict:
     """Clone handshake. dict(ok, model, ident, version, steps); the node leaves clone mode after."""
     steps = []
@@ -195,7 +199,7 @@ def _handshake(link, step, retry_s):
     raise CloneError("keine Antwort auf die Magic-Folgen (Kabel, Funkgerät aus, falsches Modell?)")
 
 
-def download(link, log=lambda m: None, settle: float = 0.3, retry_s: float = RETRY_S,
+def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float = RETRY_S,
              progress=lambda done, total: None) -> dict:
     """The radio's whole memory as CHIRP's raw image (8-byte ident + main + aux), read only.
 
