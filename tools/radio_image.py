@@ -24,16 +24,35 @@ def main(argv=None):
     p.add_argument("--model", help="CHIRP model name if the firmware string is not recognised")
     p.add_argument("--diff", type=pathlib.Path, metavar="NEW", help="compare with a second image")
     p.add_argument("--bytes", action="store_true", help="with --diff: changed byte ranges only (no CHIRP)")
+    p.add_argument("--magic", help="clone magic the radio answered (hex), narrows an ambiguous model (#252)")
+    p.add_argument("--candidates", action="store_true", help="list every CHIRP model that fits the image")
     a = p.parse_args(argv)
+    if a.candidates and a.diff:
+        print("radio_image: --candidates takes one image, not --diff", file=sys.stderr)
+        return 2
+    if a.magic and a.bytes:
+        print("radio_image: --magic has no effect with --bytes (no model is used)", file=sys.stderr)
+        return 2
     try:
-        if a.diff and a.bytes:
+        magic = bytes.fromhex(a.magic) if a.magic else None
+    except ValueError:
+        print("radio_image: --magic must be hex", file=sys.stderr)
+        return 2
+    try:
+        if a.candidates:
+            data = radio_image.read_file(a.image)
+            radio_image.check_image(data)
+            res = {"schema": "borg.radio-image.candidates.v1",
+                   "candidates": [{k: v for k, v in c.items() if k != "cls"}
+                                  for c in radio_image.candidates(data, magic=magic)]}
+        elif a.diff and a.bytes:
             old, new = (radio_image.read_file(x) for x in (a.image, a.diff))
             res = {"schema": "borg.radio-image.bytes.v1", "ranges": radio_image.byte_ranges(old, new)}
         elif a.diff:
-            res = radio_image.diff(radio_image.decode_file(a.image, model=a.model),
-                                   radio_image.decode_file(a.diff, model=a.model))
+            res = radio_image.diff(radio_image.decode_file(a.image, model=a.model, magic=magic),
+                                   radio_image.decode_file(a.diff, model=a.model, magic=magic))
         else:
-            res = radio_image.decode_file(a.image, model=a.model)
+            res = radio_image.decode_file(a.image, model=a.model, magic=magic)
     except (OSError, radio_image.ImageError, radio_image.ChirpMissing) as e:
         print(f"radio_image: {e}", file=sys.stderr)
         return 2

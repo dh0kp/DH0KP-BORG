@@ -87,21 +87,66 @@ def load_chirp():
                                  commit=_installed_commit())
 
 
-def _pick(classes, data: bytes, model):
+def _matches(classes, data: bytes) -> list:
+    """Every class whose own CHIRP match_model accepts the image; a failing class is no match."""
+    out = []
+    for c in classes:
+        try:
+            if c.match_model(data, "image.img"):
+                out.append(c)
+        except Exception:        # as chirp.directory.get_radio_by_image: a failing class is no match
+            continue
+    return out
+
+
+def _fw_field(data: bytes) -> bytes:
+    return data[FW_OFFSET:FW_OFFSET + FW_LEN]
+
+
+def candidates(data: bytes, chirp=None, magic: bytes | None = None) -> list:
+    """All CHIRP models that accept this image (#252), not only the first one CHIRP would take.
+
+    CHIRP's uv5r.model_match finds a model by *substring* in the firmware field, so one version
+    string can fit several models: HN5RV011 contains N5RV (UV-5R, BF-F8HP) and HN5RV01 (UV-82X3).
+    Per candidate: vendor, model, the basetype substrings found, the clone magics the class uses
+    (`_idents`) and, with `magic` (the one the radio answered), whether the class would send it."""
+    chirp = chirp or load_chirp()
+    fw = _fw_field(data)
+    out = []
+    for c in _matches(chirp.classes, data):
+        idents = [bytes(m) for m in getattr(c, "_idents", None) or []]
+        hits = sorted({b.decode("ascii", "replace") for b in getattr(c, "_basetype", None) or []
+                       if isinstance(b, (bytes, bytearray)) and bytes(b) in fw})
+        out.append({"vendor": c.VENDOR, "model": c.MODEL, "basetype_hits": hits,
+                    "idents": [m.hex() for m in idents],
+                    "handshake": None if magic is None or not idents else bytes(magic) in idents,
+                    "cls": c})
+    return out
+
+
+def _pick(classes, data: bytes, model, magic: bytes | None = None):
     if model is not None:
         for c in classes:
             if c.MODEL == model:
                 return c
         raise ImageError(f"CHIRP's {DRIVER} has no model {model!r} "
                          f"(known: {', '.join(sorted({c.MODEL for c in classes}))})")
-    for c in classes:
-        try:
-            if c.match_model(data, "image.img"):
-                return c
-        except Exception:        # as chirp.directory.get_radio_by_image: a failing class is no match
-            continue
-    raise ImageError("CHIRP recognises no UV-5R model in this image (firmware string unknown); "
-                     "give the model explicitly, e.g. --model UV-5R")
+    found = _matches(classes, data)
+    if not found:
+        raise ImageError("CHIRP recognises no UV-5R model in this image (firmware string unknown); "
+                         "give the model explicitly, e.g. --model UV-5R")
+    if len(found) > 1 and magic is not None:
+        # only classes that would send the magic the radio answered (#252); a class without
+        # `_idents` cannot be excluded this way and stays
+        narrowed = [c for c in found if not getattr(c, "_idents", None) or bytes(magic) in
+                    [bytes(m) for m in c._idents]]
+        if narrowed:
+            found = narrowed
+    if len(found) > 1:
+        raise ImageError("the firmware string fits several CHIRP models "
+                         f"({', '.join(c.MODEL for c in found)}); CHIRP would silently take the first. "
+                         "Give the model explicitly (--model), see #252")
+    return found[0]
 
 
 def _num(v):
@@ -125,11 +170,13 @@ def channel(mem) -> dict:
     }
 
 
-def decode(data: bytes, model=None, chirp=None) -> dict:
-    """Channel list of a UV-5R raw image, decoded by CHIRP. Raises ImageError or ChirpMissing."""
+def decode(data: bytes, model=None, chirp=None, magic: bytes | None = None) -> dict:
+    """Channel list of a UV-5R raw image, decoded by CHIRP. Raises ImageError or ChirpMissing.
+    Without `model`, the image must fit exactly one CHIRP model, after narrowing by `magic` (the
+    clone magic the radio answered) when given; an ambiguous image is refused (#252)."""
     facts = check_image(data)
     chirp = chirp or load_chirp()
-    cls = _pick(chirp.classes, data, model)
+    cls = _pick(chirp.classes, data, model, magic)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         radio = cls(chirp.MemoryMapBytes(bytes(data)))
@@ -151,8 +198,8 @@ def read_file(path) -> bytes:
     return p.read_bytes()
 
 
-def decode_file(path, model=None, chirp=None) -> dict:
-    return decode(read_file(path), model=model, chirp=chirp)
+def decode_file(path, model=None, chirp=None, magic: bytes | None = None) -> dict:
+    return decode(read_file(path), model=model, chirp=chirp, magic=magic)
 
 
 # --- diff of two images, read only (#207 A: diff / preview) -----------------------------------
