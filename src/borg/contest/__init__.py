@@ -8,4 +8,4 @@ contact and must never be submitted as real contacts.
 from .locator import LocatorError, distance_km, to_latlon, validate_locator  # noqa: F401
 from .profiles import PROFILES, Profile, get_profile  # noqa: F401
 from .engine import ContestResult, ScoredContact, Status, evaluate, metrics  # noqa: F401
-from .edi import SubmissionRefused, export_edi, edi_filename  # noqa: F401
+from .edi import EdiError, SubmissionRefused, export_edi, edi_filename, parse_edi  # noqa: F401
