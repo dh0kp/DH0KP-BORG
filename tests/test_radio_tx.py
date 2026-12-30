@@ -280,6 +280,20 @@ class TxTests(unittest.TestCase):
         self.assertIsNone(self.tx.mode)
         self.assertEqual(self.link.lines()[-1], "PTT U")
 
+    def test_a_late_release_of_an_earlier_press_does_not_end_the_current_one(self):
+        # review hint #218: stop(press) of an old press must not cut a newer transmission short
+        self.tx.voice(bytes(1920), press=7)
+        time.sleep(0.1)
+        self.tx.stop(press=6)                                    # stale, arrives late
+        time.sleep(0.1)
+        self.assertEqual(self.tx.mode, "voice")
+        with self.tx._lock:
+            self.assertIsNone(self.tx._drain_until)
+        self.assertFalse(self.tx.voice(bytes(1920), press=6))    # press 6 stays ended
+        self.tx.stop(press=7)
+        self.assertTrue(wait_idle(self.tx))
+        self.assertEqual(self.link.lines()[-1], "PTT U")
+
     def test_release_does_not_cut_a_tone_burst_but_abort_does(self):
         self.tx.start_tone(-20)
         self.tx.stop(press=1)
