@@ -156,9 +156,22 @@ def _leave(link, step):
     step(f"S3: {tx} von {sent} Bytes an den UART übergeben, {rx} Bytes vom Funkgerät{note}")
 
 
+def attempts_for(only: str | None) -> tuple:
+    """ATTEMPTS, or with `only` (a MAGICS name) just that magic, sent byte by byte with 10 ms gaps
+    as CHIRP's _do_ident does (#252: does the radio also answer another model's magic?)."""
+    if only is None:
+        return ATTEMPTS
+    for name, magic in MAGICS:
+        if name == only:
+            return ((name, magic, 10),)
+    raise ValueError(f"unknown magic {only!r} (known: {', '.join(n for n, _ in MAGICS)})")
+
+
 def ident(link, want_version: bool = True, log=lambda m: None, settle: float = SETTLE_S,
-          retry_s: float = RETRY_S) -> dict:
-    """Clone handshake. dict(ok, model, ident, version, steps); the node leaves clone mode after."""
+          retry_s: float = RETRY_S, only: str | None = None) -> dict:
+    """Clone handshake. dict(ok, model, ident, version, steps); the node leaves clone mode after.
+    `only`: try just this magic (a MAGICS name) instead of all ATTEMPTS."""
+    attempts = attempts_for(only)            # before clone mode: a bad name sends nothing
     steps = []
 
     def step(m):
@@ -168,7 +181,7 @@ def ident(link, want_version: bool = True, log=lambda m: None, settle: float = S
     _enter(link, step)
     time.sleep(settle)
     try:
-        for name, magic, gap in ATTEMPTS:
+        for name, magic, gap in attempts:
             link.clone_write(magic, gap_ms=gap)
             ack = link.clone_read(1, 1.0)
             step(f"{name}: magic {magic.hex()} -> {ack.hex() or 'keine Antwort'}{_rest(link, ack)}")
