@@ -85,3 +85,32 @@ All keys are the 32-byte node key provisioned over USB (ADR-0015), except the OT
 - **Diagnosis:** The host counts keepalives that leave later than 0.5 s (`k_gaps`, `max_k_gap_s` in `/tx/status`) and logs them as a host stall. A watchdog release with no host gap points to the network.
 - **Clone mode** reports `tx_bytes` (bytes the UART driver accepted) and `rx_bytes` (bytes received) when it ends (#6). `tx_bytes` > 0 does not prove the bytes reached GPIO17: in 0.6.9 the pin was cut from UART TX while the driver still accepted bytes. Only a level measurement or a loopback on the pin shows the output; `tx_bytes` = 0 does show that nothing was handed to the UART.
 - **k_gaps** counts per transmission (reset when one starts), so a hold test reads cleanly.
+
+## Amendment 3 (2026-12-30, proposed): TX audio over USB first, Wi-Fi as fallback (#23)
+
+- **Context:** The operator asked that the transmit signal use USB whenever the node is plugged into the station computer, and Wi-Fi only without USB. The aim is to stop the choppy and garbled transmissions over Wi-Fi seen on 29.12.2026. On 30.12.2026 the operator confirmed that BORG-01 is connected over USB to the station computer through the board's USB-UART bridge (the console, UART0). The native USB port stays the host port for the sound card.
+- **Transport:**
+  - The console UART0 runs at **921 600 baud 8N1** from the firmware that brings this amendment. The ROM boot messages keep 115 200 baud, and flashing is unchanged (esptool sets its own rate).
+  - The text lines `PTT K` and `PTT U` keep their meaning (ADR-0014).
+- **Audio frame, host → node, binary, little endian.** It never starts with an ASCII byte, so text lines and frames can share the line:
+
+| offset | size | field |
+|-------:|-----:|-------|
+| 0 | 2 | `0xA5 0x5A` (sync) |
+| 2 | 1 | version 1 |
+| 3 | 1 | type `T` |
+| 4 | 4 | seq (u32, strictly increasing since the node's boot; a lower seq is dropped) |
+| 8 | 2 | n = samples (u16, 1..320) |
+| 10 | 2n | PCM S16LE mono, **16 000 Hz** |
+| 10+2n | 2 | CRC-16/CCITT-FALSE over bytes 2..10+2n |
+
+  - 16 kHz mono S16 is 256 kbit/s. At 921 600 baud (about 92 kB/s) the frames use about 35 % of the line, leaving room for the 5 Hz `PTT K` keepalives and the node's log lines in the other direction.
+  - 16 kHz covers FM voice (about 3 kHz audio bandwidth) and the 1750 Hz tone with margin. The node upsamples to 48 kHz for the card (linear interpolation; a better filter is an optional improvement).
+  - No MAC: the console is a local wire, as for `PTT K` and provisioning (ADR-0015). A frame with a wrong CRC is dropped and counted.
+- **Same rules as `T` over Wi-Fi:** the node plays frames only while PTT is keyed. The watchdog (1 s without `PTT K`, latched until `PTT U`), `PTT_MAX_MS` and the no-signal release apply unchanged, whichever path keyed. One keying uses one path: while keyed over USB, Wi-Fi `T` is ignored, and the other way round.
+- **Host selection:**
+  - The monitor gets the node's console device with a lab allocation (JAR-JAR #15) and checks it: a `BORG HB` line, or the node's answer to a status line, within 2 s.
+  - If the check passes, PTT and TX audio go over USB, otherwise over Wi-Fi as today. The page shows the path in use.
+  - If USB fails during a transmission, the host does not switch paths in mid-transmission. The node's watchdog releases, and the next press uses the path that works.
+- **Not in this amendment:** RX audio over USB (radio → host). The R datagrams stay on Wi-Fi. The operator's complaint was about the transmit side.
+- **Stage:** A (code and tests). Bench checks need the lab allocation and are stage B with a dummy load or D with the TX release. Every keying still needs the single GO for each transmission (operator rule: every press is a GO).
