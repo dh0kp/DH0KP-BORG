@@ -7,9 +7,13 @@ GET /v0/snapshot       -> registry snapshot (borg.core.registry-snapshot 0.1)
 GET /v0/capabilities   -> discovery; query: interface, status, available=1
 GET /v0/gates          -> release-gate register (#17) and check() per gate
 GET /v0/upstream       -> upstream registry (#46), compact
+GET /v0/deck/modules   -> COMMAND DECK module manifest (borg.deck-modules 1, #49)
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
+The UI and the manifest use only relative URLs, so a reverse proxy may serve the
+core under a path prefix; it must strip the prefix and send a loopback Host
+header (docs/COMMAND_DECK.md). The Host check is not relaxed for a proxy.
 
 Only when the server is started with a NodeKeyring (borg.core.auth):
 POST /v0/nodes/register   -> signed envelope, body {"type": "register", "manifest": {...}}
@@ -39,6 +43,7 @@ from urllib.parse import parse_qs, urlsplit
 from borg import release_gates, upstream
 from borg.manifest import validate
 
+from . import deck
 from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
 from .registry import Health, Registry, RegistryError
 
@@ -118,6 +123,10 @@ class _Handler(BaseHTTPRequestHandler):
             return 200, _gates_view(self.server.gates_path)
         if url.path == "/v0/upstream":
             return _upstream_view(self.server.upstream_path)
+        if url.path == "/v0/deck/modules":
+            # ASSIMILATION is offline when its source cannot be read (same test as /v0/upstream).
+            offline = set() if _upstream_view(self.server.upstream_path)[0] == 200 else {"assimilation"}
+            return 200, deck.manifest(offline)
         reg: Registry = self.server.registry
         with self.server.lock:
             now = self.server.clock()

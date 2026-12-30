@@ -25,12 +25,13 @@ Open points:
 | `GET /v0/capabilities?interface=&status=&available=1` | Discovery |
 | `GET /v0/gates` | Release gates with `check()` per gate (#17), see docs/COMMAND_DECK.md |
 | `GET /v0/upstream` | Upstream registry, compact (#46), see docs/COMMAND_DECK.md |
+| `GET /v0/deck/modules` | COMMAND DECK module manifest (`borg.deck-modules` 1, #49), see docs/COMMAND_DECK.md |
 | `GET /ui/` | Read-only COMMAND DECK prototype (#49): only `index.html`, `deck.css` and `deck.js` |
 | `POST /v0/nodes/register` | Only with `--node-keys`: signed envelope, see below |
 | `POST /v0/nodes/heartbeat` | Only with `--node-keys`: signed envelope, see below |
 | Anything else | 404, or 405 for any other non-GET method/path (incl. HEAD/OPTIONS). Without a keyring every POST is 405 as before. |
 
-- **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421.
+- **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421. A reverse proxy must therefore set `Host` to the core's loopback address; see docs/COMMAND_DECK.md for the proxy configuration.
 - **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream and UI files do not touch the registry and are built without the lock.
 - **Headers:** every response carries a strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 

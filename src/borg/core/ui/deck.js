@@ -6,13 +6,18 @@
 // A feed whose last successful fetch is too old is STALE, a failed fetch is
 // DISCONNECTED; in both cases its values are removed instead of being shown
 // as current.
+// Every API path is relative to the page (served at <core root>/ui/), so the
+// deck works directly on the core and behind a reverse proxy with a path
+// prefix that maps <prefix>/ to the core root (docs/COMMAND_DECK.md).
 "use strict";
 
 (function () {
+  const API_BASE = "../"; // the core root, relative to this page
   const FEEDS = {
-    snapshot: { path: "/v0/snapshot", every: 2000, render: renderSnapshot, clear: ["modules", "caps", "problems"] },
-    gates: { path: "/v0/gates", every: 10000, render: renderGates, clear: ["gates"] },
-    upstream: { path: "/v0/upstream", every: 30000, render: renderUpstream, clear: ["upstream", "assim-summary"] },
+    snapshot: { path: "v0/snapshot", every: 2000, render: renderSnapshot, clear: ["modules", "caps", "problems"] },
+    gates: { path: "v0/gates", every: 10000, render: renderGates, clear: ["gates"] },
+    upstream: { path: "v0/upstream", every: 30000, render: renderUpstream, clear: ["upstream", "assim-summary"] },
+    catalog: { path: "v0/deck/modules", every: 30000, render: renderCatalog, clear: ["catalog"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -123,6 +128,19 @@
       (d.generated ? ", data of " + d.generated : "") + (probs ? ", " + probs + " validation problems" : "");
   }
 
+  function stateCls(st) { return st === "available" ? "ok" : st === "offline" ? "bad" : "muted"; }
+
+  function renderCatalog(d) {
+    clearEl("catalog");
+    for (const m of d.modules || []) {
+      const st = String(m.state);
+      $("catalog").appendChild(row([
+        cell(m.title), cell(st.toUpperCase(), stateCls(st)), cell(m.version),
+        cell(m.route), cell(m.sources), cell(m.role), cell((m.issues || []).map((i) => "#" + i)),
+      ]));
+    }
+  }
+
   // -- feeds --------------------------------------------------------------
   const state = {};
   for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
@@ -170,7 +188,7 @@
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const r = await fetch(f.path, { method: "GET", cache: "no-store", credentials: "same-origin",
+      const r = await fetch(API_BASE + f.path, { method: "GET", cache: "no-store", credentials: "same-origin",
                                       redirect: "error", signal: ctl.signal });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const data = await r.json();
@@ -189,7 +207,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog"].map((id) => $(id));
+  // Fragment per view; the manifest routes (ui/#nodes ...) point here.
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -215,9 +235,16 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
+
+  function fromHash() {
+    const i = HASHES.indexOf(location.hash);
+    if (i >= 0) select(i, false);
+  }
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
 
   for (const key of Object.keys(FEEDS)) {
     poll(key);

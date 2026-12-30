@@ -17,6 +17,9 @@ It needs no npm, no build step, no external fonts and no CDN.
 | NODES / SYSTEM (`1`) | `GET /v0/snapshot` every 2 s | modules with role and health (`OK`/`STALE`/`UNKNOWN`), capabilities with safety class, status, guard status and availability, and problems |
 | RELEASE GATES (`2`) | `GET /v0/gates` every 10 s | every mode × purpose gate with its register status and the fail-closed `check()` result and reason (#17). As of today all gates are closed. |
 | ASSIMILATION (`3`) | `GET /v0/upstream` every 30 s | the #46 registry entries in compact form: status, detected licence, verified flag, GPL-3.0 decision, integration path, evidence kinds, reuse gate (`may_integrate`) and issues |
+| CATALOG (`4`) | `GET /v0/deck/modules` every 30 s | every workspace of the roadmap below with its state (`AVAILABLE` / `PLANNED` / `OFFLINE`), version, route, sources, role and issues |
+
+A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`.
 
 The header always shows:
 - the link state (`LIVE` / `STALE` / `DISCONNECTED` / `CONNECTING`)
@@ -34,7 +37,43 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 |------|----------|
 | `GET /v0/gates` | `borg.core.gates-view` 0.1: `register_valid`, `problems`, `all_closed`, and `gates[]` with `{mode, purpose, status, open, reason}`. A missing or invalid register makes every gate closed. |
 | `GET /v0/upstream` | `borg.core.upstream-view` 0.1: `generated`, `problems`, and `entries[]` with `{id, name, area, issues, status, canonical_url, license, license_verified, gpl3_compatible, integration, pinned_version, evidence, may_integrate}`. An unreadable registry gives 503. |
-| `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404. |
+| `GET /v0/deck/modules` | `borg.deck-modules` version 1, the module manifest (see below). |
+| `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404, also `/ui` without the slash. |
+
+### Module manifest `GET /v0/deck/modules`
+Integrator-neutral catalog for a portal (`src/borg/core/deck.py`):
+
+```json
+{"contract": "borg.deck-modules", "version": 1, "relative_to": "core-root", "read_only": true,
+ "modules": [{"id": "nodes-system", "title": "NODES / SYSTEM", "state": "available",
+              "route": "ui/#nodes", "version": "0.1", "health": "health",
+              "sources": ["v0/snapshot"], "issues": [2, 4, 22, 23, 24], "role": null}, ...]}
+```
+
+- **One entry per row of the workspace roadmap** below, in the same order, with the same issues. A test compares both, so a new workspace is added to the roadmap and the manifest together.
+- **`state`:**
+  - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION).
+  - `planned`: nothing of it is implemented yet. `route`, `version` and `health` are `null`, `sources` is empty.
+  - `offline`: implemented, but its data source cannot be read right now. Today only ASSIMILATION can be offline, when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). A missing gate register is not offline: the gates view then shows every gate closed.
+- **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads. `version` is the version of the view contract it shows.
+- **`role`** is `null` everywhere: the deck has no login yet and docs/IDENTITY.md (#51) maps no role to a deck module. When #51 is wired into the core, the needed role goes here.
+- **`read_only: true`**: nothing in this build of the deck can trigger an action. A module entry is discovery information, not a permission.
+
+## Behind a reverse proxy with a path prefix
+The deck can be one entry of a shared local portal, for example at `https://<portal>/borg/deck/ui/`. The core stays a separate loopback service (#24). The proxy maps a prefix to the core root and strips it: `<prefix>/ui/` → `/ui/`, `<prefix>/v0/snapshot` → `/v0/snapshot`.
+
+**Relative paths.** `index.html` loads `deck.css` and `deck.js` relative to itself. `deck.js` fetches `../v0/…` relative to the page, so under `<prefix>/ui/` every request stays under `<prefix>/`, and on direct access it resolves to `/v0/…` as before. The manifest uses relative references for the same reason. Nothing in the deck names a host, port or prefix.
+
+**Required proxy configuration:**
+- **Strip the prefix** and forward to the core root. The deck page is `<prefix>/ui/` (with the slash); `<prefix>/ui` gives 404.
+- **Set the `Host` header to the core's loopback address**, i.e. `127.0.0.1:<core port>` (or `127.0.0.1`, `localhost`, `[::1]`, optionally with the core's port). A proxy that passes the portal's original `Host` through gets 421 for every path (tested). Proxies differ in their default here, so check this setting explicitly.
+- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
+- **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
+- **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
+
+**Host check and proxy.** The core's Host check is not relaxed and has no switch. With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
+
+**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
 
 ## Security rules
 - **Whitelist only:** exactly four URL paths map to three fixed files in the package directory. No part of the URL ever becomes a file-system path, so `/ui/../http.py`, `/ui/%2e%2e/…` and similar paths give 404 (tested).
@@ -48,8 +87,8 @@ Both endpoints are read-only and loopback-only. They are built from repository f
   - a non-loopback `Host` header gives 421 (DNS rebinding), also for `/ui/`
   - only GET is allowed, every other method gives 405
   - registry responses are built under the lock and sent after it
-- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the three view tabs.
-- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the three endpoints, with GET.
+- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the four view tabs.
+- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the four endpoints, with GET, and only through the relative `API_BASE`.
 - **Stale data is withheld:** a failed fetch (error, HTTP status or 4 s timeout) shows `DISCONNECTED` with the time of the last success. A feed without a success for 3 intervals shows `STALE`. In both cases its values are removed, so old values are never shown as current.
 
 ## Accessibility and visual identity
@@ -59,7 +98,7 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 - **Keyboard:**
   - Skip link to the content
   - Tab order: header, then tabs, then the active panel
-  - `1`/`2`/`3` switch views
+  - `1`/`2`/`3`/`4` switch views
   - Arrow keys, Home and End move within the tab list
   - visible 2 px amber focus ring
 - **Contrast** (computed WCAG ratios; AA needs ≥ 4.5:1 for text and ≥ 3:1 for the focus ring):
@@ -88,7 +127,8 @@ Stop it with Ctrl-C. The nodes are simulated (`contracts/examples`). This is not
   - no docking, layouts, workspaces or presets yet
   - polling instead of WebSocket
   - no timestamps from the source; the client uses the time of the fetch
-- **No auth:** access is loopback only. LAN, tailnet or TLS access needs #24 and a GO.
+- **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.
+- **Proxy only tested with the reference integrator** on loopback. No real portal, no LAN browser access and no specific proxy product is tested here. WebSocket and audio routes do not exist yet, so they are not tested behind the proxy either.
 - **Not tested in a browser here:** there is no automated browser or E2E test, no visual regression test and no screen-reader check. The JavaScript is checked by static tests only, and not by a JS parser in CI.
 - **No physical output:** nothing here is evidence of physical behaviour. All data comes from simulated nodes and repository files.
 
