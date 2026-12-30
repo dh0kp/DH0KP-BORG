@@ -45,6 +45,7 @@ from borg.audio.rxchain import RxChain  # noqa: E402
 from borg.audio.reconnect import Reconnecting  # noqa: E402
 from borg.ear.cw import CwDecoder, text_of  # noqa: E402
 from borg.ear.events import cw_event  # noqa: E402
+from borg.ear.segclass import RATES as SEGCLASS_RATES, SegmentClassifier  # noqa: E402
 from borg.ear.policy import Policy, load as load_policy  # noqa: E402
 from borg import radio_tx  # noqa: E402
 from borg import radio_clone  # noqa: E402
@@ -83,11 +84,16 @@ class Hub:
         # Live CW needs the live_processing gate (#20); without a policy it is closed.
         self.policy = policy if policy is not None else Policy.deny_all()
         # CW (#20): one decoder per squelch segment, fed from a fanout consumer. The
-        # decoded text is a candidate (speech can give characters too), kept in memory
-        # for /status only and never written to the level log.
+        # decoded text is a candidate, kept in memory for /status only and never written
+        # to the level log. Each segment is also classed (borg.ear.segclass) from the same
+        # frames; text is shown only from segments classed tonal_keyed. Of the others only
+        # the class and the number of characters the decoder gave are kept, no text.
         self.cw = bool(cw and chain is not None)
         self.cw_results = []
+        self.cw_suppressed = []        # [{segment, class, reason, chars}], no text
+        self.cw_last_class = None      # class of the last segment, with or without characters
         self._cw_dec, self._cw_tag, self._cw_events, self._cw_gap = None, None, [], 0
+        self._cw_cls = None
         self._cw_t0 = 0.0
         self.cw_error = None
         if self.cw:
@@ -112,8 +118,10 @@ class Hub:
         """The status for /status, with the source's live health (also during an outage)."""
         st = dict(self.status)
         if self.cw:          # added here, not to self.status: the level log never gets the text
-            st["cw"] = {"note": "candidates, not confirmed; speech can give characters too",
-                        "decoded": list(self.cw_results), "error": self.cw_error}
+            st["cw"] = {"note": "candidates, not confirmed; text only from segments classed "
+                                "tonal_keyed (synthetic thresholds)",
+                        "decoded": list(self.cw_results), "suppressed": list(self.cw_suppressed),
+                        "last_class": self.cw_last_class, "error": self.cw_error}
         health = getattr(self.source, "health", None)
         if health is not None:
             st["source"] = health()
@@ -139,7 +147,7 @@ class Hub:
         """Stop CW for good: drop its state and its fanout consumer, so no audio frames
         collect in memory for a decoder that no longer runs."""
         self.cw_error = why
-        self._cw_dec, self._cw_events, self._cw_tag = None, [], None
+        self._cw_dec, self._cw_events, self._cw_tag, self._cw_cls = None, [], None, None
         self.chain.fanout.remove("cw")
         print(f"rx_monitor: CW stopped: {why}", file=sys.stderr, flush=True)
 
@@ -150,9 +158,12 @@ class Hub:
                 self._cw_finish()
                 self._cw_tag, self._cw_t0 = it.tag, it.t     # decoder times: from the segment start
                 self._cw_dec = CwDecoder(rate) if rate in (8000, 16000) else None
+                self._cw_cls = SegmentClassifier(rate) if rate in SEGCLASS_RATES else None
             self._cw_gap += it.gap_before          # frames lost to this consumer
             if self._cw_dec is not None:
                 self._cw_events += self._cw_dec.feed(it.t - self._cw_t0, it.frame)
+            if self._cw_cls is not None:
+                self._cw_cls.feed(it.frame)
         if segment_ended:
             self._cw_finish()
 
@@ -161,8 +172,22 @@ class Hub:
             return
         ev = self._cw_events + self._cw_dec.flush()
         chars = [e for e in ev if e["kind"] == "char"]
+        dropped = self._cw_tag in self.chain.dropped_ids
+        # The class of the whole segment decides whether its text is shown at all.
+        cls = self._cw_cls.result() if self._cw_cls is not None else None
+        kind = cls.kind if cls is not None else "unknown"
+        if not dropped:
+            self.cw_last_class = {"segment": self._cw_tag, "class": kind,
+                                  "reason": cls.reason if cls else "no classifier for this rate",
+                                  "features": dict(cls.features) if cls else {}}
         # A burst the chain dropped as too short is no segment: no candidate from it.
-        if chars and self._cw_tag not in self.chain.dropped_ids:
+        if chars and not dropped and kind != "tonal_keyed":
+            # Characters from voice, noise, a carrier or an unsure segment: dropped, only
+            # counted. Neither text nor decode event is kept.
+            self.cw_suppressed = (self.cw_suppressed + [{
+                "segment": self._cw_tag, "class": kind, "reason": self.cw_last_class["reason"],
+                "chars": len(chars)}])[-CW_KEEP:]
+        elif chars and not dropped:
             # RX decode event v1 (#180, ADR-0018): a candidate, radio values unknown here
             event = cw_event(ev, utc_start=self._cw_t0, source="rx_monitor",
                              segment_id=self._cw_tag if isinstance(self._cw_tag, int) else None,
@@ -176,8 +201,9 @@ class Hub:
                 "frames_lost": self._cw_gap,
                 # the first character may miss elements (it began right after a crash)
                 "first_char_uncertain": bool(chars[0].get("uncertain_start")),
-                "event": event}])[-CW_KEEP:]
+                "class": kind, "event": event}])[-CW_KEEP:]
         self._cw_dec, self._cw_events, self._cw_tag, self._cw_gap = None, [], None, 0
+        self._cw_cls = None
 
     def _squelch_status(self):
         h = self.chain.health()        # read from another thread: values may be a frame apart
@@ -318,7 +344,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="meter" style="margin-top:1em"><div id="bar"></div><div id="pk"></div></div>
 <table><tr><td>Spitze (1 s)</td><td id="p">–</td><td>RMS (1 s)</td><td id="r">–</td><td>Max. Spitze</td><td id="m">–</td>
 <td>Clipping</td><td id="c">–</td><td>Overruns</td><td id="o">–</td></tr></table>
-<p id="cw" hidden>CW-Kandidaten <small>(unbestätigt; auch Sprache kann Zeichen ergeben)</small>: <span id="cwt">–</span></p>
+<p id="cw" hidden>CW-Kandidaten <small>(unbestätigt; Text nur aus Durchgängen der Klasse „getasteter Ton“, Schwellen synthetisch)</small>: <span id="cwt">–</span><br><small>Letzter Durchgang: <span id="cwc">–</span> · verworfen: <span id="cws">–</span></small></p>
 <p id="sq" hidden>Squelch: <b id="sqs">–</b> · Durchgänge <span id="sqn">0</span> · Letzter: <span id="sql">–</span> <small>(Energie-Squelch, Schwellen nicht gemessen)</small></p>
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
@@ -403,7 +429,7 @@ setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
 const w=x=>Math.max(0,Math.min(100,(x+60)/60*100));bar.style.width=w(s.rms_dbfs??-120)+'%';
-pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=s.cw.decoded.length?s.cw.decoded.slice().reverse().map(d=>(d.first_char_uncertain?'?':'')+d.text+' ('+d.wpm+' WPM, '+d.pitch_hz+' Hz'+(d.unknown?', '+d.unknown+' unbekannt':'')+')').join(' · '):'–';}if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
+pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=s.cw.decoded.length?s.cw.decoded.slice().reverse().map(d=>(d.first_char_uncertain?'?':'')+d.text+' ('+d.wpm+' WPM, '+d.pitch_hz+' Hz'+(d.unknown?', '+d.unknown+' unbekannt':'')+')').join(' · '):'–';cwc.textContent=s.cw.last_class?s.cw.last_class.class:'–';cws.textContent=s.cw.suppressed.length?s.cw.suppressed.slice().reverse().map(d=>'#'+d.segment+' '+d.class+' ('+d.chars+' Zeichen)').join(' · '):'–';}if(s.squelch){sq.hidden=false;sqs.textContent=s.squelch.open?'offen':'zu';sqs.className=s.squelch.open?'warn':'';sqn.textContent=s.squelch.segments;sql.textContent=s.squelch.last?(s.squelch.last.duration_s.toFixed(1)+' s, '+s.squelch.last.peak_dbfs.toFixed(1)+' dBFS'):'–';}if(s.source&&s.source.state==='reconnecting'){p.textContent='Aufnahme unterbrochen, neuer Versuch ('+s.source.seconds_down+' s): '+s.source.last_error;p.className='warn';}else p.className='';if(s.error){document.body.style.background='#400';p.textContent='Aufnahme gestoppt: '+s.error;}bar.style.background=s.peak_dbfs>-1?'#c33':s.peak_dbfs>-6?'#cc3':'#4a4';},500);
 </script></body></html>"""
 
 
