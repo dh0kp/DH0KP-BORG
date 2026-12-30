@@ -125,7 +125,6 @@ class FirmwareRules(unittest.TestCase):
 
     def test_usb_audio_only_while_keyed_over_usb(self):
         self.assertIn("r->type == 'T' && p->keyed && s_path == PATH_USB", self.ev)
-        self.assertLess(self.ev.index("cf_seq_accept(&p->gate, r->seq)"), self.ev.index("r->type == 'U'"))
 
     def test_release_works_on_every_path_and_resets_seq(self):
         u = self.ev[self.ev.index("r->type == 'U'"):self.ev.index("r->type == 'K'")]
@@ -134,6 +133,13 @@ class FirmwareRules(unittest.TestCase):
         self.assertIn("cf_seq_reset(&p->gate);", u)
         tail = self.main[self.main.index('ptt_release("nosignal", &st.keyed);'):]
         self.assertIn("if (!st.keyed) {\n            cf_seq_reset(&st.gate);", tail)
+
+    def test_u_frame_never_dropped_and_text_k_keeps_the_path(self):
+        # review #227: a U frame releases whatever its seq; a text K does not feed another path
+        self.assertLess(self.ev.index("r->type == 'U'"), self.ev.index("cf_seq_accept(&p->gate, r->seq)"))
+        line = self.main[self.main.index("static void con_line"):self.main.index("static void con_event")]
+        k = line[line.index('strcmp(line, "PTT K") == 0'):]
+        self.assertLess(k.index("if (p->keyed && s_path != PATH_TEXT)"), k.index("ptt_key("))
 
     def test_nosignal_also_for_usb_audio(self):
         self.assertIn("st.keyed && s_path != PATH_TEXT && (uint32_t)now - s_signal_ms > PTT_NOSIGNAL_MS", self.main)
