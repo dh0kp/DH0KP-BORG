@@ -50,6 +50,13 @@ SIGNAL_MIN = 16
 VOICE_MAX_S = 180.0             # operator 2026-12-29 (#23): at least 1 min; node ends at 185 s
 LEVEL_MIN_DB, LEVEL_MAX_DB = -60.0, -6.0
 MAX_QUEUE_S = 1.0
+# Voice arrives as separate HTTP POSTs, which the browser and the threaded server may deliver out of
+# order (#23, "Kauderwelsch" in the QSO): each chunk carries its number, and the host plays them in
+# order. A chunk that is more than REORDER_MAX behind the newest is given up as lost.
+REORDER_MAX = 4
+# Jitter buffer: playing starts (and starts again after running dry) only with this much queued, so
+# network jitter does not cut the speech into pieces with silence between them.
+PRIME_S = 0.12
 
 
 def has_signal(pcm: bytes) -> bool:
@@ -159,6 +166,8 @@ class Transmitter:
         self._lock = threading.Lock()
         self.log = log or (lambda m: print(m, file=sys.stderr, flush=True))
         self.k_gaps, self.max_k_gap = 0, 0.0    # late keepalives (host stalls) of the last transmission
+        self.reordered = self.late = self.lost = self.underruns = 0   # voice path, since start (#23)
+        self._next_seq, self._pending = None, {}
         self.mode = None              # None, "tone", "voice"
         self.locked = False           # display only; the real lock is _ended_press (a new press is needed)
         self.last_reason = None
@@ -178,7 +187,9 @@ class Transmitter:
                 "ptt_confirmed": getattr(self.link, "ptt_confirmed", None),
                 "link_alive": getattr(self.link, "alive", None),
                 "voice_max_s": VOICE_MAX_S, "tone_s": TONE_S, "no_signal_s": NO_SIGNAL_S,
-                "k_gaps": self.k_gaps, "max_k_gap_s": round(self.max_k_gap, 2)}
+                "k_gaps": self.k_gaps, "max_k_gap_s": round(self.max_k_gap, 2),
+                "audio": {"reordered": self.reordered, "late": self.late, "lost": self.lost,
+                          "underruns": self.underruns}}
 
     def start_tone(self, level_db=-20.0) -> bool:
         with self._lock:
@@ -188,7 +199,7 @@ class Transmitter:
         threading.Thread(target=self._run, args=(db_to_amp(level_db),), daemon=True).start()
         return True
 
-    def voice(self, pcm: bytes, press: int) -> bool:
+    def voice(self, pcm: bytes, press: int, seq: int | None = None) -> bool:
         """Audio from the held talk button (mono S16, RATE). Starts voice if idle.
         press numbers the button presses of the page; a late chunk of a released press is refused."""
         with self._lock:
@@ -202,15 +213,33 @@ class Transmitter:
             if fresh:
                 self._begin("voice")
                 self._press, self.locked = press, False
+                self._next_seq, self._pending = seq, {}
             self._last_audio = self.clock()
             if has_signal(pcm):
                 self._last_signal = self._last_audio
-            self._audio.append(mono_to_stereo(pcm))
+            self._enqueue_locked(pcm, seq)
             while sum(map(len, self._audio)) > MAX_QUEUE_S * RATE * 4:   # bytes of stereo S16
                 self._audio.popleft()
         if fresh:
             threading.Thread(target=self._run, args=(0.0,), daemon=True).start()
         return True
+
+    def _enqueue_locked(self, pcm: bytes, seq):
+        if seq is None or self._next_seq is None:          # an old page without numbers: arrival order
+            self._audio.append(mono_to_stereo(pcm))
+            return
+        if seq < self._next_seq or seq in self._pending:
+            self.late += 1                                  # already played past it, or a duplicate
+            return
+        if seq != self._next_seq:
+            self.reordered += 1
+        self._pending[seq] = pcm
+        if max(self._pending) - self._next_seq > REORDER_MAX:
+            self.lost += 1                                  # give up the gap, play on
+            self._next_seq = min(self._pending)
+        while self._next_seq in self._pending:
+            self._audio.append(mono_to_stereo(self._pending.pop(self._next_seq)))
+            self._next_seq += 1
 
     def stop(self, press: int = 0, reason="operator"):
         """Button released: ends voice (not a running tone burst) and unlocks."""
@@ -246,6 +275,7 @@ class Transmitter:
             self.link.send("PTT K")
             last_k = self.clock()
             pre = iter([silence(CHUNK / RATE)] * int(KEYUP_S * RATE / CHUNK))
+            primed = False
             src = tone(TONE_HZ, TONE_S, amp) if self.mode == "tone" else None
             while True:
                 now = self.clock()
@@ -284,7 +314,16 @@ class Transmitter:
                             break
                     else:
                         with self._lock:
-                            chunk = self._audio.popleft() if self._audio else silence(CHUNK / RATE)
+                            queued = sum(map(len, self._audio)) / 4 / RATE
+                            if not primed and queued >= PRIME_S:
+                                primed = True
+                            if primed and self._audio:
+                                chunk = self._audio.popleft()
+                            else:
+                                if primed:
+                                    self.underruns += 1     # ran dry: build the buffer again
+                                primed = False
+                                chunk = silence(CHUNK / RATE)
                 sink.write(chunk)                 # paces the loop at real time
         except Exception as e:                    # noqa: BLE001 - any failure must unkey
             reason = f"error: {type(e).__name__}: {e}"

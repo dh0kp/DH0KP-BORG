@@ -358,7 +358,7 @@ const bins=Math.floor(3000/(RATE/an.fftSize));for(let x=0;x<c.width;x++){const v
 g.fillStyle=`rgb(${v},${Math.max(0,v-80)*1.5},${255-v})`;g.fillRect(x,0,1,1);}requestAnimationFrame(draw);}
 document.getElementById('go').onclick=e=>{e.target.disabled=true;start();};
 // TX: the talk button transmits only while held; every event that ends the hold stops it.
-let mic=null,press=0,held=false,buf=[],bufn=0;const H={'X-BORG-TX':'1'};
+let mic=null,press=0,held=false,buf=[],bufn=0,vseq=0;const H={'X-BORG-TX':'1'};
 const post=(u,b)=>fetch(u,{method:'POST',headers:H,body:b}).catch(()=>{});
 lvl.oninput=()=>{lv.textContent=lvl.value.replace('-','−');if(mic)mic.g.gain.value=Math.pow(10,lvl.value/20);};
 document.getElementById('mic').onclick=async e=>{const ac=ctx||new AudioContext({sampleRate:RATE});ctx=ctx||ac;
@@ -372,8 +372,8 @@ const txroute=()=>{s.disconnect();lp2.disconnect();if(txf.checked){s.connect(hp)
 g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.disabled=false;
 sp.onaudioprocess=ev=>{ev.outputBuffer.getChannelData(0).fill(0);if(!held)return;const x=ev.inputBuffer.getChannelData(0);
 const a=new Int16Array(x.length);if(!mute.checked)for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
-post('/tx/voice?press='+press,a.buffer);};};
-const down=e=>{e.preventDefault();if(held||tH||ptt.disabled)return;held=true;press=Date.now();if(gain)gain.gain.value=0;ptt.style.background='#c33';};
+post('/tx/voice?press='+press+'&seq='+(vseq++),a.buffer);};};
+const down=e=>{e.preventDefault();if(held||tH||ptt.disabled)return;held=true;press=Date.now();vseq=0;if(gain)gain.gain.value=0;ptt.style.background='#c33';};
 const up=()=>{if(!held)return;held=false;ptt.style.background='';post('/tx/stop?press='+press);if(gain)gain.gain.value=vol.value;};
 ptt.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(t=>ptt.addEventListener(t,up));
 window.addEventListener('blur',up);document.addEventListener('visibilitychange',()=>{if(document.hidden)up();});
@@ -381,11 +381,11 @@ ptt.oncontextmenu=e=>e.preventDefault();
 // 1750 Hz while held (operator 2026-12-29, #23): the tone goes out as voice audio of its own press,
 // paced by the clock so it has no gaps; release, blur or a hidden tab stop it like the talk button.
 let tH=false,tT=null,tPh=0,tSent=0,tT0=0;
-const tdown=e=>{e.preventDefault();if(tH||held)return;tH=true;press=Date.now();tPh=0;tSent=0;tT0=performance.now();
+const tdown=e=>{e.preventDefault();if(tH||held)return;tH=true;press=Date.now();vseq=0;tPh=0;tSent=0;tT0=performance.now();
 t1750.style.background='#c33';const amp=Math.pow(10,lvl.value/20),step=2*Math.PI*1750/RATE;
 const tick=()=>{if(!tH)return;const n=Math.min(Math.floor((performance.now()-tT0)/1000*RATE)+960-tSent,9600);if(n<=0)return;
 const a=new Int16Array(n);for(let i=0;i<n;i++){a[i]=Math.sin(tPh)*amp*32767;tPh+=step;}tPh%=2*Math.PI;tSent+=n;
-post('/tx/voice?press='+press,a.buffer);};tick();tT=setInterval(tick,20);};
+post('/tx/voice?press='+press+'&seq='+(vseq++),a.buffer);};tick();tT=setInterval(tick,20);};
 const tup=()=>{if(!tH)return;tH=false;clearInterval(tT);t1750.style.background='';post('/tx/stop?press='+press);};
 t1750.addEventListener('pointerdown',tdown);['pointerup','pointercancel','pointerleave'].forEach(t=>t1750.addEventListener(t,tup));
 window.addEventListener('blur',tup);document.addEventListener('visibilitychange',()=>{if(document.hidden)tup();});
@@ -396,7 +396,7 @@ setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
-(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
+(s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio: umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', Puffer leer '+s.audio.underruns:'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
 txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=!s.clone;},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
@@ -503,13 +503,14 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 press = int(args.get("press", "0"))
+                seq = int(args["seq"]) if "seq" in args else None
             except ValueError:
                 return self._send(b"bad request\n", "text/plain", 400)
             if not 0 <= n <= MAX_TX_BODY:
                 return self._send(b"too large\n", "text/plain", 413)
             body = self.rfile.read(n)
             if path == "/tx/voice":
-                ok = tx.voice(body, press)
+                ok = tx.voice(body, press, seq)
             elif path == "/tx/stop":
                 tx.stop(press)
                 ok = True

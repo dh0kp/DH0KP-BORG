@@ -116,7 +116,46 @@ class TxTests(unittest.TestCase):
         src = (ROOT / "firmware/borg-node/main/main.c").read_text()
         i = src.index('ptt_release("watchdog", &keyed);')
         self.assertIn("locked = true;", src[i:i + 80])
-        self.assertIn('if (!*keyed && !locked && !s_clone)', src)
+        self.assertIn('if (!*keyed && !locked && !s_clone)', src),
+
+    def test_voice_chunks_are_played_in_number_order(self):
+        # #23: POSTs overtake each other; the host must play them by number, not by arrival
+        def chunk(v):
+            return array.array("h", [v] * 480).tobytes()
+        order = [0, 2, 1, 3, 5, 4]
+        for s in order:
+            self.assertTrue(self.tx.voice(chunk(100 + s), press=7, seq=s))
+        with self.tx._lock:
+            got = [array.array("h", c)[0] for c in self.tx._audio]
+        self.assertEqual(got, [100, 101, 102, 103, 104, 105])
+        self.assertEqual(self.tx.reordered, 2)
+        self.assertTrue(self.tx.voice(chunk(1), press=7, seq=1))          # late duplicate: dropped
+        self.assertEqual(self.tx.late, 1)
+        self.assertIn('&seq=', M.PAGE)
+
+    def test_a_lost_chunk_does_not_stall_the_voice(self):
+        def chunk(v):
+            return array.array("h", [v] * 480).tobytes()
+        self.tx.voice(chunk(0), press=8, seq=0)
+        for s in range(2, 2 + T.REORDER_MAX + 1):          # 1 never comes
+            self.tx.voice(chunk(s), press=8, seq=s)
+        with self.tx._lock:
+            got = [array.array("h", c)[0] for c in self.tx._audio]
+        self.assertEqual(got, [0] + list(range(2, 2 + T.REORDER_MAX + 1)))
+        self.assertEqual(self.tx.lost, 1)
+
+    def test_playing_waits_for_the_jitter_buffer(self):
+        # one short chunk alone must not play; it waits until PRIME_S is queued
+        self.tx.voice(array.array("h", [500] * 480).tobytes(), press=9, seq=0)
+        time.sleep(T.KEYUP_S + 0.15)
+        with self.tx._lock:
+            self.assertEqual(len(self.tx._audio), 1)
+        n = int(T.PRIME_S * T.RATE / 480) + 1
+        for s in range(1, n + 1):
+            self.tx.voice(array.array("h", [500] * 480).tobytes(), press=9, seq=s)
+        time.sleep(0.1)
+        with self.tx._lock:
+            self.assertLess(len(self.tx._audio), n + 1)
 
     def test_voice_ends_when_the_browser_goes_silent(self):
         self.assertTrue(self.tx.voice(bytes(1920), press=1))
