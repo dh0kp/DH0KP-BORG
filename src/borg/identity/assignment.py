@@ -40,6 +40,11 @@ class AssignmentCheck:
         with self._lock:
             self._sessions.append(session)
 
+    def sessions(self) -> list:
+        """Snapshot of the registered sessions (e.g. for `RigCommandService(sessions=…)`)."""
+        with self._lock:
+            return list(self._sessions)
+
     def __call__(self, holder_id: str, callsign: str, now: float,
                  day: _dt.date) -> tuple[bool, str]:
         if not isinstance(day, _dt.date) or isinstance(day, _dt.datetime):
