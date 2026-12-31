@@ -13,11 +13,14 @@ scheme, host or leading slash, so the manifest stays valid under any prefix.
 ``state``:
   * ``available``: a read-only view exists in this build.
   * ``planned``: on the roadmap only; nothing of it is implemented.
-  * ``offline``: implemented, but its data source cannot be read right now.
+  * ``offline``: implemented, but its data source cannot be read right now
+    (ASSIMILATION: upstream registry unreadable; RADIO: no rig backend).
 ``role`` is the identity role (#51) a module needs. The deck has no login yet
 and docs/IDENTITY.md maps no role to a deck module, so it is null everywhere.
 """
 from __future__ import annotations
+
+import re
 
 CONTRACT = "borg.deck-modules"
 VERSION = 1
@@ -25,11 +28,12 @@ STATES = ("available", "planned", "offline")
 
 # (id, title, depends on issues, route, sources). Built from the roadmap table in
 # docs/COMMAND_DECK.md; only rows marked "done" there have a route.
+# A module may also list its workspace descriptor (borg.deck-workspace) as a source.
 _MODULES = (
     ("nodes-system", "NODES / SYSTEM", (2, 4, 22, 23, 24), "ui/#nodes", ("v0/snapshot",)),
     ("release-gates", "RELEASE GATES", (5, 17), "ui/#gates", ("v0/gates",)),
     ("assimilation", "ASSIMILATION", (46,), "ui/#assimilation", ("v0/upstream",)),
-    ("radio", "RADIO", (6, 7, 10, 11), None, ()),
+    ("radio", "RADIO", (6, 7, 10, 11), "ui/#radio", ("v0/radio", "v0/deck/workspaces/radio")),
     ("spectrum-dsp", "SPECTRUM / DSP", (9, 11, 15, 46), None, ()),
     ("antenna", "ANTENNA", (5, 8, 14), None, ()),
     ("digital", "DIGITAL", (9, 19, 20, 46), None, ()),
@@ -59,3 +63,182 @@ def manifest(offline: frozenset | set = frozenset()) -> dict:
     # read_only: nothing in this build of the deck can trigger an action.
     return {"contract": CONTRACT, "version": VERSION, "relative_to": "core-root",
             "read_only": True, "modules": modules}
+
+
+# -- workspace descriptors (borg.deck-workspace 1, #275) ----------------------
+# Machine-readable layout and state of one workspace: which read-only sources it
+# polls, which panels and fields it shows (a JSON pointer into the source), the
+# fail-safe state and the actions it lists, all disabled. Schema:
+# contracts/deck-workspace.v1.schema.json; validate_workspace() enforces it.
+# SPECTRUM and LOG get their own descriptor with the same contract.
+WORKSPACE_CONTRACT = "borg.deck-workspace"
+WORKSPACE_VERSION = 1
+WORKSPACE_KEYS = ("contract", "version", "id", "title", "stage", "read_only", "route", "issues",
+                  "sources", "fail_safe", "layout", "actions")
+SOURCE_KEYS = ("id", "path", "contract", "contract_version", "every_ms")
+PANEL_KEYS = ("id", "title", "fields")
+FIELD_KEYS = ("id", "label", "source", "pointer", "format")
+ACTION_KEYS = ("id", "label", "kind", "enabled")
+FIELD_FORMATS = ("text", "hz", "table", "object")
+ACTION_KINDS = ("tx", "tune", "write")
+LAYOUT_KINDS = ("stack",)
+STAGES = ("A",)
+_ID = re.compile(r"^[a-z][a-z0-9-]*$")
+
+
+def _field(fid, label, pointer, fmt="text"):
+    return {"id": fid, "label": label, "source": "radio", "pointer": pointer, "format": fmt}
+
+
+RADIO_WORKSPACE = {
+    "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "radio", "title": "RADIO",
+    "stage": "A", "read_only": True, "route": "ui/#radio", "issues": [275, 6, 207, 252, 5, 17],
+    "sources": [{"id": "radio", "path": "v0/radio", "contract": "borg.core.radio-view",
+                 "contract_version": "0.1", "every_ms": 2000}],
+    "fail_safe": {"display_state": "UNKNOWN/RX", "tx_authority": False},
+    "layout": {"kind": "stack", "panels": [
+        {"id": "radio-rig", "title": "Rig state (as reported)", "fields": [
+            _field("state", "State", "/display_state"),
+            _field("frequency", "Frequency", "/rig/frequency_hz", "hz"),
+            _field("mode", "Mode", "/rig/mode"),
+            _field("passband", "Passband", "/rig/passband_hz", "hz"),
+            _field("ptt", "PTT (reported)", "/rig/ptt"),
+            _field("backend", "Backend", "/backend"),
+            _field("authority", "TX authority", "/tx_authority"),
+        ]},
+        {"id": "radio-gates", "title": "Release gates (hf-tx)", "fields": [
+            _field("gates", "Gates", "/gates", "table")]},
+        {"id": "radio-k1", "title": "K1 clone image", "fields": [
+            _field("k1", "K1 clone image", "/k1_image", "object")]},
+        {"id": "radio-actions", "title": "Actions (all disabled)", "fields": [
+            _field("actions", "Actions", "/actions", "table")]},
+    ]},
+    "actions": [{"id": "ptt", "label": "PTT / key transmitter", "kind": "tx", "enabled": False},
+                {"id": "tune", "label": "Set frequency / mode", "kind": "tune", "enabled": False},
+                {"id": "clone-write", "label": "Write K1 clone image", "kind": "write",
+                 "enabled": False}],
+}
+WORKSPACES = {"radio": RADIO_WORKSPACE}
+
+
+def _rel_ok(ref) -> bool:
+    return (isinstance(ref, str) and bool(ref) and not ref.startswith("/") and ".." not in ref
+            and ":" not in ref.split("#")[0] and "//" not in ref)
+
+
+def _keys(obj, keys, where, errors) -> bool:
+    if not isinstance(obj, dict):
+        errors.append(f"{where}: not an object")
+        return False
+    if set(obj) != set(keys):
+        errors.append(f"{where}: keys must be exactly {sorted(keys)}")
+        return False
+    return True
+
+
+def _ident(v) -> bool:
+    return isinstance(v, str) and _ID.fullmatch(v) is not None
+
+
+def validate_workspace(d) -> list:
+    """Errors of a borg.deck-workspace 1 descriptor; [] when valid."""
+    errors: list = []
+    if not _keys(d, WORKSPACE_KEYS, "workspace", errors):
+        return errors
+    if d["contract"] != WORKSPACE_CONTRACT:
+        errors.append("contract: expected borg.deck-workspace")
+    if d["version"] != WORKSPACE_VERSION or isinstance(d["version"], bool):
+        errors.append("version: unsupported (expected 1)")
+    if not _ident(d["id"]):
+        errors.append("id: must match ^[a-z][a-z0-9-]*$")
+    if not (isinstance(d["title"], str) and d["title"]):
+        errors.append("title: must be a non-empty string")
+    if d["stage"] not in STAGES:
+        errors.append("stage: only stage A workspaces exist")
+    if d["read_only"] is not True:
+        errors.append("read_only: must be true")
+    if not _rel_ok(d["route"]):
+        errors.append("route: must be a relative reference against the core root")
+    if not (isinstance(d["issues"], list) and d["issues"]
+            and all(isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in d["issues"])):
+        errors.append("issues: must be a non-empty list of issue numbers")
+    fs = d["fail_safe"]
+    if _keys(fs, ("display_state", "tx_authority"), "fail_safe", errors):
+        if fs["tx_authority"] is not False:
+            errors.append("fail_safe.tx_authority: must be false")
+        if not (isinstance(fs["display_state"], str) and "RX" in fs["display_state"]):
+            errors.append("fail_safe.display_state: must name RX")
+    sources = set()
+    if not (isinstance(d["sources"], list) and d["sources"]):
+        errors.append("sources: must be a non-empty list")
+    else:
+        for i, s in enumerate(d["sources"]):
+            w = f"sources[{i}]"
+            if not _keys(s, SOURCE_KEYS, w, errors):
+                continue
+            if not _ident(s["id"]) or s["id"] in sources:
+                errors.append(f"{w}.id: invalid or duplicate")
+            sources.add(s["id"])
+            if not (_rel_ok(s["path"]) and s["path"].startswith("v0/") and "#" not in s["path"]):
+                errors.append(f"{w}.path: must be a relative v0/ API path")
+            if not (isinstance(s["contract"], str) and s["contract"].startswith("borg.")):
+                errors.append(f"{w}.contract: must be a borg.* contract")
+            if not (isinstance(s["contract_version"], str) and s["contract_version"]):
+                errors.append(f"{w}.contract_version: must be a string")
+            ms = s["every_ms"]
+            if not (isinstance(ms, int) and not isinstance(ms, bool) and 1000 <= ms <= 600000):
+                errors.append(f"{w}.every_ms: must be 1000..600000")
+    lay = d["layout"]
+    ids = set()
+    if _keys(lay, ("kind", "panels"), "layout", errors):
+        if lay["kind"] not in LAYOUT_KINDS:
+            errors.append("layout.kind: unsupported")
+        if not (isinstance(lay["panels"], list) and lay["panels"]):
+            errors.append("layout.panels: must be a non-empty list")
+        else:
+            for i, p in enumerate(lay["panels"]):
+                w = f"layout.panels[{i}]"
+                if not _keys(p, PANEL_KEYS, w, errors):
+                    continue
+                if not _ident(p["id"]) or p["id"] in ids:
+                    errors.append(f"{w}.id: invalid or duplicate")
+                ids.add(p["id"])
+                if not (isinstance(p["title"], str) and p["title"]):
+                    errors.append(f"{w}.title: must be a non-empty string")
+                if not (isinstance(p["fields"], list) and p["fields"]):
+                    errors.append(f"{w}.fields: must be a non-empty list")
+                    continue
+                fids = set()
+                for j, f in enumerate(p["fields"]):
+                    wf = f"{w}.fields[{j}]"
+                    if not _keys(f, FIELD_KEYS, wf, errors):
+                        continue
+                    if not _ident(f["id"]) or f["id"] in fids:
+                        errors.append(f"{wf}.id: invalid or duplicate")
+                    fids.add(f["id"])
+                    if f["source"] not in sources:
+                        errors.append(f"{wf}.source: not a declared source")
+                    if not (isinstance(f["pointer"], str) and f["pointer"].startswith("/")):
+                        errors.append(f"{wf}.pointer: must be a JSON pointer")
+                    if f["format"] not in FIELD_FORMATS:
+                        errors.append(f"{wf}.format: unsupported")
+                    if not (isinstance(f["label"], str) and f["label"]):
+                        errors.append(f"{wf}.label: must be a non-empty string")
+    if not isinstance(d["actions"], list):
+        errors.append("actions: must be a list")
+    else:
+        aids = set()
+        for i, a in enumerate(d["actions"]):
+            w = f"actions[{i}]"
+            if not _keys(a, ACTION_KEYS, w, errors):
+                continue
+            if not _ident(a["id"]) or a["id"] in aids:
+                errors.append(f"{w}.id: invalid or duplicate")
+            aids.add(a["id"])
+            if a["kind"] not in ACTION_KINDS:
+                errors.append(f"{w}.kind: unsupported")
+            if a["enabled"] is not False:
+                errors.append(f"{w}.enabled: must be false (stage A, read-only)")
+            if not (isinstance(a["label"], str) and a["label"]):
+                errors.append(f"{w}.label: must be a non-empty string")
+    return errors

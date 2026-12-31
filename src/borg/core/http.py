@@ -8,6 +8,10 @@ GET /v0/capabilities   -> discovery; query: interface, status, available=1
 GET /v0/gates          -> release-gate register (#17) and check() per gate
 GET /v0/upstream       -> upstream registry (#46), compact
 GET /v0/deck/modules   -> COMMAND DECK module manifest (borg.deck-modules 1, #49)
+GET /v0/deck/workspaces/radio -> RADIO workspace descriptor (borg.deck-workspace 1, #275)
+GET /v0/radio          -> RADIO view (borg.core.radio-view 0.1, #275): rig state as
+                          reported by the optional read-only rig backend, hf-tx
+                          gates, every action disabled; no backend -> UNKNOWN/RX
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
@@ -43,7 +47,7 @@ from urllib.parse import parse_qs, urlsplit
 from borg import release_gates, upstream
 from borg.manifest import validate
 
-from . import deck
+from . import deck, radio_view
 from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
 from .registry import Health, Registry, RegistryError
 
@@ -124,9 +128,18 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path == "/v0/upstream":
             return _upstream_view(self.server.upstream_path)
         if url.path == "/v0/deck/modules":
-            # ASSIMILATION is offline when its source cannot be read (same test as /v0/upstream).
+            # ASSIMILATION is offline when its source cannot be read (same test as /v0/upstream),
+            # RADIO when no rig backend is configured.
             offline = set() if _upstream_view(self.server.upstream_path)[0] == 200 else {"assimilation"}
+            if self.server.rig is None:
+                offline.add("radio")
             return 200, deck.manifest(offline)
+        if url.path.startswith("/v0/deck/workspaces/"):
+            ws = deck.WORKSPACES.get(url.path[len("/v0/deck/workspaces/"):])
+            return (200, ws) if ws is not None else (404, {"error": "not found"})
+        if url.path == "/v0/radio":
+            # Read-only rig read (f, m, t) outside the registry lock; fail safe to UNKNOWN/RX.
+            return 200, radio_view.view(self.server.rig, _gates_view(self.server.gates_path))
         reg: Registry = self.server.registry
         with self.server.lock:
             now = self.server.clock()
@@ -322,14 +335,17 @@ class CoreServer:
 
     With `keyring` (borg.core.auth.NodeKeyring) the two authenticated node
     endpoints are enabled; `counters` (CounterStore) persists replay counters
-    across restarts, `wall_clock` and `max_skew_s` bound the timestamp."""
+    across restarts, `wall_clock` and `max_skew_s` bound the timestamp.
+
+    `rig` (borg.core.radio_view.RigReader or None) is the read-only rig backend
+    of GET /v0/radio; without it the RADIO view shows UNKNOWN/RX."""
 
     def __init__(self, registry: Registry, host: str = "127.0.0.1", port: int = 0,
                  clock=time.monotonic, lock: threading.Lock | None = None,
                  gates_path=release_gates.DEFAULT_REGISTER,
                  upstream_path=upstream.DEFAULT_REGISTRY, *,
                  keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
-                 wall_clock=time.time, max_skew_s: float = 30.0):
+                 wall_clock=time.time, max_skew_s: float = 30.0, rig=None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -340,6 +356,7 @@ class CoreServer:
         self.httpd.lock = lock or threading.Lock()
         self.httpd.gates_path = gates_path
         self.httpd.upstream_path = upstream_path
+        self.httpd.rig = rig
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
                                          wall_clock=wall_clock) if keyring is not None else None)
         self.httpd.auth_rejections = collections.deque(maxlen=256)  # internal reasons only

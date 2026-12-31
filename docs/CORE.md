@@ -26,6 +26,8 @@ Open points:
 | `GET /v0/gates` | Release gates with `check()` per gate (#17), see docs/COMMAND_DECK.md |
 | `GET /v0/upstream` | Upstream registry, compact (#46), see docs/COMMAND_DECK.md |
 | `GET /v0/deck/modules` | COMMAND DECK module manifest (`borg.deck-modules` 1, #49), see docs/COMMAND_DECK.md |
+| `GET /v0/deck/workspaces/radio` | RADIO workspace descriptor (`borg.deck-workspace` 1, #275), see docs/COMMAND_DECK.md |
+| `GET /v0/radio` | RADIO view (`borg.core.radio-view` 0.1, #275): rig state as reported by the optional read-only backend (`--rigctld-port`), `UNKNOWN/RX` without one; no write path |
 | `GET /ui/` | Read-only COMMAND DECK prototype (#49): only `index.html`, `deck.css` and `deck.js` |
 | `POST /v0/nodes/register` | Only with `--node-keys`: signed envelope, see below |
 | `POST /v0/nodes/heartbeat` | Only with `--node-keys`: signed envelope, see below |

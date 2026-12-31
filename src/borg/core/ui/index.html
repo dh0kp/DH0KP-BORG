@@ -24,11 +24,12 @@
   </dl>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
-<nav class="tabs" role="tablist" aria-label="Views (keys 1-4)">
+<nav class="tabs" role="tablist" aria-label="Views (keys 1-5)">
   <button type="button" role="tab" id="tab-nodes" aria-controls="view-nodes" aria-selected="true"><kbd>1</kbd> NODES / SYSTEM</button>
   <button type="button" role="tab" id="tab-gates" aria-controls="view-gates" aria-selected="false" tabindex="-1"><kbd>2</kbd> RELEASE GATES</button>
   <button type="button" role="tab" id="tab-assim" aria-controls="view-assim" aria-selected="false" tabindex="-1"><kbd>3</kbd> ASSIMILATION</button>
   <button type="button" role="tab" id="tab-catalog" aria-controls="view-catalog" aria-selected="false" tabindex="-1"><kbd>4</kbd> CATALOG</button>
+  <button type="button" role="tab" id="tab-radio" aria-controls="view-radio" aria-selected="false" tabindex="-1"><kbd>5</kbd> RADIO</button>
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
@@ -66,6 +67,42 @@
       <th scope="col">Route</th><th scope="col">Sources</th><th scope="col">Role</th><th scope="col">Issues</th></tr></thead>
       <tbody id="catalog"></tbody></table>
     <p class="note">Module manifest of this core (borg.deck-modules 1). PLANNED means nothing of the workspace is implemented yet.</p>
+  </section>
+  <!-- RADIO workspace (#275), stage A, read-only. Layout: v0/deck/workspaces/radio
+       (borg.deck-workspace 1); element id = panel id + "-" + field id. No controls:
+       every action is listed as text, disabled, with its reason. -->
+  <section id="view-radio" role="tabpanel" aria-labelledby="tab-radio" tabindex="0" hidden>
+    <p class="feed" id="feed-radio">v0/radio: waiting</p>
+    <p class="feed" id="feed-workspace">v0/deck/workspaces/radio: waiting</p>
+    <p class="summary" id="radio-layout"></p>
+    <div id="radio-rig">
+      <h2>Rig state (as reported)</h2>
+      <table><tbody>
+        <tr><th scope="row">State</th><td id="radio-rig-state" class="stale">UNKNOWN/RX</td></tr>
+        <tr><th scope="row">Frequency</th><td id="radio-rig-frequency">&mdash;</td></tr>
+        <tr><th scope="row">Mode</th><td id="radio-rig-mode">&mdash;</td></tr>
+        <tr><th scope="row">Passband</th><td id="radio-rig-passband">&mdash;</td></tr>
+        <tr><th scope="row">PTT (reported)</th><td id="radio-rig-ptt">unknown</td></tr>
+        <tr><th scope="row">Backend</th><td id="radio-rig-backend">&mdash;</td></tr>
+        <tr><th scope="row">TX authority</th><td id="radio-rig-authority">NONE</td></tr>
+      </tbody></table>
+      <p class="note">UNKNOWN/RX: the deck does not know the rig state and shows the station default (RX). It never means "released" or "TX allowed".</p>
+    </div>
+    <div id="radio-gates">
+      <h2>Release gates (hf-tx)</h2>
+      <table><thead><tr><th scope="col">Mode</th><th scope="col">Purpose</th><th scope="col">check()</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="radio-gates-gates"></tbody></table>
+    </div>
+    <div id="radio-k1">
+      <h2>K1 clone image</h2>
+      <ul id="radio-k1-k1" class="list"></ul>
+    </div>
+    <div id="radio-actions">
+      <h2>Actions (all disabled)</h2>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="radio-actions-actions"></tbody></table>
+    </div>
+    <p class="note">Stage A, read-only: this workspace has no TX, PTT, tune or write controls. Keying only through the local guard (#5) with its own GO (#30).</p>
   </section>
 </main>
 </body>
