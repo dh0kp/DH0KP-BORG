@@ -7,5 +7,6 @@ from .model import (CallsignAssignment, CallsignKind, Credential, IdentityError,
                     IdentityStore, LicenceClass, LicenceRecord, Role, TrainingAuthorization, User)
 from .authz import (Decision, Resource, STATION, authorize, entry_owner,  # noqa: F401
                     export_log, readable_entries)
-from .lease import Lease, LeaseConflict, LeaseError, LeaseManager  # noqa: F401
+from .lease import Lease, LeaseConflict, LeaseDenied, LeaseError, LeaseManager  # noqa: F401
+from .assignment import AssignmentCheck  # noqa: F401
 from . import session  # noqa: F401

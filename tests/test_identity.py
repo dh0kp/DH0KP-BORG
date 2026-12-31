@@ -17,9 +17,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg import release_gates as rg  # noqa: E402
 from borg.guard import TxGuard, TxState  # noqa: E402
-from borg.identity import (STATION, CallsignAssignment, Credential, IdentityError,  # noqa: E402
-                           IdentityStore, LeaseConflict, LeaseError, LeaseManager, LicenceClass,
-                           LicenceRecord, Resource, Role, TrainingAuthorization, User, authorize,
+from borg.identity import (STATION, AssignmentCheck, CallsignAssignment, Credential,  # noqa: E402
+                           IdentityError, IdentityStore, LeaseConflict, LeaseDenied, LeaseError,
+                           LeaseManager, LicenceClass, LicenceRecord, Resource, Role, TrainingAuthorization, User, authorize,
                            export_log)
 from borg.identity import session as S  # noqa: E402
 from borg.logbook import Entry, Kind, Logbook  # noqa: E402
@@ -340,7 +340,7 @@ class SessionTests(unittest.TestCase):
 class LeaseTests(unittest.TestCase):
     def setUp(self):
         self.st = station()
-        self.lm = LeaseManager(shared_rx={"radio:r1"})
+        self.lm = LeaseManager(shared_rx={"radio:r1"}, assignments=AssignmentCheck(self.st))
 
     def test_exclusive_control_and_shared_rx(self):
         a = self.lm.acquire_as(self.st.user(OP), "radio:r1", "control", 0.0, 30)
@@ -385,55 +385,55 @@ class LeaseTests(unittest.TestCase):
         self.assertTrue(self.lm.validate("radio:r1", b.token, 2.5))
 
     def test_callsign_two_sites_refused(self):
-        self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
         with self.assertRaisesRegex(LeaseConflict, "another site"):
-            self.lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 60, site="site-b")
+            self.lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 60, site="site-b", day=DAY)
         with self.assertRaisesRegex(LeaseConflict, "another site"):
-            self.lm.takeover(OP, "callsign:Q0TEST", 1.0, 60, lambda: True, site="site-b")
+            self.lm.takeover(OP, "callsign:Q0TEST", 1.0, 60, lambda: True, site="site-b", day=DAY)
         with self.assertRaises(LeaseError):
             self.lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 60)  # no site
         with self.assertRaises(LeaseError):
             self.lm.acquire(OP, "callsign:Q0TEST", "rx", 1.0, 60, site="site-a")
 
     def test_callsign_lease_canonical_no_suffix_bypass(self):
-        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
         self.assertEqual(a.resource, "callsign:Q0TEST")
         for alias in ("callsign:q0test", "callsign:Q0TEST/T", "callsign:Q0TEST/Trainee",
                       "callsign:Q0TEST/P"):
             with self.subTest(alias):
                 with self.assertRaisesRegex(LeaseConflict, "another site"):
-                    self.lm.acquire(OP, alias, "control", 1.0, 60, site="site-b")
-                self.assertTrue(self.lm.validate(alias, a.token, 1.0))
+                    self.lm.acquire(OP, alias, "control", 1.0, 60, site="site-b", day=DAY)
+                self.assertTrue(self.lm.validate(alias, a.token, 1.0, DAY))
                 self.assertEqual(self.lm.current(alias, 1.0), a)
         for bad in ("callsign:Q0TEST/Q1TEST", "callsign:TRAINEE", "callsign:/T",
                     "callsign:Q0TEST\n", "callsign:Q0TEST/T\n", "callsign:Q0TEST ", "callsign:Q0TEST\t/T"):
             with self.subTest(bad), self.assertRaises(LeaseError):
-                self.lm.acquire(OP, bad, "control", 1.0, 60, site="site-b")
+                self.lm.acquire(OP, bad, "control", 1.0, 60, site="site-b", day=DAY)
             self.assertIsNone(self.lm.current(bad, 1.0))
-            self.assertFalse(self.lm.validate(bad, a.token, 1.0))
+            self.assertFalse(self.lm.validate(bad, a.token, 1.0, DAY))
 
     def test_callsign_same_site_second_lease_refused(self):
-        self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
         with self.assertRaisesRegex(LeaseConflict, "controlled by"):
-            self.lm.acquire("u-other", "callsign:Q0TEST", "control", 1.0, 60, site="site-a")
+            self.lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 60, site="site-a", day=DAY)
 
     def test_callsign_release_and_expiry_free_other_site(self):
-        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
         self.lm.release(a, 1.0)
         self.assertIsNone(self.lm.current("callsign:Q0TEST", 1.0))
-        b = self.lm.acquire(OP, "callsign:Q0TEST", "control", 2.0, 10, site="site-b")
-        self.assertFalse(self.lm.validate("callsign:Q0TEST", a.token, 2.0))     # stale
+        b = self.lm.acquire(OP, "callsign:Q0TEST", "control", 2.0, 10, site="site-b", day=DAY)
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", a.token, 2.0, DAY))     # stale
         with self.assertRaisesRegex(LeaseConflict, "another site"):
-            self.lm.acquire(OP, "callsign:Q0TEST", "control", 3.0, 60, site="site-a")
-        c = self.lm.acquire(OP, "callsign:Q0TEST", "control", 12.0, 60, site="site-a")  # b expired
+            self.lm.acquire(OP, "callsign:Q0TEST", "control", 3.0, 60, site="site-a", day=DAY)
+        c = self.lm.acquire(OP, "callsign:Q0TEST", "control", 12.0, 60, site="site-a", day=DAY)  # b expired
         self.assertGreater(c.token, b.token)
-        self.assertFalse(self.lm.validate("callsign:Q0TEST", b.token, 12.0))
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", b.token, 12.0, DAY))
         with self.assertRaises(LeaseError):
-            self.lm.renew(b, 12.0, 10)
+            self.lm.renew(b, 12.0, 10, DAY)
 
     def test_race_callsign_two_sites(self):
         for _ in range(20):
-            lm = LeaseManager()
+            lm = LeaseManager(assignments=AssignmentCheck(self.st))
             barrier = threading.Barrier(16)
             won, lost = [], []
 
@@ -441,7 +441,7 @@ class LeaseTests(unittest.TestCase):
                 barrier.wait()
                 name = ("callsign:Q0TEST", "callsign:q0test/T")[i % 2]
                 try:
-                    won.append(lm.acquire(OP, name, "control", 0.0, 30, site=f"site-{i % 4}"))
+                    won.append(lm.acquire(OP, name, "control", 0.0, 30, site=f"site-{i % 4}", day=DAY))
                 except LeaseConflict:
                     lost.append(i)
 
@@ -457,7 +457,7 @@ class LeaseTests(unittest.TestCase):
             lm.release(won[0], 1.0)
             other = next(f"site-{k}" for k in range(4) if f"site-{k}" != won[0].site)
             self.assertEqual(lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 30,
-                                        site=other).site, other)
+                                        site=other, day=DAY).site, other)
 
     def test_clock_backwards_drops_leases(self):
         a = self.lm.acquire(OP, "radio:r9", "control", 100.0, 60)
@@ -513,6 +513,154 @@ class LeaseTests(unittest.TestCase):
         self.assertEqual(accepted_stale, [])
         live = [l for l in lm._leases["radio:race"] if l.mode == "control"]
         self.assertEqual(len(live), 1)
+
+
+class CallsignAssignmentLeaseTests(unittest.TestCase):
+    """A `callsign:` lease needs a valid assignment for its holder (deny by default)."""
+
+    def setUp(self):
+        self.st = station()
+        self.check = AssignmentCheck(self.st)
+        self.lm = LeaseManager(assignments=self.check)
+
+    def acq(self, holder, call="callsign:Q0TEST", now=0.0, day=DAY, site="site-a", ttl=60):
+        return self.lm.acquire(holder, call, "control", now, ttl, site=site, day=day)
+
+    def test_no_lookup_refuses_every_callsign_lease(self):
+        lm = LeaseManager()
+        with self.assertRaises(LeaseDenied):
+            lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
+        with self.assertRaises(LeaseDenied):
+            lm.takeover(OP, "callsign:Q0TEST", 0.0, 60, lambda: True, site="site-a", day=DAY)
+        self.assertIsNone(lm.current("callsign:Q0TEST", 0.0))
+        # radio, rfpath and rotor leases do not use the lookup
+        for res in ("radio:r1", "rfpath:p1", "rotor:az"):
+            a = lm.acquire(OP, res, "control", 1.0, 60)
+            self.assertTrue(lm.validate(res, a.token, 2.0))
+
+    def test_unassigned_refused(self):
+        for call in ("callsign:Q9NONE", "callsign:DN1ABC", "callsign:q9none/T"):
+            with self.subTest(call), self.assertRaisesRegex(LeaseDenied, "not assigned"):
+                self.acq(OP, call)
+        self.assertIsNone(self.lm.current("callsign:Q9NONE", 1.0))
+
+    def test_unverified_refused(self):
+        self.st.add_callsign(CallsignAssignment("Q1TEST", "personal", OP, dt.date(2020, 1, 1)))
+        with self.assertRaisesRegex(LeaseDenied, "not valid"):
+            self.acq(OP, "callsign:Q1TEST")
+
+    def test_expired_and_not_yet_valid_refused(self):
+        self.st.add_callsign(CallsignAssignment("Q1TEST", "personal", OP, dt.date(2027, 6, 1),
+                                                dt.date(2027, 6, 30), True))
+        for day in (dt.date(2027, 5, 31), dt.date(2027, 7, 1)):
+            with self.subTest(day), self.assertRaisesRegex(LeaseDenied, "not valid"):
+                self.acq(OP, "callsign:Q1TEST", day=day)
+        a = self.acq(OP, "callsign:Q1TEST", day=dt.date(2027, 6, 30))
+        self.assertTrue(self.lm.validate("callsign:Q1TEST", a.token, 1.0, dt.date(2027, 6, 30)))
+
+    def test_missing_or_bad_day_refused(self):
+        for day in (None, "2027-03-01", datetime(2027, 3, 1, tzinfo=timezone.utc)):
+            with self.subTest(day), self.assertRaises(LeaseDenied):
+                self.acq(OP, day=day)
+        a = self.acq(OP)
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", a.token, 1.0))      # no day
+        self.assertTrue(self.lm.validate("callsign:Q0TEST", a.token, 1.0, DAY))  # not voided
+
+    def test_wrong_principal_refused(self):
+        for holder in (T1, T2, "u-other"):
+            with self.subTest(holder), self.assertRaisesRegex(LeaseDenied, "may not use"):
+                self.acq(holder)
+        with self.assertRaises(PermissionError):              # role check stays first
+            self.lm.acquire_as(self.st.user(T1), "callsign:Q0TEST", "control", 0.0, 60,
+                               site="site-a", day=DAY)
+        a = self.lm.acquire_as(self.st.user(OP), "callsign:Q0TEST", "control", 0.0, 60,
+                               site="site-a", day=DAY)
+        self.assertEqual(a.holder_id, OP)
+        self.lm.release(a, 1.0)
+        b = self.acq(OP, now=2.0)
+        with self.assertRaises(LeaseDenied):                  # takeover by a non-holder
+            self.lm.takeover(T1, "callsign:Q0TEST", 3.0, 60, lambda: True, site="site-a", day=DAY)
+        self.assertTrue(self.lm.validate("callsign:Q0TEST", b.token, 3.0, DAY))
+
+    def test_club_operator_allowed(self):
+        self.st.add_callsign(CallsignAssignment("Q2CLUB", "club", OP, dt.date(2020, 1, 1), None,
+                                                True, frozenset({T2})))
+        self.assertEqual(self.acq(T2, "callsign:Q2CLUB").holder_id, T2)
+        with self.assertRaises(LeaseDenied):
+            self.acq(T1, "callsign:Q2CLUB", site="site-b")
+
+    def test_trainee_under_instructor_assignment(self):
+        with self.assertRaises(LeaseDenied):                  # no session yet
+            self.acq(T1)
+        s = start(self.st)                                    # OP supervises T1 on Q0TEST
+        with self.assertRaises(LeaseDenied):                  # not registered with the check
+            self.acq(T1)
+        self.check.add_session(s)
+        a = self.acq(T1, "callsign:Q0TEST/Trainee", now=1.0)
+        self.assertEqual((a.resource, a.holder_id), ("callsign:Q0TEST", T1))
+        self.assertTrue(self.lm.validate("callsign:Q0TEST", a.token, 2.0, DAY))
+        with self.assertRaises(LeaseDenied):                  # T2 is not in the session
+            self.acq(T2, site="site-b", now=2.0)
+        with self.assertRaises(LeaseDenied):                  # session is for Q0TEST only
+            self.acq(T1, "callsign:DN0TST", now=2.0)
+        s.stop(T1, 3.0)                                       # session locked: token void
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", a.token, 3.5, DAY))
+        with self.assertRaises(LeaseDenied):
+            self.lm.renew(a, 3.6, 30, DAY)
+        self.lm.release(a, 4.0)
+        with self.assertRaises(LeaseDenied):
+            self.acq(T1, now=5.0)
+
+    def test_trainee_session_under_other_instructor_callsign_refused(self):
+        st = station()
+        st.add_user(User("u-inst-2", {Role.INSTRUCTOR}))
+        st.set_licence(LicenceRecord("u-inst-2", LicenceClass.A, dt.date(2020, 1, 1), None, True))
+        st.set_training(TrainingAuthorization("u-inst-2", dt.date(2020, 1, 1), None, True))
+        st.add_callsign(CallsignAssignment("Q3TEST", "personal", "u-inst-2", dt.date(2020, 1, 1),
+                                           None, True))
+        check = AssignmentCheck(st, [start(st, instructor_id="u-inst-2", callsign="Q3TEST")])
+        lm = LeaseManager(assignments=check)
+        with self.assertRaises(LeaseDenied):                  # OP's callsign, other session
+            lm.acquire(T1, "callsign:Q0TEST", "control", 1.0, 60, site="site-a", day=DAY)
+        self.assertEqual(lm.acquire(T1, "callsign:Q3TEST", "control", 1.0, 60, site="site-a",
+                                    day=DAY).holder_id, T1)
+
+    def test_dn_cutoff(self):
+        last, first_after = dt.date(2028, 12, 31), dt.date(2029, 1, 1)
+        a = self.acq(OP, "callsign:DN0TST", day=last)         # entered until 2030, capped
+        self.assertTrue(self.lm.validate("callsign:DN0TST", a.token, 1.0, last))
+        self.assertFalse(self.lm.validate("callsign:DN0TST", a.token, 2.0, first_after))
+        self.lm.release(a, 3.0)
+        with self.assertRaisesRegex(LeaseDenied, "not valid"):
+            self.acq(OP, "callsign:DN0TST", now=4.0, day=first_after)
+
+    def test_expiry_during_lease_voids_token_for_good(self):
+        self.st.add_callsign(CallsignAssignment("Q1TEST", "personal", OP, dt.date(2020, 1, 1),
+                                                dt.date(2027, 6, 30), True))
+        last, after = dt.date(2027, 6, 30), dt.date(2027, 7, 1)
+        a = self.acq(OP, "callsign:Q1TEST", day=last, ttl=300)
+        self.assertTrue(self.lm.validate("callsign:Q1TEST", a.token, 1.0, last))
+        a = self.lm.renew(a, 2.0, 300, last)
+        self.assertFalse(self.lm.validate("callsign:Q1TEST", a.token, 3.0, after))
+        # an earlier date later on does not bring the token back
+        self.assertFalse(self.lm.validate("callsign:Q1TEST", a.token, 4.0, last))
+        with self.assertRaises(LeaseDenied):
+            self.lm.renew(a, 5.0, 300, last)
+        # the lease is not removed: the callsign stays blocked for another site until release
+        self.assertEqual(self.lm.current("callsign:Q1TEST", 6.0), a)
+        with self.assertRaises(LeaseError):
+            self.acq(OP, "callsign:Q1TEST", now=6.0, day=last, site="site-b")
+        self.assertTrue(any(e[1].startswith("assignment-lost:callsign:Q1TEST")
+                            for e in self.lm.events))
+
+    def test_lookup_error_or_bad_answer_fails_closed(self):
+        def boom(*_):
+            raise RuntimeError("store down")
+        for lookup in (boom, lambda *_: True, lambda *_: (1, "truthy"), lambda *_: None):
+            with self.subTest(lookup):
+                lm = LeaseManager(assignments=lookup)
+                with self.assertRaises(LeaseDenied):
+                    lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a", day=DAY)
 
 
 if __name__ == "__main__":
