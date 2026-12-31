@@ -5,14 +5,18 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx  --utc 2026-12-27T18:30:00Z --freq-mhz 438.95 --mode FM [--note ...]
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-swl --utc ... --freq-mhz ... --mode ... --call CALL [--note ...]
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc ... [--freq-mhz ...] [--mode ...] (--text TEXT | --stdin) [--dry-run]
-    PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH confirm-swl --id ID --operator NAME
     PYTHONPATH=src python3 -m borg.logbook --db PATH backup --out NEWFILE
     PYTHONPATH=src python3 -m borg.logbook --db NEWFILE restore --from BACKUP
-    PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE [--refresh]
-    PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked] [FILTER]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH stats [--by-month] [--cty FILE] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH import-adif FILE [--owner ...] [--cty FILE] [--dry-run]
+
+FILTER (search.Filter): [--call CALL|PATTERN] [--band BAND] [--mode MODE] [--path PATH]
+[--since UTC] [--until UTC]; every given criterion must hold.
 
 Exit codes: 0 done; 1 other error (logbook cannot be opened, entry refused,
 duplicate in add-rx/add-swl, backup/restore failed); 2 usage error
@@ -37,7 +41,7 @@ import stat
 import sys
 from datetime import datetime, timezone
 
-from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, stats
+from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, search, stats
 from .model import is_valid_owner
 
 MAX_TRANSCRIPT = 10_000
@@ -99,6 +103,33 @@ def _owner_filter(entries, owner):
     if owner is None:
         return list(entries)
     return [e for e in entries if (e.owner_id or "station") == owner]
+
+
+def _add_filter_args(p) -> None:
+    """Search/filter options shared by list, list-dxcc, stats and export-adif."""
+    p.add_argument("--call", help="callsign, or a pattern with * and ? (normalized call)")
+    p.add_argument("--band", type=str.lower, choices=search.BAND_CHOICES,
+                   help="ADIF band name, or 'unknown'")
+    p.add_argument("--mode", dest="filter_mode", metavar="MODE",
+                   help="mode as logged (case-insensitive), or 'unknown'")
+    p.add_argument("--path", dest="filter_path", choices=[x.value for x in Path])
+    p.add_argument("--since", help="start at or after: YYYY-MM-DD (00:00 UTC) or ISO 8601 "
+                                   "with offset")
+    p.add_argument("--until", help="start before: YYYY-MM-DD (00:00 UTC) or ISO 8601 "
+                                   "with offset")
+
+
+def _filter(args) -> search.Filter:
+    """The checked filter of the options above; raises ValueError."""
+    return search.Filter(call=args.call, band=args.band, mode=args.filter_mode,
+                         path=args.filter_path, since=args.since,
+                         until=args.until).checked()
+
+
+def _selected(lb: Logbook, args):
+    """Entries of --kind, --owner and the search filter."""
+    kind = Kind(args.kind) if getattr(args, "kind", None) else None
+    return search.select(_owner_filter(lb.entries(kind), args.owner), args.filter)
 
 
 def _load_cty(path):
@@ -182,7 +213,7 @@ def _list_dxcc(lb: Logbook, args) -> int:
     """Stored DXCC hints next to the file's DXCC/COUNTRY. Empty cells: no value."""
     hints = lb.dxcc_hints(args.check)
     print("\t".join(LIST_DXCC_HEADER))
-    for e in _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner):
+    for e in _selected(lb, args):
         h = hints.get(e.id)
         if h is None:
             continue
@@ -248,7 +279,7 @@ def _import(lb: Logbook, args, text: str) -> int:
 
 
 def _list(lb: Logbook, args) -> int:
-    for e in _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner):
+    for e in _selected(lb, args):
         conf = "" if e.confidence is None else f"{e.confidence:.3f}"
         freq = "" if e.rx_mhz is None else f"{e.rx_mhz:.6f}"
         print("\t".join((e.id, e.kind.value, e.start_utc.isoformat(), e.band or "", freq,
@@ -258,7 +289,7 @@ def _list(lb: Logbook, args) -> int:
 
 
 def _export(lb: Logbook, args) -> int:
-    es = _owner_filter(lb.entries(), args.owner)
+    es = _selected(lb, args)
     text = adif.export(es, include_unconfirmed_machine=args.include_unconfirmed_asr,
                        hints=lb.dxcc_hints())
     skipped = sum(1 for e in es if adif.unconfirmed_machine(e))
@@ -280,7 +311,7 @@ def _stats(lb: Logbook, args) -> int:
         table = _load_cty(args.cty)
         if table is None:
             return 2
-    es = _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner)
+    es = _selected(lb, args)
     print("\t".join(stats.HEADER))
     for r in stats.rows(es, by_month=args.by_month):
         print(r.tsv())
@@ -356,6 +387,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    _add_filter_args(p)
     p = sub.add_parser("confirm-swl", help="operator confirms the heard callsign of an swl "
                                            "entry (it stays an swl entry, never a QSO)")
     p.add_argument("--id", required=True)
@@ -369,12 +401,14 @@ def main(argv=None) -> int:
     p.add_argument("--include-unconfirmed-asr", action="store_true",
                    help="also export swl entries from transcripts that no operator confirmed")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    _add_filter_args(p)
     p = sub.add_parser("stats", help="local counts by kind, band, mode and path "
                                      "(for the operator; not an export)")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--by-month", action="store_true", help="group by UTC month as well")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p.add_argument("--cty", help="local CTY.DAT (AD1C) file: also count by DXCC entity hint")
+    _add_filter_args(p)
     p = sub.add_parser("backfill-dxcc", help="store the DXCC hint for entries that have none "
                                              "(idempotent)")
     p.add_argument("--cty", required=True, help="local CTY.DAT (AD1C) file")
@@ -385,6 +419,7 @@ def main(argv=None) -> int:
                    help="only entries with this ADIF comparison result")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    _add_filter_args(p)
     p = sub.add_parser("import-adif", help="import an ADI file as qso_candidate / swl entries "
                                            "(duplicates and rejected records skipped)")
     p.add_argument("file", help=f"local ADI file, at most {MAX_ADIF_BYTES} bytes; "
@@ -401,6 +436,12 @@ def main(argv=None) -> int:
     p.add_argument("--min-cell", type=int, default=aggregate.DEFAULT_MIN_CELL)
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     args = ap.parse_args(argv)
+    args.filter = None
+    if args.cmd in ("list", "list-dxcc", "stats", "export-adif"):
+        try:
+            args.filter = _filter(args)  # before the logbook opens: a bad filter changes nothing
+        except ValueError as exc:
+            ap.error(str(exc))
     if args.cmd == "restore":                 # before --db is opened: it must not exist
         try:
             n = Logbook.restore(args.source, args.db)

@@ -48,6 +48,12 @@ ADIF import (`import-adif FILE [--owner …] [--cty FILE] [--dry-run]`):
 - **Input file limits:** at most 5 000 000 bytes (`MAX_ADIF_BYTES`, about 20 000 records of a typical log), ASCII only (ADX is not supported), a regular file (no FIFO or device), and the file itself must not be a symlink (it is opened with `O_NOFOLLOW`). It must parse as ADI and hold at least one record. The CTY file and the ADI file are both checked before the logbook is opened, so a bad file changes nothing and creates no logbook file.
 - **Exit codes:** 0 done (also a dry run without rejects); 1 the logbook cannot be opened or refuses an entry (as for the other commands); 2 usage error (argparse) or a bad `--cty` file (as for `add-swl`, `add-heard`, `backfill-dxcc`, `stats`); 3 the input is not a readable ADI file (missing, symlink, not a regular file, too large, not ASCII, parse error, no records); 4 done, but one or more records were rejected and skipped (a dry run reports the same).
 
+Search and filter (`list`, `list-dxcc`, `stats`, `export-adif`; `borg.logbook.search`, #31):
+- **Options:** `--call CALL` (the normalized callsign; `*` matches any run of characters and `?` one, e.g. `--call 'Q1AAA*'` also finds `Q1AAA/P`; case and spaces are ignored, other characters are refused), `--band BAND` (ADIF band name, or `unknown` for entries without a band), `--mode MODE` (as logged, ignoring case; `unknown` for entries without a mode), `--path direct|repeater|network-linked|unknown`, `--since` and `--until` (UTC start time; `YYYY-MM-DD` means 00:00 UTC that day, otherwise ISO 8601 with an offset; `--since` is inclusive, `--until` exclusive). They combine with `--kind` and `--owner`; every given criterion must hold.
+- **Only a selection:** a filter never changes, confirms or relabels an entry. `export-adif` with a filter still writes only `qso` and `swl` entries, leaves out unconfirmed `asr` entries (and reports how many of the selected ones), and never writes the owner. `stats` with a filter counts the selected entries, also for `--cty`; it stays a local view and is not an export.
+- **Errors:** a bad criterion (unknown band, a pattern with other characters, a time without offset, `--until` not after `--since`) is a usage error (exit 2), reported before the logbook is opened, so no file is created.
+- `aggregate` takes no search filter: its contract (ADR-0009) is unchanged.
+
 Statistics (`stats`):
 - **Output:** counts as TSV by kind, band, mode and path. With `--by-month` they are also split by UTC month. `--kind` and `--owner` filter as with `list`.
 - **Last line:** received entries (`rx_event` + `swl`), candidates, operator-confirmed QSOs and QSLs received, each counted separately.
@@ -84,7 +90,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - The aggregate is unchanged: `countries` stays `unknown`.
 
 ## Not yet included
-DXCC numbers (CTY.DAT has none); a run with the real AD1C file; search and a UI that writes (the COMMAND DECK LOG view, #275, only reads: docs/COMMAND_DECK.md); ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+DXCC numbers (CTY.DAT has none); a run with the real AD1C file; a UI that writes, and search in the COMMAND DECK LOG view (#275, it only reads: docs/COMMAND_DECK.md; the CLI has the search filter above); ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 
