@@ -32,7 +32,6 @@ import json
 import math
 import pathlib
 import queue
-import re
 import sys
 import threading
 import time
@@ -451,7 +450,7 @@ pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=
 MAX_TX_BODY = 64 * 1024
 _clone_lock = threading.Lock()
 IMAGE_DIR = pathlib.Path.home() / ".local/share/borg/radio-images"   # private, never in the repo (#207)
-IMAGE_NAME = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.img")   # what radio_clone.save_image writes
+IMAGE_NAME = radio_clone.IMAGE_NAME   # what radio_clone.save_image writes
 IMAGE_LIST_MAX = 10
 VERIFY_PAUSE_S = 3.0   # between the upload session and the verify download; an assumption, not measured
 # passed to radio_clone at call time, so a test can set 0; the defaults are radio_clone's own (#302)

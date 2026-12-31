@@ -4,13 +4,20 @@
 
     PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--port 8740]
     [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
-    [--rigctld-port 4532] [--logbook /path/to/logbook.sqlite]
+    [--rigctld-port 4532] [--radio-images DIR] [--logbook /path/to/logbook.sqlite]
     [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ]
     [--spectrum-centre-hz HZ] [--spectrum-bins 1024] [--rx-monitor-url URL]
 
 --rigctld-port gives GET /v0/radio (COMMAND DECK RADIO, #275) a read-only
 backend: a rigctld on 127.0.0.1 that is asked only f, m and t. Without it the
 RADIO view shows UNKNOWN/RX.
+
+--radio-images gives the RADIO view (k1_image) the directory where the RX
+Monitor saves K1 clone images (private data, outside the repository). It is
+opened read-only for each read and never created or changed; the view lists
+at most the 20 newest images with name, size, UTC time and sha256, never the
+image bytes or the path. Without it, or when the directory cannot be read,
+k1_image reports available false.
 
 --logbook gives GET /v0/log (COMMAND DECK LOG, #275) a logbook (#31) to show.
 It is opened read-only (SQLite mode=ro) for each read and never created or
@@ -43,6 +50,7 @@ import time
 from . import deck
 from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
+from .k1_images import ImageDir
 from .log_view import LogReader
 from .radio_view import RigReader
 from .registry import Registry
@@ -85,6 +93,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rigctld-port", type=int, metavar="PORT",
                     help="read-only rig backend for the RADIO view: rigctld on 127.0.0.1:PORT "
                     "(only f, m, t are sent)")
+    ap.add_argument("--radio-images", metavar="DIR",
+                    help="K1 clone image directory of the RX Monitor for the RADIO view, opened "
+                    "read-only; never created or changed; only sha256 values are shown")
     ap.add_argument("--logbook", metavar="PATH",
                     help="logbook (#31) for the LOG view, opened read-only (SQLite mode=ro); "
                     "never created or changed")
@@ -148,6 +159,7 @@ def main(argv=None) -> int:
     sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
                      max_skew_s=args.max_skew, rig=rig,
+                     radio_images=ImageDir(args.radio_images) if args.radio_images else None,
                      logbook=LogReader(args.logbook) if args.logbook else None,
                      spectrum=spectrum, rx_monitor_url=args.rx_monitor_url).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):

@@ -17,12 +17,17 @@ know the state and shows the station default (RX). It never means
 
 The only backend is ``RigReader``: a fresh read-only ``RigctldClient``
 (loopback, ``allow_tune=False``) per read, which sends only ``f``, ``m`` and
-``t``. A K1 clone-image API does not exist in the core yet (#6, #207, #252),
-so ``k1_image`` reports it as not available.
+``t``. ``k1_image`` is the read-only list of saved K1 clone images
+(``borg.core.k1_images``, ``--radio-images DIR``; #6, #207, #252): names,
+sizes, times and sha256 values, never image bytes. Without a directory it
+reports ``available: false``. It does not change ``backend``, ``rig`` or
+``display_state``.
 """
 from __future__ import annotations
 
 from borg.adapters.hamlib import RigctldClient
+
+from . import k1_images
 
 CONTRACT = "borg.core.radio-view"
 VERSION = "0.1"
@@ -73,9 +78,10 @@ def _gate_summary(gates: list) -> str:
             "an open gate is only a precondition, not a permission")
 
 
-def view(reader, gates_view: dict) -> dict:
+def view(reader, gates_view: dict, images=None) -> dict:
     """Build the radio view. ``reader`` is None or has ``kind`` and ``read()``;
-    ``gates_view`` is the borg.core.gates-view dict (fail closed when invalid)."""
+    ``gates_view`` is the borg.core.gates-view dict (fail closed when invalid);
+    ``images`` is None or a ``k1_images.ImageDir`` (read-only)."""
     rig = {"frequency_hz": None, "mode": None, "passband_hz": None, "ptt": "unknown"}
     if reader is None:
         backend = {"kind": "none", "status": "none", "error": "no rig backend configured"}
@@ -104,6 +110,5 @@ def view(reader, gates_view: dict) -> dict:
     return {"contract": CONTRACT, "version": VERSION, "stage": "A", "read_only": True,
             "tx_authority": False, "backend": backend, "rig": rig, "display_state": display,
             "gates": gates, "gate_summary": summary,
-            "k1_image": {"available": False, "issues": [6, 207, 252],
-                         "reason": "no read-only core API for K1 clone images yet"},
+            "k1_image": k1_images.view(images),
             "actions": actions}
