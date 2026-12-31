@@ -38,13 +38,34 @@ The hash only proves that the built text is the text that was approved. It is no
 - The site is written to a staging directory next to `--out`. Then the public gate (`borg.publicgate`, docs/PUBLIC_GATE.md) scans every source page as raw text and every output file. Escaping turns quotes into `&quot;`, so the raw source is scanned as well. The repository allowlist is not applied: the build has no exceptions.
 - Exit 1: any finding. The findings are printed masked, the staging directory is deleted and nothing is left at `--out`. An earlier build at `--out` is removed before the new build starts, so after a failure there is no stale site either.
 - Exit 3: an approved source changed since its release (see above). The staging directory is deleted and nothing is left at `--out`.
-- Exit 4: the link or accessibility checks below found a problem in a generated page. Each problem is printed (`build_site: check: PAGE[:LINE]: ...`), the staging directory is deleted and nothing is left at `--out`. The gate runs first: with gate findings the build exits 1 and does not print check messages, because they quote hrefs unmasked.
+- Exit 5: an output file holds a control element or a reference to the private station network (see "No controls on the public site" below). Each finding is printed as `build_site: controls: FILE[:LINE]: RULE`, without the matched text. The staging directory is deleted and nothing is left at `--out`.
+- Exit 4: the link or accessibility checks below found a problem in a generated page. Each problem is printed (`build_site: check: PAGE[:LINE]: ...`), the staging directory is deleted and nothing is left at `--out`.
+- Order: gate (exit 1), then the control check (exit 5), then the link and accessibility checks (exit 4). The first stage with a finding decides; later stages do not run. Check messages quote hrefs unmasked, so they are only printed once the gate and the control check have passed.
 - Each source is read once; the hash check, the page and the gate scan of the output all use those same bytes. The gate scans the source file once more as raw text.
 - Exit 0: the staging directory is renamed to `--out`.
 
 ## Output
 - `README.md` becomes `index.html`; any other `X.md` becomes `X.html` at the same path. Each page gets a navigation bar (manifest order), one shared `style.css` (light and dark mode, readable on a phone) and a footer with the project motto and the licence note (documentation CC-BY-SA-4.0 with attribution, software and data GPL-3.0-or-later, hardware CERN-OHL-S-2.0, see LICENSING.md).
 - No scripts, no images, no external assets, no tracking. Each page sets a Content Security Policy that allows only the local stylesheet.
+
+## No controls on the public site
+Operator contract (#25, operator decision of 2026-12-31): the RX monitor, PTT, rig, rotor and node control stay on the tailnet only. The public site is read-only documentation. It must not contain anything that controls a station, and must not point to the private station network. `check_no_controls` in `tools/build_site.py` enforces this on every file in the output, for the normal build and for every `--include-pending` preview alike; a finding fails the build with exit 5. Like the other checks it is offline.
+
+- File types: only the suffixes in `ALLOWED_SUFFIXES` (`.html`, `.css`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`; case does not matter) and the build marker `.borg-site` at the top of the output. Anything else fails, including `.js`, `.svg` (it can carry script), `.json` and files without a suffix. Symlinks fail. Image files are not text-scanned; their metadata goes through the public gate.
+- Each `.html` and `.css` file and the marker are scanned twice: as written, and decoded with `html.unescape` and `urllib.parse.unquote`, repeated until the text no longer changes. All matching is case-insensitive. So `&#47;api&#47;`, `%2Fapi%2F`, `%252F...` and `<ScRiPt>` are caught. The rules are the constant `NO_CONTROL_RULES` plus `NO_CONTROL_NETWORKS`:
+  - `script`: `<script` and `</script` in any case.
+  - `event-handler`: an `on...=` attribute inside a tag.
+  - `javascript-url`: `javascript:`, also with tabs or newlines inside the word.
+  - `control-element`: `<form`, `<input`, `<button`, `<textarea`, `<select`, `<iframe`, `<object`, `<embed`.
+  - `meta-refresh`: `<meta ... http-equiv="refresh"`. The Content Security Policy `<meta http-equiv>` is allowed.
+  - `control-path`: the monitor and control paths `/radio`, `/tx`, `/rx` and `/api` as a root-absolute path (in `href`, `src`, `srcset`, CSS `url(...)` or plain text) or directly after a URL host (`https://host/api/...`). Relative site paths such as `docs/radio/x.html` or `../radio/x.html` do not match, so the site's own `docs/radio/` pages pass.
+  - `tailnet-host`: any `.ts.net` name. `localhost`. `loopback`: `127.x.y` and `127.x.y.z`.
+  - `private-address` (RFC 1918) and `cgnat-address` (RFC 6598 shared address space, the 100.64/10 block, used by tailnets): any dotted IPv4 address in these networks.
+  - `websocket`: `ws://` and `wss://`.
+- The decoded pass means markup that a page only shows as text (for example `&lt;form&gt;` in a code sample) fails as well. This is deliberate: fail closed. Such an example has to be described in words.
+- Findings name the file, the line and the rule, never the matched text, so a tailnet name is not printed.
+- Not covered: IPv4 addresses written as one decimal or hex number, IPv6 addresses (the public gate covers private IPv6), host names that resolve to the station network without being one of the forms above, and content inside images. This check does not replace the public gate or the human review.
+- At the time of writing every page in `site/manifest.json` passes in a `--include-pending` preview with 0 findings, the preview banner included.
 
 ## Link and accessibility checks
 After the gate passes, `check_site` parses every generated `.html` page with `html.parser` (no regular expressions on HTML) and checks it. Preview builds (`--include-pending`) run the same checks and fail the same way. Everything is offline (Stage A): no link is fetched and no network request is made.
