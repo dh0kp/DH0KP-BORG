@@ -392,7 +392,7 @@
     8,
     14
    ],
-   "status": "evaluated",
+   "status": "approved-for-simulation",
    "canonical_url": "https://github.com/Hamlib/Hamlib",
    "listed_as": "https://github.com/Hamlib/Hamlib",
    "license": {
@@ -417,9 +417,13 @@
     {
      "kind": "licence",
      "ref": "Pinned upstream 4.5.5 (the version in libhamlib-utils=4.5.5-3.2build2): https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/LICENSE (tag 4.5.5) states the same split as at 4.7.2, library LGPL-2.1-or-later, supplied programs GPL-2.0-or-later. https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/tests/rigctld.c and https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/tests/rotctld.c, plus tests/rigctl_parse.c and tests/rotctl_parse.c, carry 'either version 2 of the License, or (at your option) any later version' of the GNU GPL, so the binaries BORG runs are GPL-2.0-or-later. Cross-check, Ubuntu noble copyright file of the source package: https://changelogs.ubuntu.com/changelogs/pool/universe/h/hamlib/hamlib_4.5.5-3.2build2/copyright (read 2026-12-31, sha256 2133c5df9bfe2121faaf3c78dac459e589202838e0e2154d472a6b0ff9bc3895) says 'LGPL-2.1+ and GPL-2+', libraries LGPL 2.1 or later, utilities GPL 2 or later; its GPL-2+ stanza quotes 'version 3 of the License' by mistake, a Debian packaging slip that does not change the upstream notices. No licence difference between 4.5.5 and 4.7.2."
+    },
+    {
+     "kind": "simulation",
+     "ref": "Hosted CI run https://github.com/dh0kp/DH0KP-BORG/actions/runs/52972153549 (workflow Bootstrap CI, push to main, head f5c30586206d3432805a1a088b7d86544a590002, after the merges of #291 and #293; job bootstrap, image ubuntu-24.04 version 20261129.29.1, Ubuntu 24.04.5 LTS, no hardware attached). The install step log shows 'Unpacking libhamlib-utils (4.5.5-3.2build2)', 'Unpacking libhamlib4t64:amd64 (4.5.5-3.2build2)' and 'Unpacking direwolf (1.7+dfsg-2build2)' from noble/universe. The unittest step ends 'Ran 1637 tests' and 'OK (skipped=2)'; both skips are test_radio_image.RealChirpTests (CHIRP not installed), none is a Hamlib or Dire Wolf test. Hamlib tests that ran against the pinned package, each reported 'ok': test_hamlib_adapter.RealRigctldTests.test_dummy_rig_read_and_tune and test_hamlib_adapter.RealRotctldTests.test_dummy_rotor_position_only (2 tests). They start rigctld/rotctld with the dummy model (-m 1) on 127.0.0.1 and talk to them through borg's RigctldClient/RotctldClient over TCP. Dummy backends only: no radio, rotor, PTT or serial port. The same 2 tests also reported 'ok' in run https://github.com/dh0kp/DH0KP-BORG/actions/runs/52968997492 (head 7f0ce005a6f96a6e68752c1bca0d34d67c269b30, the #293 merge). Simulation only, no bench evidence."
     }
    ],
-   "notes": "PoC 1: the adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly libhamlib-utils=4.5.5-3.2build2 (upstream 4.5.5, Ubuntu packaging; see ci_package), older than tag 4.7.2; the licence was checked at both 4.5.5 and 4.7.2 and is the same. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
+   "notes": "PoC 1: the adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly libhamlib-utils=4.5.5-3.2build2 (upstream 4.5.5, Ubuntu packaging; see ci_package), older than tag 4.7.2; the licence was checked at both 4.5.5 and 4.7.2 and is the same. approved-for-simulation (#46) on the simulation evidence of hosted CI run 52972153549: only for hardware-free use as a separate program on loopback or on files in the hosted CI. Not integrated: that needs ci evidence; not bench-verified: simulation never counts as bench evidence.",
    "ci_package": {
     "runner": "ubuntu-24.04",
     "package": "libhamlib-utils",
@@ -1045,7 +1049,7 @@
     23,
     46
    ],
-   "status": "evaluated",
+   "status": "approved-for-simulation",
    "canonical_url": "https://github.com/wb2osz/direwolf",
    "listed_as": "https://github.com/wb2osz/direwolf",
    "license": {
@@ -1070,9 +1074,13 @@
     {
      "kind": "licence",
      "ref": "Pinned upstream 1.7 (the version in direwolf=1.7+dfsg-2build2): https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/LICENSE (tag 1.7) is the GPL-2.0 text, byte-identical to 1.8.1; https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/src/direwolf.c and https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/src/atest.c say 'either version 2 of the License, or (at your option) any later version', so GPL-2.0-or-later as at 1.8.1. Cross-check, Ubuntu noble copyright file: https://changelogs.ubuntu.com/changelogs/pool/universe/d/direwolf/direwolf_1.7+dfsg-2build2/copyright (read 2026-12-31, sha256 5f9368900b036d1c831127bb6e9a3f0b377c255bf4a0e8a0c5800c09eae73c59) gives GPL-2+ for Files: *, and lists bundled code under external/ with its own terms: geotranz 'Permissive-NGA', regex LGPL-2.1+, misc 'BSD-3-clause or GPL-2+' and 'BSD-4-clause or GPL-2+' (external/hidapi is not listed there; its own LICENSE.txt at the tag offers GPL-3.0, a BSD-style or the original HIDAPI licence). spdx_detected names the project licence only; BORG neither links nor redistributes any of it."
+    },
+    {
+     "kind": "simulation",
+     "ref": "Hosted CI run https://github.com/dh0kp/DH0KP-BORG/actions/runs/52972153549 (workflow Bootstrap CI, push to main, head f5c30586206d3432805a1a088b7d86544a590002, after the merges of #291 and #293; job bootstrap, image ubuntu-24.04 version 20261129.29.1, Ubuntu 24.04.5 LTS, no hardware attached). The install step log shows 'Unpacking libhamlib-utils (4.5.5-3.2build2)', 'Unpacking libhamlib4t64:amd64 (4.5.5-3.2build2)' and 'Unpacking direwolf (1.7+dfsg-2build2)' from noble/universe. The unittest step ends 'Ran 1637 tests' and 'OK (skipped=2)'; both skips are test_radio_image.RealChirpTests (CHIRP not installed), none is a Hamlib or Dire Wolf test. Dire Wolf tests that ran against the pinned package, each reported 'ok': test_ax25_afsk.DireWolfAtestTests.test_atest_decodes_our_frame, test_ax25_afsk.DireWolfAtestTests.test_atest_rejects_corrupted_fcs, test_ax25_digipeater.DireWolfPathTests.test_atest_decodes_our_paths, test_ax25_digipeater.DireWolfPathTests.test_we_decode_gen_packets_paths and test_iq_fm.DireWolfIqTests.test_gen_packets_through_iq (5 tests). They run atest and gen_packets on WAV files in a temporary directory: no sound card, radio, PTT or network use. The same 5 tests also reported 'ok' in run https://github.com/dh0kp/DH0KP-BORG/actions/runs/52968997492 (head 7f0ce005a6f96a6e68752c1bca0d34d67c269b30, the #293 merge). Simulation only, no bench evidence."
     }
    ],
-   "notes": "PoC 3: atest from the distribution package, on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly direwolf=1.7+dfsg-2build2 (upstream 1.7, Ubuntu packaging; see ci_package), older than tag 1.8.1; the licence was checked at both 1.7 and 1.8.1 and is the same. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
+   "notes": "PoC 3: atest from the distribution package, on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly direwolf=1.7+dfsg-2build2 (upstream 1.7, Ubuntu packaging; see ci_package), older than tag 1.8.1; the licence was checked at both 1.7 and 1.8.1 and is the same. approved-for-simulation (#46) on the simulation evidence of hosted CI run 52972153549: only for hardware-free use as a separate program on loopback or on files in the hosted CI. Not integrated: that needs ci evidence; not bench-verified: simulation never counts as bench evidence.",
    "ci_package": {
     "runner": "ubuntu-24.04",
     "package": "direwolf",
