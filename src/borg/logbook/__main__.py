@@ -12,10 +12,19 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
     PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE [--refresh]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH import-adif FILE [--owner ...] [--cty FILE] [--dry-run]
 
-Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
-callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. There is no command that creates
-or confirms a QSO. An `rx_event` has no callsign; a heard and identified
+Exit codes: 0 done; 1 other error (logbook cannot be opened, entry refused,
+duplicate in add-rx/add-swl, backup/restore failed); 2 usage error
+(argparse) or a bad --cty file. import-adif also: 3 the input is not a readable
+ADI file (missing, symlink, not a regular file, larger than MAX_ADIF_BYTES, not
+ASCII, parse error, no records); 4 done, but one or more records were rejected
+and skipped (operator decision 31.12.2026: valid records are imported).
+
+Only `rx_event` and `swl` can be added by hand here; `add-heard` makes them from the
+callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. `import-adif`
+makes `qso_candidate` and `swl` entries from an ADI file (adif.import_into). There is
+no command that creates or confirms a QSO. An `rx_event` has no callsign; a heard and identified
 station is an `swl`. Times must carry an explicit UTC offset.
 """
 from __future__ import annotations
@@ -24,12 +33,18 @@ import argparse
 import json
 import os
 import sqlite3
+import stat
 import sys
 from datetime import datetime, timezone
 
 from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, stats
+from .model import is_valid_owner
 
 MAX_TRANSCRIPT = 10_000
+# import-adif reads at most this many bytes; about 20 000 records of a typical log.
+MAX_ADIF_BYTES = 5_000_000
+EXIT_BAD_INPUT = 3       # import-adif: the file is not a readable ADI file
+EXIT_REJECTED = 4        # import-adif: done, rejected records skipped
 
 
 def _add(lb: Logbook, args, kind: Kind) -> int:
@@ -103,6 +118,62 @@ def _backfill(lb: Logbook, table, refresh: bool) -> int:
     return 0
 
 
+def _owner_arg(value: str) -> str:
+    """argparse type for --owner where it is checked before the logbook opens."""
+    if not is_valid_owner(value):
+        raise argparse.ArgumentTypeError("must be 'station' or a pseudonymous user id u-…")
+    return value
+
+
+def _read_adif(path: str):
+    """Text of a local ADI file, or None after printing the error. The file itself
+    must not be a symlink (O_NOFOLLOW), must be a regular file (no FIFO or device,
+    O_NONBLOCK) of at most MAX_ADIF_BYTES, ASCII, and parse with at least one record."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+    except OSError as exc:
+        print(f"error: cannot open {path} ({type(exc).__name__}); a symlink is not followed",
+              file=sys.stderr)
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            print(f"error: {path} is not a regular file", file=sys.stderr)
+            return None
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            data = f.read(MAX_ADIF_BYTES + 1)     # bounded even if the file grows
+    except OSError as exc:
+        print(f"error: cannot read {path} ({type(exc).__name__})", file=sys.stderr)
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+    if len(data) > MAX_ADIF_BYTES:
+        print(f"error: {path} is larger than {MAX_ADIF_BYTES} bytes", file=sys.stderr)
+        return None
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        print(f"error: {path} is not ASCII; ADI lengths are byte counts (ADX is not supported)",
+              file=sys.stderr)
+        return None
+    try:
+        records = adif.parse(text)    # whole-file check; adif.plan parses it again
+    except ValueError as exc:
+        print(f"error: {path} is not a readable ADI file: {exc}", file=sys.stderr)
+        return None
+    if not records:
+        print(f"error: {path} has no ADIF records", file=sys.stderr)
+        return None
+    return text
+
+
+def _cell(value) -> str:
+    """File values are free text: no tab or newline in a TSV cell."""
+    return " ".join((value or "").split())
+
+
 LIST_DXCC_HEADER = ("id", "kind", "call", "hint_entity", "hint_prefix", "hint_dxcc",
                     "adif_dxcc", "adif_country", "check", "cty_version")
 
@@ -115,13 +186,64 @@ def _list_dxcc(lb: Logbook, args) -> int:
         h = hints.get(e.id)
         if h is None:
             continue
-        cells = (e.id, e.kind.value, h.call, h.entity, h.prefix,
-                 None if h.dxcc_number is None else str(h.dxcc_number),
-                 h.adif_dxcc, h.adif_country, h.adif_check, h.cty_version)
-        # File values are free text: no tab or newline in a TSV cell.
-        print("\t".join(" ".join((c or "").split()) for c in cells))
-    print("# hint from the callsign prefix (CTY.DAT), not a verified country; "
-          "the file's DXCC/COUNTRY are shown as given")
+        print(_hint_row(e.id, e, h))
+    print(LIST_DXCC_NOTE)
+    return 0
+
+
+LIST_DXCC_NOTE = ("# hint from the callsign prefix (CTY.DAT), not a verified country; "
+                  "the file's DXCC/COUNTRY are shown as given")
+
+
+def _hint_row(eid, e, h) -> str:
+    cells = (eid, e.kind.value, h.call, h.entity, h.prefix,
+             None if h.dxcc_number is None else str(h.dxcc_number),
+             h.adif_dxcc, h.adif_country, h.adif_check, h.cty_version)
+    return "\t".join(_cell(c) for c in cells)
+
+
+IMPORT_HEADER = ("record", "status", "kind", "call", "reason")
+
+
+def _import(lb: Logbook, args, text: str) -> int:
+    """ADI file into the logbook through adif.plan / adif.import_into with
+    skip_rejected=True: new records in one transaction, rejected ones listed and
+    skipped. A dry run works on the read-only snapshot that main() opened, so
+    nothing is written."""
+    steps = adif.plan(lb, text, args.owner)      # text and owner were checked in main()
+    print("\t".join(IMPORT_HEADER))
+    count = {"new": 0, "duplicate": 0, "rejected": 0}
+    for n, status, e, reason in steps:
+        count[status] += 1
+        print("\t".join((str(n), status, e.kind.value if e else "", _cell(e.call if e else ""),
+                         _cell(reason))))
+    print(f"# new: {count['new']}  duplicate: {count['duplicate']}  "
+          f"rejected: {count['rejected']}")
+    # Into the snapshot on a dry run.
+    adif.import_into(lb, text, owner_id=args.owner, skip_rejected=True)
+    print("# dry run: nothing written" if args.dry_run
+          else f"# imported {count['new']} entries")
+    if lb.cty is not None:
+        hints = lb.dxcc_hints()
+        print()
+        print("\t".join(LIST_DXCC_HEADER))
+        stored = mismatch = 0
+        for _n, status, e, _r in steps:
+            eid = lb.find_duplicate(e) if status == "new" else None
+            h = hints.get(eid) if eid else None
+            if h is None:
+                continue
+            stored += 1
+            mismatch += h.adif_check == "mismatch"
+            print(_hint_row("" if args.dry_run else eid, e, h))
+        print(LIST_DXCC_NOTE)
+        print(f"# DXCC hints {'computed' if args.dry_run else 'stored'}: {stored}; "
+              f"ADIF DXCC/COUNTRY vs hint mismatch: {mismatch}; {lb.cty.source}")
+    if count["rejected"]:
+        print(f"warning: {count['rejected']} record(s) rejected and "
+              f"{'would be ' if args.dry_run else ''}skipped; see the lines with status "
+              f"'rejected'", file=sys.stderr)
+        return EXIT_REJECTED
     return 0
 
 
@@ -263,6 +385,16 @@ def main(argv=None) -> int:
                    help="only entries with this ADIF comparison result")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
+    p = sub.add_parser("import-adif", help="import an ADI file as qso_candidate / swl entries "
+                                           "(duplicates and rejected records skipped)")
+    p.add_argument("file", help=f"local ADI file, at most {MAX_ADIF_BYTES} bytes; "
+                                f"a symlink is refused")
+    p.add_argument("--owner", type=_owner_arg,
+                   help="pseudonymous owner u-… or 'station' for every entry (default: station)")
+    p.add_argument("--cty", help="local CTY.DAT (AD1C) file: store the DXCC hint and show "
+                                 "mismatches with the file's DXCC/COUNTRY")
+    p.add_argument("--dry-run", action="store_true",
+                   help="show new/duplicate/rejected per record, store nothing and create no file")
     p = sub.add_parser("aggregate", help="counts-only JSON for the #25 privacy gate; "
                                          "never approved for publication by itself")
     p.add_argument("--out")
@@ -281,10 +413,15 @@ def main(argv=None) -> int:
         print(f"error: cannot back up: {args.db} is not a file", file=sys.stderr)
         return 1
     table = None
-    if args.cmd in ("add-swl", "add-heard", "backfill-dxcc") and args.cty:
+    if args.cmd in ("add-swl", "add-heard", "backfill-dxcc", "import-adif") and args.cty:
         table = _load_cty(args.cty)  # before the logbook is opened: a bad file changes nothing
         if table is None:
             return 2
+    text = None
+    if args.cmd == "import-adif":
+        text = _read_adif(args.file)  # before the logbook is opened, as the CTY file
+        if text is None:
+            return EXIT_BAD_INPUT
     try:
         # A dry run works on a read-only snapshot: it never creates, migrates or
         # changes the logbook file.
@@ -295,7 +432,7 @@ def main(argv=None) -> int:
         print(f"error: cannot open logbook: {exc}", file=sys.stderr)
         return 1
     if args.cmd != "backfill-dxcc":
-        lb.cty = table               # add-swl / add-heard store the hint with the entry
+        lb.cty = table               # add-swl / add-heard / import-adif store the hint
     try:
         if args.cmd == "add-rx":
             return _add(lb, args, Kind.RX_EVENT)
@@ -323,6 +460,8 @@ def main(argv=None) -> int:
             return _list_dxcc(lb, args)
         if args.cmd == "stats":
             return _stats(lb, args)
+        if args.cmd == "import-adif":
+            return _import(lb, args, text)
         return _export(lb, args)
     except (LogbookError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
