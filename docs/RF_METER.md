@@ -73,25 +73,38 @@ A missing temperature is always denied, with or without a derating. With a `desi
 
 ### Reading against the rating
 
-`borg.rfmeter.rated.measure_rated(p_fwd_w, p_rev_w, freq_hz=, cal=, today=, saturated=, rating=None, mode=, temp_c=, duty=, env=)` is `measure()` with an optional rating check. Without `rating` it returns exactly what `measure()` returns. `check_rating(result, rating, freq_hz=, mode=, temp_c=, duty=, env=)` adds the same check to an existing `measure()` result and returns a copy. With a rating, the result gets three more keys:
+`borg.rfmeter.rated.measure_rated(p_fwd_w, p_rev_w, freq_hz=, cal=, today=, saturated=, rating=None, mode=, temp_c=, duty=, env=, power_uncertainty=0.10)` is `measure()` with an optional rating check. Without `rating` it returns exactly what `measure()` returns. `check_rating(result, rating, freq_hz=, mode=, temp_c=, duty=, env=, power_uncertainty=0.10)` adds the same check to an existing `measure()` result and returns a copy. With a rating, the result gets four more keys:
 
-- `rating`: the `allowed()` result for the measured forward power `p_fwd_w`, plus the checked `power_w` and `pep_w`. With `env` (an `envelope()` result of the same transmission), its `pep_w` is checked as PEP.
-- `rating_ok`: true only when `allowed()` says ok and every input was usable.
+- `rating`: the `allowed()` result for the measured forward power `p_fwd_w`, plus the checked `power_w` and `pep_w`, the `uncertainty` used and the upper bounds `power_upper_w` and `pep_upper_w`. With `env` (an `envelope()` result of the same transmission), its `pep_w` is checked as PEP.
+- `rating_ok`: true only when `allowed()` says ok, every input was usable and `rating_margin` is `within`.
 - `over_rating`: true when the forward power is above `limit_w` or the peak is above `pep_limit_w`.
+- `rating_margin`: `within`, `uncertain` or `over`; `None` where no limit is known.
 
-The measurement's own `status`, `reasons` and values are never changed, so a rating cannot make a reading look more valid; read both. `rating_ok` is false in these cases:
+A reading is not exact. The calibration record has no field for the power uncertainty, so the check uses the constant `rated.POWER_UNCERTAINTY` = 0.10, the #191 target of ±10 % (a target, not a measured value), unless the caller passes `power_uncertainty`. The upper bound is reading × (1 + u). Forward power against `limit_w` and PEP against `pep_limit_w` are each judged, and the worse one counts:
+
+| `rating_margin` | when | `rating_ok` | `over_rating` |
+|---|---|---|---|
+| `within` | the upper bound is at or below the limit | as `allowed()` says | false |
+| `uncertain` | the reading is at or below the limit, but the upper bound is above it | false, with a reason | false |
+| `over` | the reading itself is above the limit | false | true |
+
+A reading exactly at the limit is therefore `uncertain` for any u > 0; with u = 0 the check is the plain comparison. With `uncertain` the `rating` block also says `ok` false and `measured` false. A `power_uncertainty` that is not a finite number with 0 ≤ u ≤ 1 (including `None` and booleans) is not replaced by the default: it fails closed, with a reason. The upper bounds are then `None`, every reading at or below the limit is `uncertain`, and a reading above it is still `over`.
+
+The measurement's own `status`, `reasons` and values are never changed, so neither the rating nor the uncertainty can make a reading look more valid; read both. `rating_ok` is false in these cases:
 
 - the measurement is `invalid`; the power is then not checked;
 - `env` is invalid; the PEP is then not checked;
 - `env` is `uncertain`; its peak is not yet a qualified PEP. A peak above the limit still sets `over_rating`, since undersampling can only hide a higher peak;
+- `rating_margin` is `uncertain` or `over`;
+- the power uncertainty is invalid;
 - `allowed()` denies.
 
-`over_rating` is set only where the limit is known. With an unknown frequency or mode, or without a temperature, the reading is denied (`rating_ok` false), not judged. With a `design` rating the block says `measured` false, with a reason. The rating's limits come from the rating document, and the forward power still carries the unmodelled calibration uncertainty (see Limits).
+`over_rating` and `rating_margin` are set only where the limit is known. With an unknown frequency or mode, or without a temperature, the reading is denied (`rating_ok` false), not judged. With a `design` rating the block says `measured` false, with a reason. The rating's limits come from the rating document.
 
-This is a measuring instrument. Nothing here keys, inhibits or controls a transmitter; `over_rating` is a flag in a result, not an interlock. A PTT inhibit belongs to #5/#17 and is out of scope.
+This is a measuring instrument. Nothing here keys, inhibits or controls a transmitter; `over_rating` and `rating_margin` are flags in a result, not an interlock. A PTT inhibit belongs to #5/#17 and is out of scope.
 
 ## Limits
-- The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".
+- The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled in `measure()`; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget". Only the rating check uses it, as the constant described under "Reading against the rating".
 - The calibrated range is `p_min_w` ≤ P < `p_max_w` in both functions; a reading at `p_max_w` may already be clipping.
 - One calibrated range for both detectors; a separate reverse range is not modelled yet.
 
