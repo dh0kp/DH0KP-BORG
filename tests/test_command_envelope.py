@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """borg.command-envelope v1 (#1, #51, ADR-0008): principal, lease, fencing, seq."""
+import datetime as dt
 import json
 import pathlib
 import sys
@@ -9,6 +10,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg.identity import envelope as ev  # noqa: E402
+from borg.identity import AssignmentCheck, CallsignAssignment, IdentityStore, LeaseDenied  # noqa: E402,E501
+from borg.identity import Role, User  # noqa: E402
 from borg.identity.lease import LeaseManager  # noqa: E402
 from borg.node.agent import LOCAL_ONLY_OPS  # noqa: E402
 
@@ -182,6 +185,120 @@ class EnvelopeTests(unittest.TestCase):
     def test_clock_backwards_refuses_control(self):
         self.lm.current(RES, 30.0)
         self.assertFalse(self.check(self.env(issued_at=11.0)))
+
+
+class CallsignEnvelopeDayTests(unittest.TestCase):
+    """`callsign:` envelopes need the receiver's UTC date (#51); other resources ignore it."""
+
+    DAY = dt.date(2027, 3, 1)
+    CALL = "callsign:Q0TEST"
+
+    def setUp(self):
+        self.st = IdentityStore()
+        self.st.add_user(User(A, {Role.LICENSED_OPERATOR}))
+        self.st.add_user(User(B, {Role.TRAINEE}))
+        self.st.add_callsign(CallsignAssignment("Q0TEST", "personal", A, dt.date(2020, 1, 1),
+                                                None, True))
+        self.st.add_callsign(CallsignAssignment("Q1TEST", "personal", A, dt.date(2027, 1, 1),
+                                                dt.date(2027, 3, 1), True))
+        self.lm = LeaseManager(assignments=AssignmentCheck(self.st))
+        self.rg = ev.ReplayGuard()
+        self.seq = 0
+
+    def lease(self, res=CALL, day=DAY):
+        return self.lm.acquire(A, res, "control", 10.0, 60, site="site-a", day=day)
+
+    def env(self, lease, principal=A, res=None):
+        self.seq += 1
+        return ev.make(principal, res or lease.resource, lease.token, "get_freq", 10.0, self.seq)
+
+    def check(self, env, now=11.0, **kw):
+        return ev.check(env, self.lm, now, allowed_ops=OPS, replay=self.rg, **kw)
+
+    def test_accepted_with_valid_assignment_and_day(self):
+        a = self.lease()
+        self.assertTrue(self.check(self.env(a), day=self.DAY))
+        aware = dt.datetime(2027, 3, 1, 23, 30, tzinfo=dt.timezone.utc)
+        self.assertTrue(self.check(self.env(a), day=aware))
+        # 2027-03-02 00:30 at UTC+2 is 2027-03-01 22:30 UTC
+        east = dt.datetime(2027, 3, 2, 0, 30, tzinfo=dt.timezone(dt.timedelta(hours=2)))
+        self.assertTrue(self.check(self.env(a), day=east))
+        ts = dt.datetime(2027, 3, 1, 12, tzinfo=dt.timezone.utc).timestamp()
+        self.assertTrue(self.check(self.env(a), day=ts))
+
+    def test_refused_without_usable_day(self):
+        a = self.lease()
+        for bad in (None, "2027-03-01", dt.datetime(2027, 3, 1, 12), True, float("nan"),
+                    float("inf"), [self.DAY]):
+            with self.subTest(day=bad):
+                v = self.check(self.env(a), day=bad)
+                self.assertFalse(v)
+                self.assertIn("UTC date", v.reason)
+        v = self.check(self.env(a))                          # day omitted
+        self.assertFalse(v)
+        self.assertIn("UTC date", v.reason)
+        # a missing day does not void the lease and does not use up a seq
+        e = self.env(a)
+        self.assertFalse(self.check(e))
+        self.assertTrue(self.check(e, day=self.DAY))
+
+    def test_refused_with_expired_assignment(self):
+        a = self.lease("callsign:Q1TEST", day=dt.date(2027, 3, 1))
+        self.assertTrue(self.check(self.env(a), day=dt.date(2027, 3, 1)))
+        v = self.check(self.env(a), day=dt.date(2027, 3, 2))
+        self.assertFalse(v)
+        self.assertIn("no valid callsign assignment on 2027-03-02", v.reason)
+        # the token stays void, even with an earlier date again
+        self.assertFalse(self.check(self.env(a), day=dt.date(2027, 3, 1)))
+        # a day after midnight UTC counts as the next day
+        b = self.lm.takeover(A, "callsign:Q1TEST", 12.0, 60, lambda: True, site="site-a",
+                             day=dt.date(2027, 3, 1))
+        late = dt.datetime(2027, 3, 1, 23, 30, tzinfo=dt.timezone(dt.timedelta(hours=-1)))
+        self.assertFalse(self.check(self.env(b), now=12.5, day=late))
+
+    def test_refused_for_wrong_principal(self):
+        a = self.lease()
+        v = self.check(self.env(a, principal=B), day=self.DAY)
+        self.assertFalse(v)
+        self.assertIn("no live control lease", v.reason)
+        with self.assertRaises(LeaseDenied):                 # B cannot get the lease at all
+            self.lm.takeover(B, self.CALL, 12.0, 60, lambda: True, site="site-a", day=self.DAY)
+        self.assertTrue(self.check(self.env(a), now=12.5, day=self.DAY))
+
+    def test_safe_ops_need_no_day(self):
+        for op in sorted(ev.SAFE_OPS):
+            with self.subTest(op=op):
+                e = ev.make(B, self.CALL, 7, op, 10.0, 1)
+                self.assertTrue(ev.check(e, self.lm, 11.0, allowed_ops=OPS,
+                                         replay=ev.ReplayGuard()))
+
+    def test_other_resources_ignore_day(self):
+        for res in ("radio:r1", "rfpath:p1", "rotor:az"):
+            a = self.lm.acquire(A, res, "control", 10.0, 60)
+            for day in (None, self.DAY, "junk", dt.datetime(2027, 3, 1)):
+                with self.subTest(res=res, day=day):
+                    self.assertTrue(self.check(self.env(a), day=day))
+            self.lm.release(a, 11.0)
+            v = self.check(self.env(a), day=self.DAY)
+            self.assertFalse(v)
+            self.assertIn("no live control lease", v.reason)
+            fresh = self.lm.acquire(A, res, "control", 11.0, 60)
+            self.lm.release(fresh, 11.0)
+            again = self.lm.acquire(A, res, "control", 11.0, 60)
+            stale = ev.make(A, res, fresh.token, "get_freq", 10.0, 999)
+            v = self.check(stale)
+            self.assertFalse(v)
+            self.assertEqual(v.reason, "stale fencing token")
+            self.lm.release(again, 11.0)
+
+    def test_utc_day(self):
+        self.assertEqual(ev.utc_day(self.DAY), self.DAY)
+        self.assertEqual(ev.utc_day(0), dt.date(1970, 1, 1))
+        self.assertEqual(ev.utc_day(dt.datetime(2027, 3, 1, 1, tzinfo=dt.timezone(
+            dt.timedelta(hours=3)))), dt.date(2027, 2, 28))
+        for bad in (None, True, "2027-03-01", dt.datetime(2027, 3, 1), float("nan"), 1e300):
+            with self.subTest(bad=bad):
+                self.assertIsNone(ev.utc_day(bad))
 
 
 if __name__ == "__main__":
