@@ -29,7 +29,7 @@
     <span id="rxmon-state" class="state unknown">waiting for catalog</span></p>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
-<nav class="tabs" role="tablist" aria-label="Views (keys 1-8)">
+<nav class="tabs" role="tablist" aria-label="Views (keys 1-9)">
   <button type="button" role="tab" id="tab-nodes" aria-controls="view-nodes" aria-selected="true"><kbd>1</kbd> NODES / SYSTEM</button>
   <button type="button" role="tab" id="tab-gates" aria-controls="view-gates" aria-selected="false" tabindex="-1"><kbd>2</kbd> RELEASE GATES</button>
   <button type="button" role="tab" id="tab-assim" aria-controls="view-assim" aria-selected="false" tabindex="-1"><kbd>3</kbd> ASSIMILATION</button>
@@ -38,6 +38,7 @@
   <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1"><kbd>6</kbd> LOG</button>
   <button type="button" role="tab" id="tab-spectrum" aria-controls="view-spectrum" aria-selected="false" tabindex="-1"><kbd>7</kbd> SPECTRUM</button>
   <button type="button" role="tab" id="tab-academy" aria-controls="view-academy" aria-selected="false" tabindex="-1"><kbd>8</kbd> ACADEMY</button>
+  <button type="button" role="tab" id="tab-identity" aria-controls="view-identity" aria-selected="false" tabindex="-1"><kbd>9</kbd> IDENTITY</button>
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
@@ -239,6 +240,50 @@
         <tbody id="academy-actions-actions"></tbody></table>
     </div>
     <p class="note">Stage A, read-only: no trainee session, supervisor or record control. Sessions need a login (#51); the supervisor console is open (#52).</p>
+  </section>
+  <!-- IDENTITY workspace (#51, #275), stage A, read-only. Layout: v0/deck/workspaces/identity
+       (borg.deck-workspace 1); element id = panel id + "-" + field id. No controls: no
+       login, lease or session path; actions are listed as text. In-memory state only. -->
+  <section id="view-identity" role="tabpanel" aria-labelledby="tab-identity" tabindex="0" hidden>
+    <p class="feed" id="feed-identity">v0/identity: waiting</p>
+    <p class="feed" id="feed-identityws">v0/deck/workspaces/identity: waiting</p>
+    <p class="summary" id="identity-layout"></p>
+    <div id="identity-status">
+      <h2>Identity source</h2>
+      <table><tbody>
+        <tr><th scope="row">State</th><td id="identity-status-state" class="stale">UNAVAILABLE/RX</td></tr>
+        <tr><th scope="row">Source kind</th><td id="identity-status-source">&mdash;</td></tr>
+        <tr><th scope="row">Backend</th><td id="identity-status-backend">&mdash;</td></tr>
+        <tr><th scope="row">Counts</th><td id="identity-status-counts">&mdash;</td></tr>
+        <tr><th scope="row">Lists cut</th><td id="identity-status-truncated">&mdash;</td></tr>
+      </tbody></table>
+      <p class="note">SIMULATION: the in-memory identity layer (#51) as passed to the core; nothing is persisted. UNAVAILABLE/RX: no identity source configured (the command line passes none) or it cannot be read; the station default stays RX.</p>
+    </div>
+    <div id="identity-roles">
+      <h2>Roles (number of users)</h2>
+      <table><thead><tr><th scope="col">Role</th><th scope="col">Users</th></tr></thead>
+        <tbody id="identity-roles-roles"></tbody></table>
+    </div>
+    <div id="identity-leases">
+      <h2>Active leases</h2>
+      <table><thead><tr><th scope="col">Resource</th><th scope="col">Kind</th><th scope="col">Mode</th>
+        <th scope="col">Holder (pseudonymous)</th><th scope="col">Expires in (s)</th><th scope="col">Assignment void</th></tr></thead>
+        <tbody id="identity-leases-leases"></tbody></table>
+      <p class="note">Fencing tokens and sites are never shown. A lease is no TX, PTT or motion permission and opens no gate.</p>
+    </div>
+    <div id="identity-sessions">
+      <h2>Training sessions</h2>
+      <table><thead><tr><th scope="col">Session</th><th scope="col">State</th><th scope="col">Lock reason</th>
+        <th scope="col">Supervised now</th><th scope="col">Instructor</th><th scope="col">Trainee</th>
+        <th scope="col">Callsign</th><th scope="col">Identifier</th><th scope="col">Band</th><th scope="col">Emission</th></tr></thead>
+        <tbody id="identity-sessions-sessions"></tbody></table>
+    </div>
+    <div id="identity-actions">
+      <h2>Actions (all disabled)</h2>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="identity-actions-actions"></tbody></table>
+    </div>
+    <p class="note">Stage A, read-only: no login, lease or session control. Leases and sessions change only in-process; the deck has no login yet (#51, #24).</p>
   </section>
 </main>
 </body>

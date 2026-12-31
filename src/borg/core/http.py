@@ -30,6 +30,7 @@ GET /v0/academy        -> ACADEMY view (borg.core.academy-view 0.2, #52): the sh
                           stale when written for other scenario bytes); source
                           "simulation", nothing recorded; unreadable directory ->
                           available false
+GET /v0/deck/workspaces/identity -> IDENTITY workspace descriptor (borg.deck-workspace 1, #275)
 GET /v0/identity       -> IDENTITY view (borg.core.identity-view 0.1, #51): role counts,
                           live leases (no tokens, no sites) and registered training
                           sessions of the optional in-memory identity source; nothing
@@ -211,12 +212,13 @@ class _Handler(BaseHTTPRequestHandler):
         radio = radio_view.view(srv.rig, gates, srv.radio_images)  # no rig backend: no read
         log = log_view.view(srv.logbook, 1, 0)
         spectrum = spectrum_view.view(srv.spectrum)
+        identity = identity_view.view(srv.identity)  # no source: no read
         with srv.lock:
             snapshot = srv.registry.snapshot(srv.clock())
             authenticated = set(srv.node_modules)
         # state (version 1 meaning): ASSIMILATION offline when its source cannot be read
         # (same test as /v0/upstream), RADIO when no rig backend is configured, LOG and
-        # SPECTRUM when their source gives nothing.
+        # SPECTRUM and IDENTITY when their source gives nothing.
         offline = set() if up_code == 200 else {"assimilation"}
         if srv.rig is None:
             offline.add("radio")
@@ -224,6 +226,8 @@ class _Handler(BaseHTTPRequestHandler):
             offline.add("log")
         if not spectrum["available"]:
             offline.add("spectrum-dsp")
+        if not identity["available"]:
+            offline.add("identity")
         observations = {
             "nodes-system": deck.nodes_observation(snapshot, authenticated),
             "release-gates": deck.gates_observation(gates),
@@ -231,6 +235,7 @@ class _Handler(BaseHTTPRequestHandler):
             "radio": deck.radio_observation(radio),
             "log": deck.log_observation(log),
             "spectrum-dsp": deck.spectrum_observation(spectrum),
+            "identity": deck.identity_observation(identity),
         }
         return deck.manifest(offline, observations, srv.rx_monitor_url, radio["k1_image"],
                              academy_view.view(srv.academy_dir,

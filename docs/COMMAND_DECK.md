@@ -22,8 +22,9 @@ It needs no npm, no build step, no external fonts and no CDN.
 | LOG (`6`) | `GET /v0/log` every 10 s, `GET /v0/deck/workspaces/log` every 30 s | the latest logbook entries (#31) with DXCC hint and mismatch flag, counts per band, mode, kind and DXCC check, and every action, disabled with its reason. Stage A only, see [LOG workspace](#log-workspace-275-stage-a-only). |
 | SPECTRUM (`7`) | `GET /v0/spectrum` every 5 s, `GET /v0/deck/workspaces/spectrum` every 30 s | one power spectrum of a **simulation** source (synthetic tones or a recorded IQ file) as a static SVG trace, with centre, span, bin width, time and peak, and every action, disabled with its reason. Stage A only, see [SPECTRUM workspace](#spectrum-workspace-275-stage-a-only). |
 | ACADEMY (`8`) | `GET /v0/academy` every 30 s, `GET /v0/deck/workspaces/academy` every 30 s | the shipped training scenarios (#52) with emission, step counts, maximum points, what each trains and its reference run (demo score, or stale when the scenario changed), the number of invalid files, and every action, disabled with its reason. All **simulation**. Stage A only, see [ACADEMY workspace](#academy-workspace-52-stage-a-only). |
+| IDENTITY (`9`) | `GET /v0/identity` every 10 s, `GET /v0/deck/workspaces/identity` every 30 s | the in-memory identity state (#51): every role with its number of users, the active leases (resource, kind, mode, pseudonymous holder, seconds to expiry, void flag) and the training sessions, and every action, disabled with its reason. Without an identity source (the command line passes none) it shows "no identity source configured (read-only, stage A)" and `UNAVAILABLE/RX`. Stage A only, see [IDENTITY workspace](#identity-workspace-275-stage-a-only). |
 
-A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`, `ui/#log`, `ui/#spectrum`, `ui/#academy`.
+A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`, `ui/#log`, `ui/#spectrum`, `ui/#academy`, `ui/#identity`.
 
 The header always shows:
 - the **RX Monitor** link (a separate application, see [RX Monitor link](#rx-monitor-link---rx-monitor-url)) or "not configured"
@@ -47,7 +48,8 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /v0/log?limit=&offset=` | `borg.core.log-view` 0.1, the LOG view (#275, see below). |
 | `GET /v0/spectrum` | `borg.core.spectrum-view` 0.1, the SPECTRUM view (#275, see below). Any query parameter gives 400. |
 | `GET /v0/academy` | `borg.core.academy-view` 0.2, the ACADEMY view (#52, see below). Any query parameter gives 400. |
-| `GET /v0/deck/workspaces/radio`, `GET /v0/deck/workspaces/log`, `GET /v0/deck/workspaces/spectrum`, `GET /v0/deck/workspaces/academy` | `borg.deck-workspace` version 1, the RADIO, LOG, SPECTRUM (#275) and ACADEMY (#52) workspace descriptors. Every other id gives 404. |
+| `GET /v0/identity` | `borg.core.identity-view` 0.1, the IDENTITY view (#51, docs/IDENTITY.md I10). Any query parameter gives 400. |
+| `GET /v0/deck/workspaces/radio`, `GET /v0/deck/workspaces/log`, `GET /v0/deck/workspaces/spectrum`, `GET /v0/deck/workspaces/academy`, `GET /v0/deck/workspaces/identity` | `borg.deck-workspace` version 1, the RADIO, LOG, SPECTRUM (#275), ACADEMY (#52) and IDENTITY (#275) workspace descriptors. Every other id gives 404. |
 | `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404, also `/ui` without the slash. |
 
 ### Module manifest `GET /v0/deck/modules`
@@ -70,10 +72,10 @@ Integrator-neutral catalog for a portal (`src/borg/core/deck.py`, schema [`contr
 
 - **One entry in `modules` per row of the workspace roadmap** below, in the same order, with the same issues. A test compares both, so a new workspace is added to the roadmap and the manifest together.
 - **`state`** (unchanged from version 1):
-  - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION, RADIO, LOG, SPECTRUM / DSP).
+  - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION, RADIO, LOG, SPECTRUM / DSP, IDENTITY).
   - `planned`: nothing of it is implemented yet. `route`, `version` and `health` are `null`, `sources` is empty.
-  - `offline`: implemented, but its data source is not configured or cannot be read right now. ASSIMILATION is offline when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). RADIO is offline when the core has no rig backend (`--rigctld-port` not given); `/v0/radio` then still answers with `UNKNOWN/RX`. LOG is offline when no logbook is configured (`--logbook` not given) or the file cannot be read; `/v0/log` then still answers with `available: false`. SPECTRUM / DSP is offline when no spectrum source is configured (neither `--spectrum-sim` nor `--spectrum-iq`) or the source gives no spectrum; `/v0/spectrum` then still answers with `available: false`. A missing gate register is not offline: the gates view then shows every gate closed.
-- **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads, including its workspace descriptor where one exists (RADIO: `v0/radio`, `v0/deck/workspaces/radio`; LOG: `v0/log`, `v0/deck/workspaces/log`; SPECTRUM / DSP: `v0/spectrum`, `v0/deck/workspaces/spectrum`). `version` is the version of the view contract it shows.
+  - `offline`: implemented, but its data source is not configured or cannot be read right now. ASSIMILATION is offline when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). RADIO is offline when the core has no rig backend (`--rigctld-port` not given); `/v0/radio` then still answers with `UNKNOWN/RX`. LOG is offline when no logbook is configured (`--logbook` not given) or the file cannot be read; `/v0/log` then still answers with `available: false`. SPECTRUM / DSP is offline when no spectrum source is configured (neither `--spectrum-sim` nor `--spectrum-iq`) or the source gives no spectrum; `/v0/spectrum` then still answers with `available: false`. IDENTITY is offline when no identity source is passed (`CoreServer(identity=…)`; the command line passes none) or it cannot be read; `/v0/identity` then still answers with `available: false`. A missing gate register is not offline: the gates view then shows every gate closed.
+- **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads, including its workspace descriptor where one exists (RADIO: `v0/radio`, `v0/deck/workspaces/radio`; LOG: `v0/log`, `v0/deck/workspaces/log`; SPECTRUM / DSP: `v0/spectrum`, `v0/deck/workspaces/spectrum`; IDENTITY: `v0/identity`, `v0/deck/workspaces/identity`). `version` is the version of the view contract it shows.
 - **`role`** is `null` everywhere: the deck has no login yet and docs/IDENTITY.md (#51) maps no role to a deck module. When #51 is wired into the core, the needed role goes here.
 - **`read_only: true`**: nothing in this build of the deck can trigger an action. A module entry is discovery information, not a permission.
 
@@ -97,11 +99,12 @@ The catalog answers one question for the operator: what does each part of BORG r
 | RADIO | a `rigctld` backend (`--rigctld-port`) **answered** `f`, `m` and `t` for this request | never | no backend, or it did not answer (refused, timeout, error reply) |
 | LOG | the logbook (`--logbook`) can be read | never | no logbook, or it cannot be read |
 | SPECTRUM / DSP | never: the core has no live spectrum source | `--spectrum-sim` or `--spectrum-iq` gives a spectrum | no source, or it gives no spectrum |
+| IDENTITY | never: the identity layer is in memory only | an `IdentitySource` is passed and the view is available | no source (the command line passes none), or it cannot be read (e.g. clock behind the lease table) |
 
 `live` for RELEASE GATES and ASSIMILATION means the real repository files as read now; it says nothing about the station. An implemented module without an observation is `offline`; `validate_manifest` refuses `live` for a module whose `state` is `offline` and `live` without a `health_state` of `ok` or `degraded`. Tests check every row of this table against a running core on 127.0.0.1, with a fake rigctld, temporary logbooks and IQ files and a signed test node.
 
 **Further fields per module:**
-- `contract`: the view contract (`borg.core.registry-snapshot`, `borg.core.gates-view`, `borg.core.upstream-view`, `borg.core.radio-view`, `borg.core.log-view`, `borg.core.spectrum-view`); `null` when planned. Its version is `version`.
+- `contract`: the view contract (`borg.core.registry-snapshot`, `borg.core.gates-view`, `borg.core.upstream-view`, `borg.core.radio-view`, `borg.core.log-view`, `borg.core.spectrum-view`, `borg.core.identity-view`); `null` when planned. Its version is `version`.
 - `health_state`: `ok`, `degraded` (the source answered but reports problems, e.g. registry problems or an invalid gate register), `unavailable` (no answer), `null` when planned.
 - `stale`: `true` when the source answered but reports old data (NODES / SYSTEM: a heartbeat is overdue).
 - `what`: one short "what you see" line with concrete numbers where there are any (modules, gates, entries, bins).
@@ -127,7 +130,7 @@ The catalog answers one question for the operator: what does each part of BORG r
 | Academy scenarios (#52) | `simulation` | ACADEMY (`ui/#academy`), docs/ACADEMY.md | a supervisor console (#52) and trainee sessions with a login (#51); `missing` also names the ACADEMY view: how many scenarios it lists and how many files are invalid, or that the scenario directory cannot be read. The status stays `simulation` |
 | RF meter design (#191) | `planned` | docs/RF_METER_DESIGN.md, docs/RF_METER.md | hardware; stage B/C measurements |
 | Node profiles (#276) | `tool` | `tools/check_node_profile.py`, docs/NODE_PROFILES.md | firmware and an MQTT broker; bench wiring |
-| Identity (#51) | `simulation` | docs/IDENTITY.md | wiring into the core and a deck login |
+| Identity layer (#51), id `identity-layer` | `simulation` | IDENTITY (`ui/#identity`), docs/IDENTITY.md; data in IDENTITY | a persistent identity source for the core and a deck login |
 | Upstream registry (#46) | `tool` | ASSIMILATION (`ui/#assimilation`), docs/UPSTREAM.md | none |
 
 ### RX Monitor link (`--rx-monitor-url`)
@@ -153,13 +156,13 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 - **Strip the prefix** and forward to the core root. The deck page is `<prefix>/ui/` (with the slash); `<prefix>/ui` gives 404.
 - **Set the `Host` header to the core's loopback address**, i.e. `127.0.0.1:<core port>` (or `127.0.0.1`, `localhost`, `[::1]`, optionally with the core's port). A proxy that passes the portal's original `Host` through gets 421 for every path (tested). Proxies differ in their default here, so check this setting explicitly.
 - **The RX Monitor is not a deck route:** the deck only links to the address given with `--rx-monitor-url`; the portal publishes the RX Monitor as its own entry, never through the deck prefix.
-- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio`, `v0/log`, `v0/deck/workspaces/log`, `v0/spectrum`, `v0/deck/workspaces/spectrum`, `v0/academy`, `v0/deck/workspaces/academy` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
+- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio`, `v0/log`, `v0/deck/workspaces/log`, `v0/spectrum`, `v0/deck/workspaces/spectrum`, `v0/academy`, `v0/deck/workspaces/academy`, `v0/identity`, `v0/deck/workspaces/identity` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
 - **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
 - **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
 
 **Host check and proxy.** The core's Host check is not relaxed and has no switch. With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
 
-**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`, `log`, `deck/workspaces/log`, `spectrum`, `deck/workspaces/spectrum`, `academy`, `deck/workspaces/academy`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
+**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`, `log`, `deck/workspaces/log`, `spectrum`, `deck/workspaces/spectrum`, `academy`, `deck/workspaces/academy`, `identity`, `deck/workspaces/identity`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
 
 ## Security rules
 - **Whitelist only:** exactly four URL paths map to three fixed files in the package directory. No part of the URL ever becomes a file-system path, so `/ui/../http.py`, `/ui/%2e%2e/…` and similar paths give 404 (tested).
@@ -173,8 +176,8 @@ The deck can be one entry of a shared local portal, for example at `https://<por
   - a non-loopback `Host` header gives 421 (DNS rebinding), also for `/ui/`
   - only GET is allowed, every other method gives 405
   - registry responses are built under the lock and sent after it
-- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the eight view tabs; its only links are the skip link and the RX Monitor link (an external address from the manifest, not a control). RADIO, LOG, SPECTRUM and ACADEMY list their actions as text, never as controls.
-- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the twelve endpoints, with GET, and only through the relative `API_BASE`.
+- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the nine view tabs; its only links are the skip link and the RX Monitor link (an external address from the manifest, not a control). RADIO, LOG, SPECTRUM, ACADEMY and IDENTITY list their actions as text, never as controls.
+- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the fourteen endpoints, with GET, and only through the relative `API_BASE`.
 - **Stale data is withheld:** a failed fetch (error, HTTP status or 4 s timeout) shows `DISCONNECTED` with the time of the last success. A feed without a success for 3 intervals shows `STALE`. In both cases its values are removed, so old values are never shown as current.
 
 ## Accessibility and visual identity
@@ -314,6 +317,28 @@ A **read-only** ACADEMY view of the training scenarios of BORG ACADEMY (#52, [do
 
 **Stage A only (ADR-0016):** tested with the shipped synthetic scenarios and temporary copies on 127.0.0.1. Nothing here is a training result, a QSO or a TX permission.
 
+## IDENTITY workspace (#275, stage A only)
+A **read-only** IDENTITY view of the in-memory identity layer (#51, [docs/IDENTITY.md](IDENTITY.md), rule I10). Before this view the identity layer appeared only as a function in the catalog ("Visibility First", #49).
+
+**Source.** `GET /v0/identity` (`borg.core.identity-view` 0.1) of the `IdentitySource` passed as `CoreServer(identity=…)`. `python3 -m borg.core` passes none, so on a normal start the tab shows **"no identity source configured (read-only, stage A)"** with `UNAVAILABLE/RX`.
+
+**What it shows**, exactly the fields of the view, each inserted with `textContent`:
+- status: `display_state`, `source`, `backend` `{kind, status, error}`, `counts` (users, leases, sessions) and `truncated`;
+- roles: every role with its number of users (no user list);
+- active leases: `resource`, `kind`, `mode`, the pseudonymous `holder_id`, `expires_in_s` and `assignment_void` (only for `callsign:` leases, otherwise empty); no fencing token, no site;
+- training sessions: `session_id`, `state`, `lock_reason`, `supervised_now`, `instructor_id`, `trainee_id`, `callsign`, `identifier`, `band`, `emission`;
+- actions `acquire-lease`, `release-lease`, `start-session`: always listed as `DISABLED` with their reason, also if the data said otherwise.
+
+**Fail safe.** Until the first valid view, on any fetch error, a wrong contract, `available` not true or a `source` other than `simulation` the tab shows `UNAVAILABLE/RX` and removes every value; a stale or disconnected feed does the same. A lease or a session shown here is no TX, PTT or motion permission and opens no gate.
+
+**Catalog:** IDENTITY is a module of the roadmap below (`ui/#identity`). Its `data` is `simulation` when the source answered and `offline` (state `offline`) when no source is configured or it cannot be read; never `live`. The library itself is listed as the function `identity-layer` (status `simulation`) with `view` `identity`.
+
+**No write path:** the page has no login, lease or session control. The core answers every method except GET with 405, also on `/v0/identity` and `/v0/deck/workspaces/identity`. Tests check that the only identity paths are `v0/identity` and its descriptor and that the IDENTITY view has no button, input, form, link or event attribute.
+
+**Workspace descriptor:** `GET /v0/deck/workspaces/identity` (`borg.deck-workspace` version 1), panels `identity-status`, `identity-roles`, `identity-leases`, `identity-sessions` and `identity-actions`, `fail_safe` `{display_state: "UNAVAILABLE/RX", tx_authority: false}`. As for the other workspaces, every element id is the panel id, a hyphen and the field id (tested).
+
+**Stage A only (ADR-0016):** tested with synthetic in-memory profiles (invented callsigns, pseudonymous `u-…` ids, `test-*` bands) on 127.0.0.1. Nothing here is a login, a licence check of a real person or a TX permission.
+
 ## Start (development, foreground)
 ```sh
 PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532] [--radio-images DIR] [--logbook PATH] \
@@ -326,7 +351,7 @@ Stop it with Ctrl-C. `--rigctld-port`, `--radio-images`, `--logbook`, `--rx-moni
 
 ## Limits
 - **Not a final stack:**
-  - no docking, layouts or presets yet; RADIO, LOG, SPECTRUM and ACADEMY are the only workspaces with a descriptor
+  - no docking, layouts or presets yet; RADIO, LOG, SPECTRUM, ACADEMY and IDENTITY are the only workspaces with a descriptor
   - polling instead of WebSocket
   - no timestamps from the source; the client uses the time of the fetch
 - **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.
@@ -351,3 +376,4 @@ Each workspace waits for its domain issue to mature, for a reuse/licence review 
 | LOG | #31, #18 | **Read-only view done (#275, stage A):** latest entries with DXCC hint and mismatch flag, counts per band and mode, actions disabled. #31 is the only source of truth. Still open: search, filters, ADIF and contest views. No unchecked QSO confirmation. |
 | INTELLIGENCE | #19, #20, stable API/auth contracts | Assistance and analysis. Optional MCP as a separate read-only-first adapter. No AI TX authority. |
 | Shell | ADR-0006 decision, #46 approvals | Docking, tabs, versioned layouts, presets, multi-window, layout reset, responsive fallback. Simulation marking always visible. |
+| IDENTITY | #51, #24 | **Read-only view done (#275, stage A):** role counts, active leases and training sessions of the in-memory identity layer, actions disabled. Still open: a persistent identity source, a deck login and the role per module. No lease or session control in the deck. |
