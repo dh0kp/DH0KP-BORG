@@ -10,7 +10,7 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH backup --out NEWFILE
     PYTHONPATH=src python3 -m borg.logbook --db NEWFILE restore --from BACKUP
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
-    PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE
+    PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE [--refresh]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked]
 
 Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
@@ -96,9 +96,10 @@ def _load_cty(path):
         return None
 
 
-def _backfill(lb: Logbook, table) -> int:
-    r = lb.backfill_dxcc_hints(table)
-    print(f"stored DXCC hints: {r['added']} (no match: {r['no_match']}); {table.source}")
+def _backfill(lb: Logbook, table, refresh: bool) -> int:
+    r = lb.backfill_dxcc_hints(table, refresh=refresh)
+    print(f"stored DXCC hints: {r['added']}, refreshed: {r['refreshed']} "
+          f"(no match: {r['no_match']}); {table.source}")
     return 0
 
 
@@ -255,6 +256,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("backfill-dxcc", help="store the DXCC hint for entries that have none "
                                              "(idempotent)")
     p.add_argument("--cty", required=True, help="local CTY.DAT (AD1C) file")
+    p.add_argument("--refresh", action="store_true",
+                   help="also recompute hints made from a CTY file with another sha256")
     p = sub.add_parser("list-dxcc", help="stored DXCC hints next to the file's DXCC/COUNTRY")
     p.add_argument("--check", choices=["match", "mismatch", "unchecked"],
                    help="only entries with this ADIF comparison result")
@@ -315,7 +318,7 @@ def main(argv=None) -> int:
         if args.cmd == "aggregate":
             return _aggregate(lb, args)
         if args.cmd == "backfill-dxcc":
-            return _backfill(lb, table)
+            return _backfill(lb, table, args.refresh)
         if args.cmd == "list-dxcc":
             return _list_dxcc(lb, args)
         if args.cmd == "stats":

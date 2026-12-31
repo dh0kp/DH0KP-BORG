@@ -15,6 +15,8 @@ from . import dxcc
 from .model import ADIF_CORE_FIELDS, Entry, Kind, Path, parse_utc
 
 SCHEMA_VERSION = 2
+# Oldest schema verify() and restore() accept; restore migrates it to SCHEMA_VERSION.
+MIN_VERIFY_VERSION = 1
 _MIGRATIONS = {
     1: """
     CREATE TABLE entries (
@@ -115,8 +117,10 @@ def _load(s: str) -> Entry:
 
 
 def verify(path: str) -> int:
-    """Check a logbook file without changing it: SQLite integrity, exactly the
-    current schema version, every entry loads and validates under its own id, and
+    """Check a logbook file without changing it: SQLite integrity, a schema
+    version from MIN_VERIFY_VERSION to the current one (an older file, e.g. a
+    schema-1 backup, is checked as that schema: no DXCC hint table before schema
+    2), every entry loads and validates under its own id, and
     every revision holds readable JSON, and `before` is empty exactly on the first
     revision of each entry; every revision belongs to an entry and every entry has
     a history. Returns the entry count; raises
@@ -136,17 +140,18 @@ def verify(path: str) -> int:
             raise LogbookError(f"{path} is not a readable SQLite logbook: {exc}") from None
         if check != "ok":
             raise LogbookError(f"{path} failed the integrity check: {check}")
-        if version != SCHEMA_VERSION:
-            raise LogbookError(f"{path} has schema {version}, expected {SCHEMA_VERSION}")
+        if not MIN_VERIFY_VERSION <= version <= SCHEMA_VERSION:
+            raise LogbookError(f"{path} has schema {version}, expected "
+                               f"{MIN_VERIFY_VERSION} to {SCHEMA_VERSION}")
         try:
-            return _verify_rows(con, path)
+            return _verify_rows(con, path, version)
         except sqlite3.Error as exc:     # e.g. a missing table or column, a locked file
             raise LogbookError(f"{path}: cannot read the logbook tables: {exc}") from None
     finally:
         con.close()
 
 
-def _verify_rows(con, path: str) -> int:
+def _verify_rows(con, path: str, version: int = SCHEMA_VERSION) -> int:
     n, ids = 0, set()
     for eid, data in con.execute("SELECT id, data FROM entries"):
         try:
@@ -178,6 +183,8 @@ def _verify_rows(con, path: str) -> int:
     missing = ids - seen
     if missing:
         raise LogbookError(f"{path}: entry {min(missing)} has no revision history")
+    if version < 2:                      # schema 1 has no dxcc_hints table yet
+        return n
     calls = {eid: _load(data).call for eid, data in con.execute("SELECT id, data FROM entries")}
     for eid, call in con.execute("SELECT entry_id, call FROM dxcc_hints"):
         if eid not in calls:
@@ -403,23 +410,31 @@ class Logbook:
                            dict(call_checked_by=operator,
                                 call_checked_at=at or datetime.now(timezone.utc)))
 
-    def backfill_dxcc_hints(self, table) -> dict:
+    def backfill_dxcc_hints(self, table, refresh: bool = False) -> dict:
         """Store a DXCC hint for every entry with a callsign that has none yet.
-        Idempotent: entries that already have a hint row are left as they are
-        (also when it came from another CTY version). One transaction."""
-        added = no_match = 0
+        With `refresh`, also recompute the rows whose `cty_sha256` differs from
+        the table's (another CTY file or version). Idempotent: a second run with
+        the same table changes nothing. Only `dxcc_hints` rows are written, never
+        an entry or its history. One transaction."""
+        added = refreshed = no_match = 0
+        cond = "h.entry_id IS NULL"
+        if refresh:
+            cond = "(h.entry_id IS NULL OR h.cty_sha256 IS NOT ?)"
         with self.db:
             rows = self.db.execute(
-                "SELECT e.data FROM entries e LEFT JOIN dxcc_hints h ON h.entry_id = e.id"
-                " WHERE h.entry_id IS NULL AND e.call IS NOT NULL ORDER BY e.start_utc, e.id"
-            ).fetchall()
-            for (data,) in rows:
+                "SELECT e.data, h.entry_id IS NOT NULL FROM entries e"
+                " LEFT JOIN dxcc_hints h ON h.entry_id = e.id"
+                f" WHERE {cond} AND e.call IS NOT NULL ORDER BY e.start_utc, e.id",
+                (table.sha256,) if refresh else ()).fetchall()
+            for data, had_row in rows:
                 e = _load(data)
                 if self._store_hint(e, table):
-                    added += 1
-                    h = self.dxcc_hint(e.id)
-                    no_match += h.entity is None
-        return {"added": added, "no_match": no_match}
+                    if had_row:
+                        refreshed += 1
+                    else:
+                        added += 1
+                    no_match += self.dxcc_hint(e.id).entity is None
+        return {"added": added, "refreshed": refreshed, "no_match": no_match}
 
     def dxcc_hint(self, entry_id: str) -> dxcc.StoredHint | None:
         """Stored hint of an entry; None if none was stored (no lookup made yet,
@@ -492,7 +507,9 @@ class Logbook:
     @classmethod
     def restore(cls, source: str, path: str) -> int:
         """Restore the backup `source` into a new logbook file at `path`; `source`
-        is verified first and only read. Returns the entry count. An existing
+        is verified first and only read. A backup with an older schema (from
+        MIN_VERIFY_VERSION on) is migrated in memory, so the restored file has the
+        current schema right after restore; `source` keeps its schema. Returns the entry count. An existing
         logbook is never overwritten."""
         if os.path.lexists(path):
             raise LogbookError(f"{path} exists; restore only into a new file")

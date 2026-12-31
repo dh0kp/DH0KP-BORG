@@ -84,11 +84,35 @@ class StoreTests(unittest.TestCase):
         a = lb.add(swl("QA1AB"))
         b = lb.add(swl("ZZ1ZZ", mode="SSB"))
         lb.add(Entry(kind=Kind.RX_EVENT, start_utc=T0, rx_mhz=145.5, mode="FM"))
-        self.assertEqual(lb.backfill_dxcc_hints(TABLE), {"added": 2, "no_match": 1})
+        self.assertEqual(lb.backfill_dxcc_hints(TABLE),
+                         {"added": 2, "refreshed": 0, "no_match": 1})
         first = lb.dxcc_hints()
         self.assertEqual(set(first), {a, b})
-        self.assertEqual(lb.backfill_dxcc_hints(TABLE), {"added": 0, "no_match": 0})
+        none = {"added": 0, "refreshed": 0, "no_match": 0}
+        self.assertEqual(lb.backfill_dxcc_hints(TABLE), none)
+        self.assertEqual(lb.backfill_dxcc_hints(TABLE, refresh=True), none)  # same sha256
         self.assertEqual(lb.dxcc_hints(), first)       # unchanged, also computed_utc
+
+    def test_refresh_recomputes_other_cty_only(self):
+        lb = Logbook()
+        self.addCleanup(lb.close)
+        a = lb.add(swl("QA1AB"))
+        lb.add(swl("ZZ1ZZ", mode="SSB"))
+        lb.backfill_dxcc_hints(TABLE)
+        entry, history = lb.get(a), lb.history(a)
+        newer = CtyTable.parse(SAMPLE.replace("=VER20261224", "=VER20270101")
+                               .replace("Testland:", "Testland Renamed:"), sha256="cd" * 32)
+        self.assertEqual(lb.backfill_dxcc_hints(newer),
+                         {"added": 0, "refreshed": 0, "no_match": 0})   # without --refresh
+        self.assertEqual(lb.dxcc_hint(a).entity, "Testland")
+        self.assertEqual(lb.backfill_dxcc_hints(newer, refresh=True),
+                         {"added": 0, "refreshed": 2, "no_match": 1})
+        h = lb.dxcc_hint(a)
+        self.assertEqual((h.entity, h.cty_version, h.cty_sha256),
+                         ("Testland Renamed", "20270101", "cd" * 32))
+        self.assertEqual(lb.backfill_dxcc_hints(newer, refresh=True),
+                         {"added": 0, "refreshed": 0, "no_match": 0})   # idempotent
+        self.assertEqual((lb.get(a), lb.history(a)), (entry, history))  # entry untouched
 
     def test_corrected_call_replaces_the_hint(self):
         a = self.lb.add(swl("QA1AB"))
@@ -142,6 +166,32 @@ class MigrationTests(unittest.TestCase):
         finally:
             lb.close()
         self.assertEqual(verify(self.db), 1)
+
+    def test_schema_1_backup_verifies_and_restores(self):
+        self._v1_file()
+        bak = self.db + ".bak"          # a backup written by the schema-1 code: a plain copy
+        pathlib.Path(bak).write_bytes(pathlib.Path(self.db).read_bytes())
+        self.assertEqual(verify(bak), 1)
+        new = self.db + ".restored"
+        self.assertEqual(Logbook.restore(bak, new), 1)
+        self.assertEqual(verify(new), 1)
+        con = sqlite3.connect(bak)
+        self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 1)  # source kept
+        con.close()
+        con = sqlite3.connect(new)
+        self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 2)  # migrated
+        self.assertEqual(con.execute("SELECT count(*) FROM dxcc_hints").fetchone()[0], 0)
+        con.close()
+        lb = Logbook(new)
+        try:
+            self.assertEqual(lb.get("e1").call, "QA1AB")
+            self.assertEqual(lb.backfill_dxcc_hints(TABLE)["added"], 1)
+        finally:
+            lb.close()
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = main(["--db", self.db + ".cli", "restore", "--from", bak])
+        self.assertEqual(rc, 0)
+        self.assertEqual(verify(self.db + ".cli"), 1)
 
     def test_newer_schema_refused(self):
         Logbook(self.db).close()
@@ -263,7 +313,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertIn("stored DXCC hints: 2", out)
         rc, out, _ = self.run_cli("backfill-dxcc", "--cty", str(self.cty))
-        self.assertIn("stored DXCC hints: 0", out)
+        self.assertIn("stored DXCC hints: 0, refreshed: 0", out)
+        rc, out, _ = self.run_cli("backfill-dxcc", "--cty", str(self.cty), "--refresh")
+        self.assertIn("stored DXCC hints: 0, refreshed: 0", out)     # same file: no change
         rc, out, _ = self.run_cli("list-dxcc", "--check", "mismatch")
         lines = out.splitlines()
         self.assertEqual(lines[0].split("\t")[8], "check")
