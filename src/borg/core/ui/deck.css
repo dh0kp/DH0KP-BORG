@@ -72,6 +72,15 @@ td { padding: 3px 8px; border-bottom: 1px solid var(--line); font-size: 12.5px; 
 tbody tr:nth-child(even) { background: var(--row); }
 td.ok { color: var(--ok); } td.stale { color: var(--stale); } td.bad { color: var(--bad); }
 td.muted { color: var(--muted); }
+/* SIMULATION / EXTERNAL badges in the catalog use the accent (9.47 / 8.71 / 8.01). */
+td.sim { color: var(--accent); font-weight: 700; }
+td.ok, td.bad, td.stale { font-weight: 600; }
+
+/* RX Monitor link in the header (separate application, plain link). */
+.rxmon { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.rxmon .label { color: var(--muted); font-size: 11px; letter-spacing: .1em; }
+.rxmon .muted { color: var(--muted); font-size: 11px; }
+.rxmon a.ext { color: var(--accent); font-family: var(--mono); font-weight: 700; }
 .list { margin: 0; padding-left: 18px; font-family: var(--mono); font-size: 12.5px; }
 .list li.ok { color: var(--ok); list-style: none; margin-left: -18px; }
 .list li.bad { color: var(--bad); }

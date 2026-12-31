@@ -2,31 +2,64 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """COMMAND DECK module manifest (#49): GET /v0/deck/modules.
 
-Contract ``borg.deck-modules`` version 1. One entry per workspace of the
-roadmap in docs/COMMAND_DECK.md; a test keeps both in step.
+Contract ``borg.deck-modules`` version 2 (schema contracts/deck-modules.v2.schema.json,
+validator validate_manifest). One entry in ``modules`` per workspace of the roadmap
+in docs/COMMAND_DECK.md; a test keeps both in step. ``functions`` lists existing
+functions without a deck view of their own (CLI, separate application, document).
 
 Every ``route``, ``health`` and ``sources`` value is a relative URL reference
 against the *core root*, i.e. the URL a reverse proxy maps its prefix to (the
 manifest itself is ``v0/deck/modules`` below that root). No value contains a
 scheme, host or leading slash, so the manifest stays valid under any prefix.
+The only absolute URL is the optional RX Monitor link (``rx_monitor.url``), set
+by the operator with --rx-monitor-url; the deck shows it as a plain link and
+neither reads nor proxies it.
 
-``state``:
+``state`` (unchanged from version 1):
   * ``available``: a read-only view exists in this build.
   * ``planned``: on the roadmap only; nothing of it is implemented.
-  * ``offline``: implemented, but its data source cannot be read right now
-    (ASSIMILATION: upstream registry unreadable; RADIO: no rig backend;
-    LOG: no logbook configured, or it cannot be read; SPECTRUM / DSP: no
-    spectrum source configured, or it gives no spectrum).
+  * ``offline``: implemented, but its data source is not configured or cannot be
+    read right now (ASSIMILATION: upstream registry unreadable; RADIO: no rig
+    backend; LOG: no logbook configured, or it cannot be read; SPECTRUM / DSP:
+    no spectrum source configured, or it gives no spectrum).
+
+``data`` (new in version 2) is what the view really shows, derived from the
+running configuration and the answer of its source at the time of the request:
+  * ``live``: real data, read now from its source (registry with an authenticated
+    node, repository register files, a rigctld that answered, a readable logbook).
+  * ``simulation``: the source answered, but its data is simulated (simulated
+    nodes, synthetic or recorded spectrum).
+  * ``offline``: no source configured, or it did not answer.
+  * ``planned``: nothing is implemented.
+An implemented module without an observation is ``offline``: nothing is ever
+``live`` without a source that answered.
+
 ``role`` is the identity role (#51) a module needs. The deck has no login yet
 and docs/IDENTITY.md maps no role to a deck module, so it is null everywhere.
 """
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 CONTRACT = "borg.deck-modules"
-VERSION = 1
+VERSION = 2
 STATES = ("available", "planned", "offline")
+DATA_STATES = ("live", "simulation", "offline", "planned")
+HEALTH_STATES = ("ok", "degraded", "unavailable")
+FUNCTION_STATUSES = ("external", "tool", "simulation", "planned")
+FUNCTION_KINDS = ("application", "cli", "library", "data", "design")
+POINTER_KINDS = ("cli", "doc", "view", "link")
+EVIDENCE_KINDS = ("issue", "pr")
+MANIFEST_KEYS = ("contract", "version", "relative_to", "read_only", "modules", "functions",
+                 "rx_monitor")
+MODULE_KEYS = ("id", "title", "state", "route", "version", "health", "sources", "issues", "role",
+               "data", "contract", "health_state", "stale", "what", "missing", "evidence")
+OBSERVATION_KEYS = ("data", "health_state", "stale", "what", "missing")
+FUNCTION_KEYS = ("id", "title", "status", "kind", "what", "pointers", "missing", "evidence",
+                 "issues", "view", "link")
+RX_MONITOR_KEYS = ("configured", "url", "note")
+MAX_URL = 2048
 
 # (id, title, depends on issues, route, sources). Built from the roadmap table in
 # docs/COMMAND_DECK.md; only rows marked "done" there have a route.
@@ -48,24 +81,343 @@ _MODULES = (
 )
 # Version of an available view = version of the read-only view contract it shows.
 _VIEW_VERSION = "0.1"
+# id -> (view contract, what a planned module would show, evidence)
+_DETAILS = {
+    "nodes-system": ("borg.core.registry-snapshot", None, (("pr", 55), ("pr", 239))),
+    "release-gates": ("borg.core.gates-view", None, (("pr", 55),)),
+    "assimilation": ("borg.core.upstream-view", None, (("pr", 55), ("pr", 294))),
+    "radio": ("borg.core.radio-view", None, (("pr", 297),)),
+    "spectrum-dsp": ("borg.core.spectrum-view", None, (("pr", 301),)),
+    "antenna": (None, "rotor set/actual, tuner/switch, SWR and interlocks (mock actuators only)",
+                (("issue", 49),)),
+    "digital": (None, "decoders, audio routing, packet/APRS (no automatic transmission)",
+                (("issue", 49),)),
+    "lab": (None, "scope, FFT, VNA, calibration", (("issue", 49),)),
+    "world": (None, "DX map, propagation, cluster, locator/great circle", (("issue", 49),)),
+    "log": ("borg.core.log-view", None, (("pr", 299),)),
+    "intelligence": (None, "assistance and analysis (no AI TX authority)", (("issue", 49),)),
+    "shell": (None, "docking, tabs, versioned layouts and presets", (("issue", 49),)),
+}
 
 
-def manifest(offline: frozenset | set = frozenset()) -> dict:
-    """The manifest; ids in ``offline`` are reported as offline (only
-    implemented modules can be offline)."""
+def _ev(pairs) -> list:
+    return [{"kind": k, "number": n} for k, n in pairs]
+
+
+def _obs(data, health, what, missing=None, stale=False) -> dict:
+    return {"data": data, "health_state": health, "stale": stale, "what": what, "missing": missing}
+
+
+# -- observations: data status derived from what a source answered -----------
+# Pure functions of the views the core builds anyway, so they are tested without a
+# server. None of them returns "live" unless the source answered with real data.
+
+def nodes_observation(snapshot: dict, authenticated) -> dict:
+    """``snapshot``: borg.core.registry-snapshot; ``authenticated``: module ids that
+    registered through the signed node endpoint (not simulated in-process)."""
+    mods = [m for m in snapshot.get("modules", []) if isinstance(m, dict)]
+    ok = [m["id"] for m in mods if m.get("health") == "ok"]
+    real = [i for i in ok if i in authenticated]
+    stale = any(m.get("health") == "stale" for m in mods)
+    probs = len(snapshot.get("problems") or [])
+    what = (f"{len(mods)} registered modules ({len(ok)} with current heartbeat, "
+            f"{len(real)} from authenticated nodes), {probs} problems")
+    health = "unavailable" if not ok else "degraded" if probs else "ok"
+    if real:
+        return _obs("live", health, what, None, stale)
+    if ok:
+        return _obs("simulation", health, what + "; all current modules are simulated",
+                    "an authenticated node (--node-keys) with a current heartbeat", stale)
+    return _obs("offline", health, what, "a registered node with a current heartbeat", stale)
+
+
+def gates_observation(gates_view: dict) -> dict:
+    gates = gates_view.get("gates") or []
+    opened = sum(1 for g in gates if g.get("open") is True)
+    if gates_view.get("register_valid") is not True:
+        return _obs("offline", "degraded", f"register missing or invalid: all {len(gates)} gates "
+                    "shown closed", "a valid release-gate register (docs/RELEASE_GATES.md)")
+    what = (f"{len(gates)} gates of the register, all closed" if not opened else
+            f"{len(gates)} gates of the register, {opened} open (precondition only)")
+    return _obs("live", "ok", what)
+
+
+def assimilation_observation(code: int, upstream_view: dict) -> dict:
+    if code != 200:
+        return _obs("offline", "unavailable", "upstream registry unreadable",
+                    "a readable contracts/upstream-registry.v1.json")
+    entries = upstream_view.get("entries") or []
+    ok = sum(1 for e in entries if e.get("may_integrate") is True)
+    probs = len(upstream_view.get("problems") or [])
+    return _obs("live", "degraded" if probs else "ok",
+                f"{len(entries)} upstream entries, {ok} pass the reuse gate, {probs} problems")
+
+
+def radio_observation(radio: dict) -> dict:
+    """``radio``: borg.core.radio-view. Live only when a rigctld backend answered."""
+    be = radio.get("backend") or {}
+    if be.get("status") == "ok" and be.get("kind") == "rigctld":
+        return _obs("live", "ok", f"rig state as reported by rigctld: {radio.get('display_state')}"
+                    "; every action disabled; no K1 clone image in the core",
+                    None)
+    if be.get("kind") == "none" or be.get("status") == "none":
+        return _obs("offline", "unavailable", "UNKNOWN/RX: no rig backend configured",
+                    "rig backend: --rigctld-port with a rigctld on 127.0.0.1 and a connected rig")
+    return _obs("offline", "unavailable", "UNKNOWN/RX: the rig backend did not answer",
+                f"an answer from the rig backend (error: {be.get('error') or 'unknown'})")
+
+
+def log_observation(log: dict) -> dict:
+    """``log``: borg.core.log-view."""
+    if log.get("available") is True:
+        return _obs("live", "ok", f"{log.get('total')} logbook entries (schema {log.get('schema')}), "
+                    "read-only; latest entries, counts, DXCC hints")
+    src = log.get("source") or {}
+    if src.get("status") == "none":
+        return _obs("offline", "unavailable", "UNAVAILABLE/RX: no logbook configured",
+                    "logbook: --logbook PATH (readable SQLite logbook, #31)")
+    return _obs("offline", "unavailable", "UNAVAILABLE/RX: the logbook cannot be read",
+                f"a readable logbook (error: {src.get('error') or 'unknown'})")
+
+
+def spectrum_observation(spectrum: dict) -> dict:
+    """``spectrum``: borg.core.spectrum-view. Never live: only simulation sources exist."""
+    be = spectrum.get("backend") or {}
+    if spectrum.get("available") is True and spectrum.get("source") == "simulation":
+        kind = {"synthetic": "synthetic test tones",
+                "iq-file": "the start of a recorded IQ file"}.get(be.get("kind"), "a simulation source")
+        return _obs("simulation", "ok", f"one power spectrum of {kind} "
+                    f"({spectrum.get('bin_count')} bins), not the receiver now",
+                    "a live receiver or SDR source (none exists in this build)")
+    if be.get("status") == "none":
+        return _obs("offline", "unavailable", "UNAVAILABLE/RX: no spectrum source configured",
+                    "spectrum source: --spectrum-sim or --spectrum-iq FILE")
+    return _obs("offline", "unavailable", "UNAVAILABLE/RX: the spectrum source gives no spectrum",
+                f"a working spectrum source (error: {be.get('error') or 'unknown'})")
+
+
+# -- functions without a deck view of their own --------------------------------
+def _fn(fid, title, status, kind, what, pointers, missing, evidence, issues, view=None):
+    return {"id": fid, "title": title, "status": status, "kind": kind, "what": what,
+            "pointers": [{"kind": k, "ref": r} for k, r in pointers], "missing": missing,
+            "evidence": _ev(evidence), "issues": list(issues), "view": view, "link": None}
+
+
+_FUNCTIONS = (
+    _fn("rx-monitor", "RX Monitor", "external", "application",
+        "receive audio, level and waterfall in the browser; K1 clone panel; its own "
+        "application with its own authorisation, not read by the deck",
+        (("cli", "python3 tools/rx_monitor.py --help"), ("doc", "docs/AUDIO.md")),
+        None, (("pr", 125), ("pr", 282)), (20, 6, 23)),
+    _fn("k1-clone", "K1 clone (UV-5R)", "tool", "cli",
+        "read the radio's memory as a raw clone image through the RX Monitor clone panel; "
+        "decode and diff images offline",
+        (("cli", "python3 tools/radio_image.py IMAGE.img [--diff NEW.img]"),
+         ("doc", "docs/UPSTREAM.md"), ("doc", "docs/radio/CLONE_TRACE.md")),
+        "bench evidence on the real radio (#6 is merged, awaiting evidence); no read-only "
+        "core API for clone images, so RADIO shows none",
+        (("pr", 273), ("pr", 282)), (6, 207, 252), "radio"),
+    _fn("logbook-cli", "Logbook CLI", "tool", "cli",
+        "add, list, import, export, back up and confirm logbook entries; the LOG view reads "
+        "the same logbook read-only",
+        (("cli", "PYTHONPATH=src python3 -m borg.logbook --db PATH list"),
+         ("doc", "docs/LOGBOOK.md")),
+        None, (("pr", 288), ("pr", 290)), (31,), "log"),
+    _fn("academy-scenarios", "Academy scenarios", "simulation", "library",
+        "synthetic training scenarios replayed against a simulated rig and logbook in memory; "
+        "TX/PTT on real hardware is refused",
+        (("doc", "docs/ACADEMY.md"),), "a supervisor view in the deck (#52, #49)",
+        (("pr", 265), ("pr", 296)), (52,)),
+    _fn("rf-meter-design", "RF meter design", "planned", "design",
+        "design basis only: block diagram, band matrix, BOM status, risk and power budget; "
+        "measurement math tested offline",
+        (("doc", "docs/RF_METER_DESIGN.md"), ("doc", "docs/RF_METER.md")),
+        "hardware: no module is built; stage B/C measurements (#191)",
+        (("pr", 289),), (191,)),
+    _fn("node-profiles", "Node profiles", "tool", "cli",
+        "document check of ESP32 node profiles (buses, peripherals, MQTT topics, discovery); "
+        "no firmware reads them yet",
+        (("cli", "python3 tools/check_node_profile.py hardware/nodes/*.json"),
+         ("doc", "docs/NODE_PROFILES.md")),
+        "firmware and an MQTT broker (ADR needed); wiring on the bench",
+        (("pr", 298),), (276,)),
+    _fn("identity", "Identity", "simulation", "library",
+        "users, roles, licences, callsign leases, deny by default; in memory only, not wired "
+        "into the core or the deck",
+        (("doc", "docs/IDENTITY.md"),), "wiring into the core and a deck login (#51, #24)",
+        (("pr", 263), ("pr", 285)), (51,)),
+    _fn("upstream-registry", "Upstream registry", "tool", "data",
+        "registry of upstream projects with licence and reuse gate; shown read-only in "
+        "ASSIMILATION",
+        (("view", "ui/#assimilation"), ("doc", "docs/UPSTREAM.md")),
+        None, (("pr", 294),), (46,), "assimilation"),
+)
+
+
+def check_link_url(url) -> str:
+    """The RX Monitor link: an absolute http or https URL with a host and without
+    credentials or unsafe characters. Returns it unchanged; raises ValueError."""
+    if not isinstance(url, str) or not url:
+        raise ValueError("must be a non-empty string")
+    if len(url) > MAX_URL:
+        raise ValueError(f"longer than {MAX_URL} characters")
+    if any(not (0x21 <= ord(c) <= 0x7e) or c in '"<>\\`{}|^' for c in url):
+        raise ValueError("contains spaces, control, non-ASCII or unsafe characters")
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https"):
+        raise ValueError("only http and https URLs are allowed")
+    if "@" in parts.netloc or parts.username is not None or parts.password is not None:
+        raise ValueError("credentials in the URL are not allowed")
+    if not parts.hostname:
+        raise ValueError("needs a host")
+    try:
+        parts.port
+    except ValueError:
+        raise ValueError("invalid port") from None
+    return url
+
+
+def manifest(offline: frozenset | set = frozenset(), observations: dict | None = None,
+             rx_monitor_url: str | None = None) -> dict:
+    """The manifest. ids in ``offline`` get ``state`` offline (only implemented
+    modules can be offline); ``observations`` maps module id -> observation (see
+    the *_observation functions). An implemented module without one is reported
+    with data offline. ``rx_monitor_url`` is checked with check_link_url."""
+    observations = observations or {}
+    url = check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
     modules = []
     for mid, title, issues, route, sources in _MODULES:
         implemented = route is not None
         state = ("offline" if mid in offline else "available") if implemented else "planned"
+        contract, planned_what, evidence = _DETAILS[mid]
+        if not implemented:
+            obs = _obs("planned", None, f"planned: {planned_what}",
+                       "implementation (depends on " + ", ".join(f"#{i}" for i in issues) + ")")
+        else:
+            obs = observations.get(mid) or _obs("offline", None, "not observed by this core",
+                                                 "an observation of the data source")
         modules.append({
             "id": mid, "title": title, "state": state, "route": route,
             "version": _VIEW_VERSION if implemented else None,
             "health": "health" if implemented else None,
             "sources": list(sources), "issues": list(issues), "role": None,
+            "data": obs["data"], "contract": contract, "health_state": obs["health_state"],
+            "stale": obs["stale"], "what": obs["what"], "missing": obs["missing"],
+            "evidence": _ev(evidence),
         })
+    functions = [dict(f, pointers=[dict(p) for p in f["pointers"]],
+                      evidence=[dict(e) for e in f["evidence"]], issues=list(f["issues"]))
+                 for f in _FUNCTIONS]
+    for f in functions:
+        if f["id"] == "rx-monitor":
+            f["link"] = url
+            f["missing"] = None if url else "--rx-monitor-url not configured"
+            if url:
+                f["pointers"].append({"kind": "link", "ref": url})
     # read_only: nothing in this build of the deck can trigger an action.
     return {"contract": CONTRACT, "version": VERSION, "relative_to": "core-root",
-            "read_only": True, "modules": modules}
+            "read_only": True, "modules": modules, "functions": functions,
+            "rx_monitor": {"configured": url is not None, "url": url,
+                           "note": "separate application with its own authorisation; the deck "
+                                   "links to it and neither reads nor proxies it"}}
+
+
+def validate_manifest(d) -> list:
+    """Errors of a borg.deck-modules 2 manifest; [] when valid. Also enforces the
+    rule that a planned module has data planned and an offline one is never live."""
+    errors: list = []
+    if not _keys(d, MANIFEST_KEYS, "manifest", errors):
+        return errors
+    if d["contract"] != CONTRACT:
+        errors.append("contract: expected borg.deck-modules")
+    if d["version"] != VERSION or isinstance(d["version"], bool):
+        errors.append("version: unsupported (expected 2)")
+    if d["relative_to"] != "core-root":
+        errors.append("relative_to: must be core-root")
+    if d["read_only"] is not True:
+        errors.append("read_only: must be true")
+    ids = set()
+    for i, m in enumerate(d["modules"] if isinstance(d["modules"], list) else []):
+        w = f"modules[{i}]"
+        if not _keys(m, MODULE_KEYS, w, errors):
+            continue
+        if not _ident(m["id"]) or m["id"] in ids:
+            errors.append(f"{w}.id: invalid or duplicate")
+        ids.add(m["id"])
+        if m["state"] not in STATES:
+            errors.append(f"{w}.state: unsupported")
+        if m["data"] not in DATA_STATES:
+            errors.append(f"{w}.data: unsupported")
+        if (m["state"] == "planned") != (m["data"] == "planned"):
+            errors.append(f"{w}.data: planned exactly when state is planned")
+        if m["state"] == "offline" and m["data"] == "live":
+            errors.append(f"{w}.data: an offline module is never live")
+        if m["health_state"] is not None and m["health_state"] not in HEALTH_STATES:
+            errors.append(f"{w}.health_state: unsupported")
+        if m["data"] == "live" and m["health_state"] not in ("ok", "degraded"):
+            errors.append(f"{w}.health_state: live data needs a source that answered")
+        if not isinstance(m["stale"], bool):
+            errors.append(f"{w}.stale: must be a boolean")
+        if not (isinstance(m["what"], str) and m["what"]):
+            errors.append(f"{w}.what: must be a non-empty string")
+        if m["missing"] is not None and not (isinstance(m["missing"], str) and m["missing"]):
+            errors.append(f"{w}.missing: must be null or a non-empty string")
+        if m["data"] in ("offline", "planned") and m["missing"] is None:
+            errors.append(f"{w}.missing: required when data is offline or planned")
+        for ref in [m["route"], m["health"]] + list(m["sources"] or []):
+            if ref is not None and not _rel_ok(ref):
+                errors.append(f"{w}: {ref!r} is not a relative reference")
+        errors.extend(f"{w}.evidence: {e}" for e in _evidence_errors(m["evidence"]))
+    if not isinstance(d["modules"], list) or not d["modules"]:
+        errors.append("modules: must be a non-empty list")
+    fids = set()
+    for i, f in enumerate(d["functions"] if isinstance(d["functions"], list) else []):
+        w = f"functions[{i}]"
+        if not _keys(f, FUNCTION_KEYS, w, errors):
+            continue
+        if not _ident(f["id"]) or f["id"] in fids or f["id"] in ids:
+            errors.append(f"{w}.id: invalid or duplicate")
+        fids.add(f["id"])
+        if f["status"] not in FUNCTION_STATUSES:
+            errors.append(f"{w}.status: unsupported")
+        if f["kind"] not in FUNCTION_KINDS:
+            errors.append(f"{w}.kind: unsupported")
+        if not (isinstance(f["what"], str) and f["what"]):
+            errors.append(f"{w}.what: must be a non-empty string")
+        ptrs = f["pointers"]
+        if not (isinstance(ptrs, list) and ptrs and all(
+                isinstance(p, dict) and set(p) == {"kind", "ref"} and p["kind"] in POINTER_KINDS
+                and isinstance(p["ref"], str) and p["ref"] for p in ptrs)):
+            errors.append(f"{w}.pointers: non-empty list of {{kind, ref}}")
+        if f["view"] is not None and f["view"] not in ids:
+            errors.append(f"{w}.view: not a module id")
+        if f["link"] is not None:
+            try:
+                check_link_url(f["link"])
+            except ValueError as e:
+                errors.append(f"{w}.link: {e}")
+        errors.extend(f"{w}.evidence: {e}" for e in _evidence_errors(f["evidence"]))
+    if not isinstance(d["functions"], list):
+        errors.append("functions: must be a list")
+    rx = d["rx_monitor"]
+    if _keys(rx, RX_MONITOR_KEYS, "rx_monitor", errors):
+        if rx["configured"] is not (rx["url"] is not None):
+            errors.append("rx_monitor.configured: true exactly when url is set")
+        if rx["url"] is not None:
+            try:
+                check_link_url(rx["url"])
+            except ValueError as e:
+                errors.append(f"rx_monitor.url: {e}")
+    return errors
+
+
+def _evidence_errors(ev) -> list:
+    if not (isinstance(ev, list) and ev and all(
+            isinstance(e, dict) and set(e) == {"kind", "number"} and e["kind"] in EVIDENCE_KINDS
+            and isinstance(e["number"], int) and not isinstance(e["number"], bool)
+            and e["number"] > 0 for e in ev)):
+        return ["must be a non-empty list of {kind: issue|pr, number}"]
+    return []
 
 
 # -- workspace descriptors (borg.deck-workspace 1, #275) ----------------------

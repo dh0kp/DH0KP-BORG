@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/deck-modules.v2.schema.json",
+  "title": "BORG COMMAND DECK module manifest v2 (#49)",
+  "description": "Module catalog served at GET v0/deck/modules. Every field of version 1 keeps its meaning; version 2 adds the data status per module (derived from the running configuration and the answer of its source, never live without a source that answered), contract, health_state, stale, what, missing and evidence, the list of existing functions without a deck view, and the optional RX Monitor link. Mirrored by borg.core.deck.validate_manifest, which also checks the rules between fields (planned exactly when state is planned, an offline module is never live, live needs health ok or degraded, missing is required for offline and planned data, unique ids).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "relative_to", "read_only", "modules", "functions", "rx_monitor"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "relref": {"type": "string", "minLength": 1, "not": {"pattern": "^/|\\.\\.|//|^[A-Za-z][A-Za-z0-9+.-]*:"}},
+    "text": {"type": "string", "minLength": 1},
+    "link": {"type": "string", "maxLength": 2048, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^@/?#]+([/?#][!#-~]*)?$"},
+    "evidence": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "number"],
+        "properties": {"kind": {"enum": ["issue", "pr"]}, "number": {"type": "integer", "minimum": 1}}
+      }
+    }
+  },
+  "properties": {
+    "contract": {"const": "borg.deck-modules"},
+    "version": {"const": 2},
+    "relative_to": {"const": "core-root"},
+    "read_only": {"const": true},
+    "modules": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "title", "state", "route", "version", "health", "sources", "issues", "role",
+                     "data", "contract", "health_state", "stale", "what", "missing", "evidence"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "title": {"$ref": "#/$defs/text"},
+          "state": {"enum": ["available", "planned", "offline"]},
+          "route": {"oneOf": [{"$ref": "#/$defs/relref"}, {"type": "null"}]},
+          "version": {"type": ["string", "null"]},
+          "health": {"oneOf": [{"$ref": "#/$defs/relref"}, {"type": "null"}]},
+          "sources": {"type": "array", "items": {"$ref": "#/$defs/relref"}},
+          "issues": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+          "role": {"type": "null"},
+          "data": {"enum": ["live", "simulation", "offline", "planned"]},
+          "contract": {"type": ["string", "null"], "pattern": "^borg\\."},
+          "health_state": {"enum": ["ok", "degraded", "unavailable", null]},
+          "stale": {"type": "boolean"},
+          "what": {"$ref": "#/$defs/text"},
+          "missing": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+          "evidence": {"$ref": "#/$defs/evidence"}
+        }
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "title", "status", "kind", "what", "pointers", "missing", "evidence", "issues", "view", "link"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "title": {"$ref": "#/$defs/text"},
+          "status": {"enum": ["external", "tool", "simulation", "planned"]},
+          "kind": {"enum": ["application", "cli", "library", "data", "design"]},
+          "what": {"$ref": "#/$defs/text"},
+          "pointers": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["kind", "ref"],
+              "properties": {"kind": {"enum": ["cli", "doc", "view", "link"]}, "ref": {"$ref": "#/$defs/text"}}
+            }
+          },
+          "missing": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+          "evidence": {"$ref": "#/$defs/evidence"},
+          "issues": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+          "view": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+          "link": {"oneOf": [{"$ref": "#/$defs/link"}, {"type": "null"}]}
+        }
+      }
+    },
+    "rx_monitor": {
+      "type": "object", "additionalProperties": false, "required": ["configured", "url", "note"],
+      "properties": {
+        "configured": {"type": "boolean"},
+        "url": {"oneOf": [{"$ref": "#/$defs/link"}, {"type": "null"}]},
+        "note": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

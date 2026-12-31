@@ -6,7 +6,7 @@
     [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
     [--rigctld-port 4532] [--logbook /path/to/logbook.sqlite]
     [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ]
-    [--spectrum-centre-hz HZ] [--spectrum-bins 1024]
+    [--spectrum-centre-hz HZ] [--spectrum-bins 1024] [--rx-monitor-url URL]
 
 --rigctld-port gives GET /v0/radio (COMMAND DECK RADIO, #275) a read-only
 backend: a rigctld on 127.0.0.1 that is asked only f, m and t. Without it the
@@ -23,6 +23,11 @@ file (opened read-only; rate and centre frequency from the options, the file
 has none). Both are labelled source "simulation"; the core has no live
 spectrum source. Without one the SPECTRUM view reports available false.
 
+--rx-monitor-url gives the module manifest (GET /v0/deck/modules, #49) the
+address of the RX Monitor, a separate application: an http or https URL
+without credentials. The deck shows it as a plain link and the core never
+requests, checks or proxies it. Without it the deck shows "not configured".
+
 --node-keys enables authenticated POST /v0/nodes/register and /heartbeat
 (file format in borg.core.auth, mode 0600). Without it nothing changes.
 Loopback only. Stops with Ctrl-C. Not a system service (see #24).
@@ -35,6 +40,7 @@ import sys
 import threading
 import time
 
+from . import deck
 from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
 from .log_view import LogReader
@@ -96,7 +102,15 @@ def main(argv=None) -> int:
                     help="centre frequency shown for the source (default 0 = baseband)")
     ap.add_argument("--spectrum-bins", type=int, default=DEFAULT_BINS,
                     help="FFT bins, a power of two 64..4096")
+    ap.add_argument("--rx-monitor-url", metavar="URL",
+                    help="link to the RX Monitor (separate application) shown in the deck; "
+                    "http or https, no credentials; never requested by the core")
     args = ap.parse_args(argv)
+    if args.rx_monitor_url is not None:
+        try:
+            deck.check_link_url(args.rx_monitor_url)
+        except ValueError as e:
+            ap.error(f"--rx-monitor-url: {e}")
     if args.manifests is None and args.node_keys is None:
         ap.error("--manifests is required unless --node-keys is given")
     if args.node_counters is not None and args.node_keys is None:
@@ -135,7 +149,7 @@ def main(argv=None) -> int:
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
                      max_skew_s=args.max_skew, rig=rig,
                      logbook=LogReader(args.logbook) if args.logbook else None,
-                     spectrum=spectrum).start()
+                     spectrum=spectrum, rx_monitor_url=args.rx_monitor_url).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address
