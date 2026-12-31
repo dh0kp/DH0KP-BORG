@@ -94,4 +94,4 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 - Images are never embedded; only their alt text is shown. Photos need the separate review of #25 section 5.
 
 ## Not covered here
-Astro, DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
