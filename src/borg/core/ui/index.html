@@ -22,6 +22,11 @@
     <div><dt>CORE</dt><dd id="core-state" class="state unknown">UNKNOWN</dd></div>
     <div><dt>GATES</dt><dd id="gates-state" class="state unknown">UNKNOWN</dd></div>
   </dl>
+  <!-- RX Monitor: a separate application (#20, #6, #23). Only a plain link from the
+       manifest (--rx-monitor-url); the deck neither reads nor proxies it. -->
+  <p class="rxmon"><span class="label">RX MONITOR</span> <span class="muted">(separate application)</span>
+    <a id="rxmon-link" class="ext" rel="noopener noreferrer" target="_blank" hidden></a>
+    <span id="rxmon-state" class="state unknown">waiting for catalog</span></p>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
 <nav class="tabs" role="tablist" aria-label="Views (keys 1-7)">
@@ -35,6 +40,10 @@
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
+    <h2>Overview: every module and function (from v0/deck/modules)</h2>
+    <table><thead><tr><th scope="col">Module / function</th><th scope="col">Data</th><th scope="col">What you see</th></tr></thead>
+      <tbody id="overview"></tbody></table>
+    <p class="note">LIVE: real data, read now. SIMULATION: the source answers with simulated data. OFFLINE: no source configured or it does not answer. PLANNED: not implemented. STALE: the data is old. Details in CATALOG (key 4).</p>
     <p class="feed" id="feed-snapshot">v0/snapshot: waiting</p>
     <h2>Modules</h2>
     <table><thead><tr><th scope="col">Module</th><th scope="col">Role</th><th scope="col">Health</th></tr></thead>
@@ -65,10 +74,17 @@
   </section>
   <section id="view-catalog" role="tabpanel" aria-labelledby="tab-catalog" tabindex="0" hidden>
     <p class="feed" id="feed-catalog">v0/deck/modules: waiting</p>
-    <table><thead><tr><th scope="col">Workspace</th><th scope="col">State</th><th scope="col">Version</th>
-      <th scope="col">Route</th><th scope="col">Sources</th><th scope="col">Role</th><th scope="col">Issues</th></tr></thead>
+    <h2>Workspaces</h2>
+    <table><thead><tr><th scope="col">Workspace</th><th scope="col">Data</th><th scope="col">Health</th>
+      <th scope="col">Contract</th><th scope="col">What you see</th><th scope="col">Missing</th>
+      <th scope="col">Evidence</th><th scope="col">Route</th><th scope="col">Issues</th></tr></thead>
       <tbody id="catalog"></tbody></table>
-    <p class="note">Module manifest of this core (borg.deck-modules 1). PLANNED means nothing of the workspace is implemented yet.</p>
+    <h2>Functions without their own view</h2>
+    <table><thead><tr><th scope="col">Function</th><th scope="col">Status</th><th scope="col">Kind</th>
+      <th scope="col">What it does</th><th scope="col">Where (CLI / doc / view)</th><th scope="col">Missing</th>
+      <th scope="col">Evidence</th></tr></thead>
+      <tbody id="functions"></tbody></table>
+    <p class="note">Module manifest of this core (borg.deck-modules 2). The data status is derived by the core from its running configuration and the answer of each source; nothing is LIVE without a source that answered. STALE: the source reports old data or the deck's own feed for it is overdue. Functions: EXTERNAL is a separate application the deck only links to, TOOL is a CLI, library or data file used outside the deck; neither is checked by the deck.</p>
   </section>
   <!-- RADIO workspace (#275), stage A, read-only. Layout: v0/deck/workspaces/radio
        (borg.deck-workspace 1); element id = panel id + "-" + field id. No controls:

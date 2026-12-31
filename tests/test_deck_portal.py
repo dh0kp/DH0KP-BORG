@@ -254,16 +254,21 @@ class ManifestContractTests(_Base):
         self.assertEqual(code, 200)
         self.assertEqual(hdr["content-security-policy"], CSP)
         d = json.loads(body)
-        # no rig backend, no logbook, no spectrum source
-        self.assertEqual(d, deck.manifest({"radio", "log", "spectrum-dsp"}))
+        self.assertEqual(deck.validate_manifest(d), [])
+        # Every version 1 field keeps its value: no rig backend, no logbook, no spectrum source.
+        v1 = ("id", "title", "state", "route", "version", "health", "sources", "issues", "role")
+        self.assertEqual([{k: m[k] for k in v1} for m in d["modules"]],
+                         [{k: m[k] for k in v1}
+                          for m in deck.manifest({"radio", "log", "spectrum-dsp"})["modules"]])
         self.assertEqual((d["contract"], d["version"], d["relative_to"], d["read_only"]),
-                         ("borg.deck-modules", 1, "core-root", True))
+                         ("borg.deck-modules", 2, "core-root", True))
         ids = [m["id"] for m in d["modules"]]
         self.assertEqual(len(ids), len(set(ids)))
         for m in d["modules"]:
             with self.subTest(module=m["id"]):
                 self.assertEqual(set(m), {"id", "title", "state", "route", "version", "health",
-                                          "sources", "issues", "role"})
+                                          "sources", "issues", "role", "data", "contract",
+                                          "health_state", "stale", "what", "missing", "evidence"})
                 self.assertRegex(m["id"], r"^[a-z][a-z0-9-]*$")
                 self.assertIn(m["state"], deck.STATES)
                 self.assertIsNone(m["role"])  # no deck role mapping in docs/IDENTITY.md yet

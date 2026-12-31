@@ -7,7 +7,8 @@ GET /v0/snapshot       -> registry snapshot (borg.core.registry-snapshot 0.1)
 GET /v0/capabilities   -> discovery; query: interface, status, available=1
 GET /v0/gates          -> release-gate register (#17) and check() per gate
 GET /v0/upstream       -> upstream registry (#46), compact
-GET /v0/deck/modules   -> COMMAND DECK module manifest (borg.deck-modules 1, #49)
+GET /v0/deck/modules   -> COMMAND DECK module manifest (borg.deck-modules 2, #49) with
+                          the data status of each module (live/simulation/offline/planned)
 GET /v0/deck/workspaces/radio -> RADIO workspace descriptor (borg.deck-workspace 1, #275)
 GET /v0/deck/workspaces/log   -> LOG workspace descriptor (borg.deck-workspace 1, #275)
 GET /v0/deck/workspaces/spectrum -> SPECTRUM workspace descriptor (borg.deck-workspace 1, #275)
@@ -137,16 +138,7 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path == "/v0/upstream":
             return _upstream_view(self.server.upstream_path)
         if url.path == "/v0/deck/modules":
-            # ASSIMILATION is offline when its source cannot be read (same test as /v0/upstream),
-            # RADIO when no rig backend is configured.
-            offline = set() if _upstream_view(self.server.upstream_path)[0] == 200 else {"assimilation"}
-            if self.server.rig is None:
-                offline.add("radio")
-            if not log_view.available(self.server.logbook):
-                offline.add("log")
-            if not spectrum_view.available(self.server.spectrum):
-                offline.add("spectrum-dsp")
-            return 200, deck.manifest(offline)
+            return 200, self._deck_manifest()
         if url.path.startswith("/v0/deck/workspaces/"):
             ws = deck.WORKSPACES.get(url.path[len("/v0/deck/workspaces/"):])
             return (200, ws) if ws is not None else (404, {"error": "not found"})
@@ -184,6 +176,38 @@ class _Handler(BaseHTTPRequestHandler):
                     now, interface=q.get("interface"), status=q.get("status"),
                     available_only=q.get("available") == "1")}
         return 404, {"error": "not found"}
+
+    def _deck_manifest(self) -> dict:
+        """Module manifest with the data status derived from what each source
+        answers now (one read per source, the same reads as the views)."""
+        srv = self.server
+        up_code, up = _upstream_view(srv.upstream_path)
+        gates = _gates_view(srv.gates_path)
+        radio = radio_view.view(srv.rig, gates)  # no rig backend: no read
+        log = log_view.view(srv.logbook, 1, 0)
+        spectrum = spectrum_view.view(srv.spectrum)
+        with srv.lock:
+            snapshot = srv.registry.snapshot(srv.clock())
+            authenticated = set(srv.node_modules)
+        # state (version 1 meaning): ASSIMILATION offline when its source cannot be read
+        # (same test as /v0/upstream), RADIO when no rig backend is configured, LOG and
+        # SPECTRUM when their source gives nothing.
+        offline = set() if up_code == 200 else {"assimilation"}
+        if srv.rig is None:
+            offline.add("radio")
+        if not log["available"]:
+            offline.add("log")
+        if not spectrum["available"]:
+            offline.add("spectrum-dsp")
+        observations = {
+            "nodes-system": deck.nodes_observation(snapshot, authenticated),
+            "release-gates": deck.gates_observation(gates),
+            "assimilation": deck.assimilation_observation(up_code, up),
+            "radio": deck.radio_observation(radio),
+            "log": deck.log_observation(log),
+            "spectrum-dsp": deck.spectrum_observation(spectrum),
+        }
+        return deck.manifest(offline, observations, srv.rx_monitor_url)
 
     def do_GET(self):  # noqa: N802
         if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
@@ -279,6 +303,7 @@ class _Handler(BaseHTTPRequestHandler):
                     self.server.registry.register(m, self.server.clock())
                 except RegistryError as e:
                     return 409, {"error": str(e)}
+                self.server.node_modules.add(mid)  # registered by an authenticated node
             return 200, {"ok": True, "module": mid}
         ids = body.get("module_ids")
         if (not set(body) <= {"type", "module_ids", "health"} or not isinstance(ids, list) or not ids
@@ -370,7 +395,11 @@ class CoreServer:
 
     `spectrum` (borg.core.spectrum_view.SyntheticSpectrum, IqFileSpectrum or
     None) is the simulation source of GET /v0/spectrum; without it the
-    SPECTRUM view reports available false."""
+    SPECTRUM view reports available false.
+
+    `rx_monitor_url` (an http or https URL without credentials, checked with
+    borg.core.deck.check_link_url) is the RX Monitor link of the module
+    manifest; the core never requests it."""
 
     def __init__(self, registry: Registry, host: str = "127.0.0.1", port: int = 0,
                  clock=time.monotonic, lock: threading.Lock | None = None,
@@ -378,10 +407,13 @@ class CoreServer:
                  upstream_path=upstream.DEFAULT_REGISTRY, *,
                  keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
                  wall_clock=time.time, max_skew_s: float = 30.0, rig=None,
-                 logbook=None, spectrum=None):
+                 logbook=None, spectrum=None, rx_monitor_url: str | None = None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
+        # The RX Monitor link of the manifest: checked before the socket is opened,
+        # shown as a plain link, never read or proxied by the core.
+        rx_url = deck.check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
         self.httpd.registry = registry
@@ -392,6 +424,8 @@ class CoreServer:
         self.httpd.rig = rig
         self.httpd.logbook = logbook
         self.httpd.spectrum = spectrum
+        self.httpd.rx_monitor_url = rx_url
+        self.httpd.node_modules = set()  # module ids registered by authenticated nodes
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
                                          wall_clock=wall_clock) if keyring is not None else None)
         self.httpd.auth_rejections = collections.deque(maxlen=256)  # internal reasons only

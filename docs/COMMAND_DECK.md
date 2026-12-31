@@ -14,10 +14,10 @@ It needs no npm, no build step, no external fonts and no CDN.
 
 | View (key) | Source | Shows |
 |------------|--------|-------|
-| NODES / SYSTEM (`1`) | `GET /v0/snapshot` every 2 s | modules with role and health (`OK`/`STALE`/`UNKNOWN`), capabilities with safety class, status, guard status and availability, and problems |
+| NODES / SYSTEM (`1`) | `GET /v0/snapshot` every 2 s, overview from `GET /v0/deck/modules` | at the top an **overview** of every module and function with its badge and a "what you see" line (see [Module catalog](#module-catalog-and-data-status)); then modules with role and health (`OK`/`STALE`/`UNKNOWN`), capabilities with safety class, status, guard status and availability, and problems |
 | RELEASE GATES (`2`) | `GET /v0/gates` every 10 s | every mode × purpose gate with its register status and the fail-closed `check()` result and reason (#17). As of today all gates are closed. |
 | ASSIMILATION (`3`) | `GET /v0/upstream` every 30 s | the #46 registry entries in compact form: status, detected licence, verified flag, GPL-3.0 decision, integration path, evidence kinds, reuse gate (`may_integrate`) and issues |
-| CATALOG (`4`) | `GET /v0/deck/modules` every 30 s | every workspace of the roadmap below with its state (`AVAILABLE` / `PLANNED` / `OFFLINE`), version, route, sources, role and issues |
+| CATALOG (`4`) | `GET /v0/deck/modules` every 30 s | every workspace of the roadmap below with its data badge (`LIVE` / `SIMULATION` / `OFFLINE` / `PLANNED`, plus `STALE`), health, contract and version, what you see, what is missing, evidence, route and issues; then every existing function without a view of its own, with its status, the CLI command or document to use, what is missing and evidence |
 | RADIO (`5`) | `GET /v0/radio` every 2 s, `GET /v0/deck/workspaces/radio` every 30 s | rig state as reported (frequency, mode, passband, PTT, backend), the `hf-tx` gates, K1 clone-image info and every action, disabled with its reason. Stage A only, see [RADIO workspace](#radio-workspace-275-stage-a-only). |
 | LOG (`6`) | `GET /v0/log` every 10 s, `GET /v0/deck/workspaces/log` every 30 s | the latest logbook entries (#31) with DXCC hint and mismatch flag, counts per band, mode, kind and DXCC check, and every action, disabled with its reason. Stage A only, see [LOG workspace](#log-workspace-275-stage-a-only). |
 | SPECTRUM (`7`) | `GET /v0/spectrum` every 5 s, `GET /v0/deck/workspaces/spectrum` every 30 s | one power spectrum of a **simulation** source (synthetic tones or a recorded IQ file) as a static SVG trace, with centre, span, bin width, time and peak, and every action, disabled with its reason. Stage A only, see [SPECTRUM workspace](#spectrum-workspace-275-stage-a-only). |
@@ -25,6 +25,7 @@ It needs no npm, no build step, no external fonts and no CDN.
 A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`, `ui/#log`, `ui/#spectrum`.
 
 The header always shows:
+- the **RX Monitor** link (a separate application, see [RX Monitor link](#rx-monitor-link---rx-monitor-url)) or "not configured"
 - the link state (`LIVE` / `STALE` / `DISCONNECTED` / `CONNECTING`)
 - the time of the last successful fetch
 - the core state (`OK` / `DEGRADED (n)`)
@@ -40,7 +41,7 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 |------|----------|
 | `GET /v0/gates` | `borg.core.gates-view` 0.1: `register_valid`, `problems`, `all_closed`, and `gates[]` with `{mode, purpose, status, open, reason}`. A missing or invalid register makes every gate closed. |
 | `GET /v0/upstream` | `borg.core.upstream-view` 0.1: `generated`, `problems`, and `entries[]` with `{id, name, area, issues, status, canonical_url, license, license_verified, gpl3_compatible, integration, pinned_version, evidence, may_integrate}`. An unreadable registry gives 503. |
-| `GET /v0/deck/modules` | `borg.deck-modules` version 1, the module manifest (see below). |
+| `GET /v0/deck/modules` | `borg.deck-modules` version 2, the module manifest and catalog (see below). |
 | `GET /v0/radio` | `borg.core.radio-view` 0.1, the RADIO view (#275, see below). |
 | `GET /v0/log?limit=&offset=` | `borg.core.log-view` 0.1, the LOG view (#275, see below). |
 | `GET /v0/spectrum` | `borg.core.spectrum-view` 0.1, the SPECTRUM view (#275, see below). Any query parameter gives 400. |
@@ -48,23 +49,98 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404, also `/ui` without the slash. |
 
 ### Module manifest `GET /v0/deck/modules`
-Integrator-neutral catalog for a portal (`src/borg/core/deck.py`):
+Integrator-neutral catalog for a portal (`src/borg/core/deck.py`, schema [`contracts/deck-modules.v2.schema.json`](../contracts/deck-modules.v2.schema.json), validator `borg.core.deck.validate_manifest`):
 
 ```json
-{"contract": "borg.deck-modules", "version": 1, "relative_to": "core-root", "read_only": true,
- "modules": [{"id": "nodes-system", "title": "NODES / SYSTEM", "state": "available",
-              "route": "ui/#nodes", "version": "0.1", "health": "health",
-              "sources": ["v0/snapshot"], "issues": [2, 4, 22, 23, 24], "role": null}, ...]}
+{"contract": "borg.deck-modules", "version": 2, "relative_to": "core-root", "read_only": true,
+ "modules": [{"id": "radio", "title": "RADIO", "state": "offline", "route": "ui/#radio",
+              "version": "0.1", "health": "health", "sources": ["v0/radio", "v0/deck/workspaces/radio"],
+              "issues": [6, 7, 10, 11], "role": null,
+              "data": "offline", "contract": "borg.core.radio-view", "health_state": "unavailable",
+              "stale": false, "what": "UNKNOWN/RX: no rig backend configured",
+              "missing": "rig backend: --rigctld-port with a rigctld on 127.0.0.1 and a connected rig",
+              "evidence": [{"kind": "pr", "number": 297}]}, ...],
+ "functions": [{"id": "rx-monitor", "title": "RX Monitor", "status": "external", ...}, ...],
+ "rx_monitor": {"configured": false, "url": null, "note": "..."}}
 ```
 
-- **One entry per row of the workspace roadmap** below, in the same order, with the same issues. A test compares both, so a new workspace is added to the roadmap and the manifest together.
-- **`state`:**
+**Version 2.** Every field of version 1 (`id`, `title`, `state`, `route`, `version`, `health`, `sources`, `issues`, `role`) keeps its name, value and meaning; version 2 only adds fields and the top-level `functions` and `rx_monitor`. A consumer of version 1 that ignores unknown keys only has to accept `version: 2`. The deck page accepts only version 2.
+
+- **One entry in `modules` per row of the workspace roadmap** below, in the same order, with the same issues. A test compares both, so a new workspace is added to the roadmap and the manifest together.
+- **`state`** (unchanged from version 1):
   - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION, RADIO, LOG, SPECTRUM / DSP).
   - `planned`: nothing of it is implemented yet. `route`, `version` and `health` are `null`, `sources` is empty.
-  - `offline`: implemented, but its data source cannot be read right now. ASSIMILATION is offline when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). RADIO is offline when the core has no rig backend (`--rigctld-port` not given); `/v0/radio` then still answers with `UNKNOWN/RX`. LOG is offline when no logbook is configured (`--logbook` not given) or the file cannot be read; `/v0/log` then still answers with `available: false`. SPECTRUM / DSP is offline when no spectrum source is configured (neither `--spectrum-sim` nor `--spectrum-iq`) or the source gives no spectrum; `/v0/spectrum` then still answers with `available: false`. A missing gate register is not offline: the gates view then shows every gate closed.
+  - `offline`: implemented, but its data source is not configured or cannot be read right now. ASSIMILATION is offline when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). RADIO is offline when the core has no rig backend (`--rigctld-port` not given); `/v0/radio` then still answers with `UNKNOWN/RX`. LOG is offline when no logbook is configured (`--logbook` not given) or the file cannot be read; `/v0/log` then still answers with `available: false`. SPECTRUM / DSP is offline when no spectrum source is configured (neither `--spectrum-sim` nor `--spectrum-iq`) or the source gives no spectrum; `/v0/spectrum` then still answers with `available: false`. A missing gate register is not offline: the gates view then shows every gate closed.
 - **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads, including its workspace descriptor where one exists (RADIO: `v0/radio`, `v0/deck/workspaces/radio`; LOG: `v0/log`, `v0/deck/workspaces/log`; SPECTRUM / DSP: `v0/spectrum`, `v0/deck/workspaces/spectrum`). `version` is the version of the view contract it shows.
 - **`role`** is `null` everywhere: the deck has no login yet and docs/IDENTITY.md (#51) maps no role to a deck module. When #51 is wired into the core, the needed role goes here.
 - **`read_only: true`**: nothing in this build of the deck can trigger an action. A module entry is discovery information, not a permission.
+
+## Module catalog and data status
+The catalog answers one question for the operator: what does each part of BORG really show right now? (#49, "Visibility First".)
+
+**`data`** (per module) is derived by the core for every request of `/v0/deck/modules`, from its running configuration and from the answer of the module's source at that moment. It is never hard-coded. Each request reads every source once, with the same read-only reads as the views (rigctld: `f`, `m`, `t` only; logbook: SQLite `mode=ro`; spectrum: one computation of the simulation source).
+
+| Value | Meaning |
+|-------|---------|
+| `live` | real data, read now from its source |
+| `simulation` | the source answered, but its data is simulated |
+| `offline` | no source configured, or it did not answer |
+| `planned` | nothing is implemented (exactly the modules with `state` `planned`) |
+
+| Module | `live` when | `simulation` when | otherwise `offline` (with `missing`) |
+|--------|-------------|-------------------|--------------------------------------|
+| NODES / SYSTEM | at least one module that an **authenticated node** registered through `POST /v0/nodes/register` (`--node-keys`) has a current heartbeat | only modules registered inside the core (the simulated nodes of `--manifests`) have a current heartbeat | no module has a current heartbeat |
+| RELEASE GATES | the register (`contracts/release-gates.v1.json`) loads and is valid | never | register missing or invalid (the view then shows every gate closed) |
+| ASSIMILATION | the upstream registry is readable | never | registry unreadable |
+| RADIO | a `rigctld` backend (`--rigctld-port`) **answered** `f`, `m` and `t` for this request | never | no backend, or it did not answer (refused, timeout, error reply) |
+| LOG | the logbook (`--logbook`) can be read | never | no logbook, or it cannot be read |
+| SPECTRUM / DSP | never: the core has no live spectrum source | `--spectrum-sim` or `--spectrum-iq` gives a spectrum | no source, or it gives no spectrum |
+
+`live` for RELEASE GATES and ASSIMILATION means the real repository files as read now; it says nothing about the station. An implemented module without an observation is `offline`; `validate_manifest` refuses `live` for a module whose `state` is `offline` and `live` without a `health_state` of `ok` or `degraded`. Tests check every row of this table against a running core on 127.0.0.1, with a fake rigctld, temporary logbooks and IQ files and a signed test node.
+
+**Further fields per module:**
+- `contract`: the view contract (`borg.core.registry-snapshot`, `borg.core.gates-view`, `borg.core.upstream-view`, `borg.core.radio-view`, `borg.core.log-view`, `borg.core.spectrum-view`); `null` when planned. Its version is `version`.
+- `health_state`: `ok`, `degraded` (the source answered but reports problems, e.g. registry problems or an invalid gate register), `unavailable` (no answer), `null` when planned.
+- `stale`: `true` when the source answered but reports old data (NODES / SYSTEM: a heartbeat is overdue).
+- `what`: one short "what you see" line with concrete numbers where there are any (modules, gates, entries, bins).
+- `missing`: the missing hardware, configuration or input, or `null` when nothing is missing for the current data. Required for `offline` and `planned`.
+- `evidence`: the PRs (or, for planned workspaces, the issue) that hold the tests, as `{kind: "pr"|"issue", number}`.
+
+**Badges in the deck.** `LIVE`, `SIMULATION`, `OFFLINE` and `PLANNED` come from `data`. `STALE` replaces `LIVE` or `SIMULATION` when the manifest says `stale` or the deck's own feed of one of the module's `sources` has had no success for 3 intervals; when that feed is disconnected the badge is `OFFLINE (feed disconnected)`. Any other value is shown as `OFFLINE`, never `LIVE`. When the catalog feed itself is stale or disconnected, the catalog and the overview are emptied, as for every feed.
+
+**Functions without their own view** (`functions`). Existing functions the operator uses outside the deck. Each has a `status`, a `kind` (`application`, `cli`, `library`, `data`, `design`), a "what it does" line, `pointers` (`cli` command, `doc` path in the repository, `view` route, or the RX Monitor `link`), `missing`, `evidence`, `issues`, `view` (the module that shows its data, if any) and `link`. The deck reads none of them, so none is ever `live`:
+
+| `status` | Badge | Meaning |
+|----------|-------|---------|
+| `external` | `EXTERNAL` | a separate application the deck only links to |
+| `tool` | `TOOL (no view)` | a CLI, library or data file used outside the deck |
+| `simulation` | `SIMULATION` | works only on simulated data |
+| `planned` | `PLANNED` | design or plan only, nothing built |
+
+| Function | `status` | Pointer | Missing (today) |
+|----------|----------|---------|-----------------|
+| RX Monitor (#20, #6, #23) | `external` | `tools/rx_monitor.py`, docs/AUDIO.md, the link | `--rx-monitor-url` when not given |
+| K1 clone (#6, #207, #252) | `tool` | RX Monitor clone panel, `tools/radio_image.py`, docs/UPSTREAM.md, docs/radio/CLONE_TRACE.md | bench evidence on the real radio; no read-only core API for clone images |
+| Logbook CLI (#31) | `tool` | `python3 -m borg.logbook`, docs/LOGBOOK.md; data in LOG | none |
+| Academy scenarios (#52) | `simulation` | docs/ACADEMY.md | a supervisor view in the deck |
+| RF meter design (#191) | `planned` | docs/RF_METER_DESIGN.md, docs/RF_METER.md | hardware; stage B/C measurements |
+| Node profiles (#276) | `tool` | `tools/check_node_profile.py`, docs/NODE_PROFILES.md | firmware and an MQTT broker; bench wiring |
+| Identity (#51) | `simulation` | docs/IDENTITY.md | wiring into the core and a deck login |
+| Upstream registry (#46) | `tool` | ASSIMILATION (`ui/#assimilation`), docs/UPSTREAM.md | none |
+
+### RX Monitor link (`--rx-monitor-url`)
+The RX Monitor (`tools/rx_monitor.py`) is its own application with its own authorisation (#20, #6, #23). The deck does not embed, proxy, check or play it: it shows its address as a plain link in the header (`target="_blank"`, `rel="noopener noreferrer"`) and in the catalog.
+
+- `--rx-monitor-url URL` (optional) sets the link. Only an absolute `http` or `https` URL with a host is accepted: no credentials (`user:pass@` or `user@`), no spaces, control, non-ASCII or unsafe characters (`"`, `<`, `>`, `\`, `{`, `}`, `|`, `^` and the backtick), a valid port, at most 2048 characters. Any other value stops the start with exit code 2; `CoreServer` raises `ValueError`.
+- The manifest carries it as `rx_monitor` `{configured, url, note}` and as the `link` of the `rx-monitor` function. The page checks it again (`http:`/`https:` only, no credentials) before it sets `href`.
+- Without the flag the header shows **not configured** and the function lists `--rx-monitor-url not configured` as missing.
+- The core never connects to the URL (tested with a listening loopback socket). Nothing in the repository names a host, address or tailnet name for it: the operator passes it at start-up.
+
+## Operator access
+- The deck is **loopback only**: the core binds to 127.0.0.1 and refuses a non-loopback `Host` header. There is no LAN listener, no TLS and no login in the core.
+- The operator reaches it through the **shared local portal** (JAR-JAR, #34) with its prefix proxy, configured as in [Behind a reverse proxy with a path prefix](#behind-a-reverse-proxy-with-a-path-prefix). The portal provides TLS, access control and the single address.
+- **There is no new portal** and no second web stack: this repository delivers the deck and its manifest only. The RX Monitor stays a separate entry with its own authorisation; the portal must not route TX, PTT or any write path through the read-only deck routes.
+- Deployment, the portal configuration and any host or firewall change are not part of this repository and need their own operator GO.
 
 ## Behind a reverse proxy with a path prefix
 The deck can be one entry of a shared local portal, for example at `https://<portal>/borg/deck/ui/`. The core stays a separate loopback service (#24). The proxy maps a prefix to the core root and strips it: `<prefix>/ui/` → `/ui/`, `<prefix>/v0/snapshot` → `/v0/snapshot`.
@@ -74,6 +150,7 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 **Required proxy configuration:**
 - **Strip the prefix** and forward to the core root. The deck page is `<prefix>/ui/` (with the slash); `<prefix>/ui` gives 404.
 - **Set the `Host` header to the core's loopback address**, i.e. `127.0.0.1:<core port>` (or `127.0.0.1`, `localhost`, `[::1]`, optionally with the core's port). A proxy that passes the portal's original `Host` through gets 421 for every path (tested). Proxies differ in their default here, so check this setting explicitly.
+- **The RX Monitor is not a deck route:** the deck only links to the address given with `--rx-monitor-url`; the portal publishes the RX Monitor as its own entry, never through the deck prefix.
 - **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio`, `v0/log`, `v0/deck/workspaces/log`, `v0/spectrum`, `v0/deck/workspaces/spectrum` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
 - **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
 - **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
@@ -94,7 +171,7 @@ The deck can be one entry of a shared local portal, for example at `https://<por
   - a non-loopback `Host` header gives 421 (DNS rebinding), also for `/ui/`
   - only GET is allowed, every other method gives 405
   - registry responses are built under the lock and sent after it
-- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the seven view tabs. RADIO, LOG and SPECTRUM list their actions as text, never as controls.
+- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the seven view tabs; its only links are the skip link and the RX Monitor link (an external address from the manifest, not a control). RADIO, LOG and SPECTRUM list their actions as text, never as controls.
 - **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the ten endpoints, with GET, and only through the relative `API_BASE`.
 - **Stale data is withheld:** a failed fetch (error, HTTP status or 4 s timeout) shows `DISCONNECTED` with the time of the last success. A feed without a success for 3 intervals shows `STALE`. In both cases its values are removed, so old values are never shown as current.
 
@@ -202,11 +279,12 @@ Third slice of #275: a **read-only** SPECTRUM view, one power spectrum per poll.
 ## Start (development, foreground)
 ```sh
 PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532] [--logbook PATH] \
-    [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ] [--spectrum-bins 1024]
+    [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ] [--spectrum-bins 1024] \
+    [--rx-monitor-url URL]
 # prints: borg.core read-only API on http://127.0.0.1:<port>/health ...
 # open http://127.0.0.1:<port>/ui/ in a browser on the same machine
 ```
-Stop it with Ctrl-C. `--rigctld-port`, `--logbook` and the spectrum options are optional. `--spectrum-iq` opens the file read-only and never creates it. `--logbook` opens the file read-only and never creates it. `--rigctld-port` reads a rigctld that is already running on 127.0.0.1 and never starts one. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
+Stop it with Ctrl-C. `--rigctld-port`, `--logbook`, `--rx-monitor-url` and the spectrum options are optional. `--rx-monitor-url` is only shown as a link, never requested. `--spectrum-iq` opens the file read-only and never creates it. `--logbook` opens the file read-only and never creates it. `--rigctld-port` reads a rigctld that is already running on 127.0.0.1 and never starts one. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
 
 ## Limits
 - **Not a final stack:**

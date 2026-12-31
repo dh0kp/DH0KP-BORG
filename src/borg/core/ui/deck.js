@@ -17,7 +17,10 @@
     snapshot: { path: "v0/snapshot", every: 2000, render: renderSnapshot, clear: ["modules", "caps", "problems"] },
     gates: { path: "v0/gates", every: 10000, render: renderGates, clear: ["gates"] },
     upstream: { path: "v0/upstream", every: 30000, render: renderUpstream, clear: ["upstream", "assim-summary"] },
-    catalog: { path: "v0/deck/modules", every: 30000, render: renderCatalog, clear: ["catalog"] },
+    // Module catalog (borg.deck-modules 2): data status per module, functions without
+    // a view, and the RX Monitor link (a plain link, never fetched).
+    catalog: { path: "v0/deck/modules", every: 30000, render: renderCatalog,
+               clear: ["catalog", "functions", "overview"] },
     // RADIO workspace (#275): read-only, stage A. No TX, PTT, tune or write path.
     radio: { path: "v0/radio", every: 2000, render: renderRadio,
              clear: ["radio-gates-gates", "radio-k1-k1", "radio-actions-actions"] },
@@ -141,17 +144,96 @@
       (d.generated ? ", data of " + d.generated : "") + (probs ? ", " + probs + " validation problems" : "");
   }
 
-  function stateCls(st) { return st === "available" ? "ok" : st === "offline" ? "bad" : "muted"; }
+  // CATALOG: badges LIVE / SIMULATION / OFFLINE / PLANNED from the manifest's
+  // "data"; STALE when the manifest says so or the deck's own feed of one of the
+  // module's sources is overdue, OFFLINE when that feed is disconnected. An
+  // unknown value is OFFLINE, so nothing unknown is ever shown as LIVE.
+  const DATA_BADGE = { live: ["LIVE", "ok"], simulation: ["SIMULATION", "sim"],
+                       offline: ["OFFLINE", "bad"], planned: ["PLANNED", "muted"] };
+  const FUNCTION_BADGE = { external: ["EXTERNAL", "sim"], tool: ["TOOL (no view)", "muted"],
+                           simulation: ["SIMULATION", "sim"], planned: ["PLANNED", "muted"] };
+  let badges = []; // [{td, module}] of the rendered catalog, repainted every second
+
+  function feedsOf(m) {
+    const keys = [];
+    for (const k of Object.keys(FEEDS)) if ((m.sources || []).indexOf(FEEDS[k].path) >= 0) keys.push(k);
+    return keys;
+  }
+
+  function dataBadge(m) {
+    const b = DATA_BADGE[m.data] || DATA_BADGE.offline;
+    if (m.data !== "live" && m.data !== "simulation") return b;
+    const st = feedsOf(m).map(feedStatus);
+    if (st.indexOf("bad") >= 0) return ["OFFLINE (feed disconnected)", "bad"];
+    if (m.stale === true || st.indexOf("stale") >= 0) return ["STALE", "stale"];
+    return b;
+  }
+
+  function paintBadges() {
+    for (const { td, module } of badges) {
+      const [label, cls] = dataBadge(module);
+      td.textContent = label;
+      td.className = cls;
+    }
+  }
+
+  function evidence(ev) {
+    return (ev || []).map((e) => (e.kind === "pr" ? "PR #" : "#") + e.number);
+  }
+
+  function safeLink(u) {
+    // Only an absolute http(s) URL without credentials becomes a link.
+    if (typeof u !== "string" || u.length > 2048) return null;
+    let x;
+    try { x = new URL(u); } catch (e) { return null; }
+    if ((x.protocol !== "http:" && x.protocol !== "https:") || x.username || x.password) return null;
+    return x.href;
+  }
+
+  function renderRxMonitor(rx) {
+    const a = $("rxmon-link"), st = $("rxmon-state");
+    const href = rx && rx.configured === true ? safeLink(rx.url) : null;
+    if (href) {
+      a.setAttribute("href", href);
+      a.textContent = href;
+      a.hidden = false;
+      setState(st, "linked, not checked by the deck", "unknown");
+    } else {
+      a.removeAttribute("href");
+      a.textContent = "";
+      a.hidden = true;
+      setState(st, rx && rx.configured === true ? "invalid link ignored" : "not configured", "unknown");
+    }
+  }
 
   function renderCatalog(d) {
+    if (d.contract !== "borg.deck-modules" || d.version !== 2) throw new Error("unsupported manifest");
     clearEl("catalog");
+    clearEl("functions");
+    clearEl("overview");
+    badges = [];
     for (const m of d.modules || []) {
-      const st = String(m.state);
+      const b1 = cell(""), b2 = cell("");
+      badges.push({ td: b1, module: m }, { td: b2, module: m });
       $("catalog").appendChild(row([
-        cell(m.title), cell(st.toUpperCase(), stateCls(st)), cell(m.version),
-        cell(m.route), cell(m.sources), cell(m.role), cell((m.issues || []).map((i) => "#" + i)),
+        cell(m.title), b1, cell(m.health_state, m.health_state === "ok" ? "ok" : "muted"),
+        cell(m.contract ? m.contract + " " + text(m.version) : null), cell(m.what),
+        cell(m.missing, "muted"), cell(evidence(m.evidence)), cell(m.route),
+        cell((m.issues || []).map((i) => "#" + i)),
       ]));
+      $("overview").appendChild(row([cell(m.title), b2, cell(m.what, "muted")]));
     }
+    for (const f of d.functions || []) {
+      const [label, cls] = FUNCTION_BADGE[f.status] || ["UNKNOWN", "muted"];
+      const where = (f.pointers || []).filter((p) => p.kind !== "link").map((p) => p.kind + ": " + p.ref);
+      $("functions").appendChild(row([
+        cell(f.title), cell(label, cls), cell(f.kind), cell(f.what), cell(where.join("; ")),
+        cell(f.missing, "muted"), cell(evidence(f.evidence)),
+      ]));
+      $("overview").appendChild(row([cell(f.title), cell(label, cls), cell(f.missing || f.what, "muted")]));
+    }
+    renderRxMonitor(d.rx_monitor);
+    paintBadges();
   }
 
   // RADIO: the deck's own fail-safe state. Anything it does not recognise is
@@ -356,6 +438,11 @@
     if (key === "radio") radioUnknown();
     if (key === "log") logUnavailable(null);
     if (key === "spectrum") spectrumUnavailable(null);
+    if (key === "catalog") {
+      badges = [];
+      $("overview").appendChild(row([cell("catalog"), cell("STALE / DISCONNECTED", "stale"),
+                                   cell("v0/deck/modules did not answer in time; values withheld", "muted")]));
+    }
     state[key].shown = false;
   }
 
@@ -384,6 +471,7 @@
     }
     const label = { ok: "LIVE", unknown: "CONNECTING", stale: "STALE", bad: "DISCONNECTED" }[worst];
     setState($("link-state"), label, worst);
+    paintBadges();
     $("link-time").textContent = fmtTime(newest);
   }
 
