@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/node-discovery.v1.schema.json",
+  "title": "BORG node discovery message v1 (#276)",
+  "description": "Retained message on borg/v1/node/<node_id>/discovery, built from a passing node profile by borg.node_profile.discovery_payload and checked by borg.node_profile.validate_discovery. A discovery message is the node's claim, not evidence (gate E1). control is always none: the node is publish only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "node_id", "node_profile", "board_profile", "firmware_version", "profiles", "control", "topics", "peripherals"],
+  "properties": {
+    "contract": {"const": "borg.node-discovery"},
+    "version": {"const": 1},
+    "node_id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{2,31}$"},
+    "node_profile": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,47}$"},
+    "board_profile": {"type": "string", "minLength": 1},
+    "firmware_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+[0-9a-z.+-]*$"},
+    "profiles": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "control": {"const": "none"},
+    "topics": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["topic", "capability", "interface", "interface_version", "safety_class", "retain"],
+        "properties": {
+          "topic": {"type": "string", "maxLength": 128, "pattern": "^borg/v1/node/[a-z][a-z0-9-]{2,31}(/[a-z0-9][a-z0-9_-]{0,31})+$"},
+          "capability": {"type": "string", "minLength": 1},
+          "interface": {"type": "string", "pattern": "^borg\\."},
+          "interface_version": {"type": "string", "minLength": 1},
+          "safety_class": {"enum": ["none", "tx", "actuator"]},
+          "retain": {"type": "boolean"}
+        }
+      }
+    },
+    "peripherals": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "bus", "status"],
+        "properties": {
+          "id": {"type": "string"}, "kind": {"type": "string"}, "bus": {"type": "string"},
+          "status": {"enum": ["placeholder", "proposal"]}
+        }
+      }
+    }
+  }
+}

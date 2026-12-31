@@ -64,6 +64,8 @@ Every transition into BOOT, RECOVERY, DEGRADED and SAFE puts both guards into RX
 | `rotor-io` | `rotor.position` (`borg.rotor.position`, actuator), `node.health` |
 | `telemetry` | `telemetry.sensors` (`borg.telemetry.sensors`, none), `node.health` |
 
+Buses, peripherals and MQTT topics of a concrete node are described by a node profile (`borg.node-profile` v1, [NODE_PROFILES.md](NODE_PROFILES.md), #276).
+
 `node.health` is `borg.node.health`, safety class none. `manifest_for()` builds manifests that pass `borg.manifest.validate` with status `simulated` and simulation evidence. `check_manifest()` adds profile rules: every required capability is present, and no undeclared tx/actuator capability is listed. Profiles with tx/actuator capabilities need a `guard_ref`. `guard_manifest()` describes the node-local guard with role `guard` (`borg.guard.tx` and/or `borg.motor.inhibit`).
 
 ## Mapping to firmware duties
