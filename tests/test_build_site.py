@@ -1008,6 +1008,10 @@ class RepositorySiteTest(unittest.TestCase):
         top = text[text.index("\npermissions:"):text.index("\nconcurrency:")]
         self.assertIn("contents: read", top)
         self.assertNotIn("write", top)                            # write only in the deploy job
+        build = text[text.index("\n  build:"):text.index("\n  deploy:")]
+        self.assertNotIn("permissions:", build)                   # build job: contents: read only
+        self.assertNotIn("configure-pages", text)                 # needs pages rights; base_path unused
+
 
 if __name__ == "__main__":
     unittest.main()

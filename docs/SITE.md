@@ -37,7 +37,7 @@ The hash only proves that the built text is the text that was approved. It is no
 `.github/workflows/pages.yml` runs on every push to `main` and on manual dispatch, never for pull requests, so code from a fork never reaches the deploy job.
 1. It runs the public gate, then `tools/build_site.py --out _site`. The final build contains approved pages only and never uses `--include-pending`.
 2. A failed build publishes nothing, and the previous deployment stays online. Exit 3 means a released source has changed and needs a new release. Exit 5 means a control element was found.
-3. The site is uploaded with `upload-pages-artifact` and deployed with `deploy-pages`. Write permissions (`pages`, `id-token`) exist only in the deploy job.
+3. The site is uploaded with `upload-pages-artifact` and deployed with `deploy-pages`. `configure-pages` is not used: it needs Pages rights in the build job, and the site uses relative links only, so no base path is needed. Write permissions (`pages`, `id-token`) exist only in the deploy job.
 4. Every action is pinned to a commit SHA. `tests/test_build_site.py` checks the pinning, the triggers, the build command and the permissions.
 
 The site has no server side and no connection to the station. Monitor, PTT and node control stay on the tailnet (see "No controls on the public site").
