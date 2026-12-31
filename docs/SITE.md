@@ -10,6 +10,8 @@ Status: ADR-0016 **Stage A** (development, no hardware, no RF). The operator rel
 python3 tools/build_site.py --out DIR                    # approved pages only
 python3 tools/build_site.py --out DIR --include-pending  # local preview only
 python3 tools/build_site.py --hash SOURCE                # sha256 for a release record
+python3 tools/build_site.py --stage DIR                  # fragments + pages.json for a layout renderer
+python3 tools/build_site.py --check DIR                  # output checks on an existing DIR, builds nothing
 ```
 
 Tool: `tools/build_site.py` (Python standard library only). Tests: `tests/test_build_site.py`.
@@ -55,6 +57,51 @@ The site has no server side and no connection to the station. Monitor, PTT and n
 - Each source is read once; the hash check, the page and the gate scan of the output all use those same bytes. The gate scans the source file once more as raw text.
 - Exit 0: the staging directory is renamed to `--out`.
 
+## Stage and check modes (ADR-0020)
+Steps 2 and 3 of the migration in [ADR-0020](adr/0020-astro-site.md). `pages.yml` still builds with `--out`; neither mode is used by a workflow yet.
+
+### `--stage DIR`
+- Writes, for the approved pages only, the escaped body fragments and one data file, `pages.json`, for a layout renderer (later Astro). It writes no layout, no stylesheet and no complete page.
+- Same gate as the build: manifest validation (exit 2), the sha256 release check (exit 3) and the conversion are the function `convert_pages`, which `--out` uses as well. Pending pages are never staged, and links to them are plain text as in a normal build. A changed approved source fails with exit 3 and nothing is staged. `--include-pending` with `--stage` is refused, so a preview is never staged. With no approved page nothing is staged (exit 0).
+- Checks before anything is left at DIR: the public gate on every source (raw text) and on every staged file, `pages.json` included (exit 1), then `check_no_controls` on the fragments (exit 5). There is no link check: fragments are not pages; it runs in `--check` on the final output.
+- DIR is handled like `--out`: written to a temporary directory next to it and renamed on success, deleted on any failure. A non-empty DIR without the marker `.borg-stage` is refused (exit 2) and left untouched. A site build (marker `.borg-site`) is not a stage and a stage is not a site build, so neither replaces the other.
+- Layout of DIR:
+  - `.borg-stage`: marker, plain text.
+  - `fragments/<path>`: the escaped body of each page, UTF-8, exactly the text `--out` puts between `<main>` and `</main>`. `<path>` is the output path (`README.md` gives `fragments/index.html`, `docs/X.md` gives `fragments/docs/X.html`).
+  - `pages.json`: UTF-8 JSON, indented by two spaces, keys sorted, non-ASCII characters kept, one newline at the end. The same manifest and sources give the same bytes. Format version 1:
+
+```json
+{
+  "pages": [
+    {
+      "approved_by": "operator",
+      "approved_on": "2026-12-31",
+      "fragment": "fragments/index.html",
+      "fragment_sha256": "<sha256 of the fragment file>",
+      "nav": 0,
+      "path": "index.html",
+      "sha256": "<released sha256 of the source>",
+      "source": "README.md",
+      "title": "Home"
+    }
+  ],
+  "version": 1
+}
+```
+
+  - `version`: 1. A renderer refuses any other value. A key is only added or changed together with a new version.
+  - `pages`: the approved pages in manifest order. `nav` is the position in the navigation, from 0; the first page is the home link. `path` is the output path, `title` the manifest title as raw text (the renderer must escape it), `source`, `sha256`, `approved_on` and `approved_by` are the release record from the manifest, `fragment` the fragment file relative to DIR and `fragment_sha256` the SHA-256 of its bytes.
+  - The fragments are already escaped and are inserted as they are. Everything else (head with CSP, navigation, footer) is the renderer's layout. A preview, its banners and `noindex` are not part of format 1.
+- `tests/test_build_site.py` checks that rendering each staged fragment with today's layout gives the `--out` page byte for byte, and that the `--out` output of a fixture and of the repository manifest has the same tree hash as before this refactor (`ByteIdentityTest`; the repository hash is bound to the sha256 of `site/manifest.json` and is skipped once the manifest changes).
+
+### `--check DIR`
+- Builds nothing and never writes to or deletes from DIR. It is meant for an output that another tool produced (later Astro's `_site`).
+- Exit 2: DIR is missing, not a directory or a symlink.
+- Before any file is read, the tree is checked: a symlink anywhere, a file that is not a regular file (for example a FIFO) or a file type outside `ALLOWED_SUFFIXES` (and the marker `.borg-site` at the top) fails with exit 5, printed as `build_site: controls: PATH: ...`. So `.js`, `.json`, `.svg` and a stage directory fail.
+- A DIR with no `.html` page fails with exit 4.
+- Then, as in the build and in the same order: the public gate on every file in DIR, without allowlist (exit 1), `check_no_controls` (exit 5) and `check_site` (exit 4). The first stage with a finding decides. The marker `.borg-site` is allowed but not required.
+- `--root` is not used: there are no sources to scan.
+
 ## Output
 - `README.md` becomes `index.html`; any other `X.md` becomes `X.html` at the same path. Each page gets a navigation bar (manifest order), one shared `style.css` (light and dark mode, readable on a phone) and a footer with the project motto and the licence note (documentation CC-BY-SA-4.0 with attribution, software and data GPL-3.0-or-later, hardware CERN-OHL-S-2.0, see LICENSING.md).
 - No scripts, no images, no external assets, no tracking. Each page sets a Content Security Policy that allows only the local stylesheet.
@@ -94,4 +141,4 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 - Images are never embedded; only their alt text is shown. Photos need the separate review of #25 section 5.
 
 ## Not covered here
-Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; `--stage` and `--check` exist, the Astro project does not yet), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.

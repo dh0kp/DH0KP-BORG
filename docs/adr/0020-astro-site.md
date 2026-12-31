@@ -42,6 +42,7 @@ Status: proposed (#25). Stage A (ADR-0016): documentation and one registry entry
 4. `build_site.py` in check mode on `_site`: public gate on every output file (exit 1), `check_no_controls` (exit 5), `check_site` (exit 4), in that order, as today. Any finding fails the job, and nothing is uploaded.
 5. `test -f _site/index.html`, upload, deploy (unchanged).
 - `--include-pending` stays a local preview only. The preview banner and `noindex` come from the staging data, and CI never builds a preview.
+- Staging format (step 3): `fragments/<output path>` with each escaped body, and `pages.json` (format version 1, keys sorted, two-space indent) with `version` and, per approved page in navigation order, `path`, `title`, `nav`, `source`, `sha256`, `approved_on`, `approved_by`, `fragment` and `fragment_sha256`. Specified in docs/SITE.md. Format 1 has no preview; preview data needs a new format version.
 
 ### 4. Dependency policy
 - **Node:** one major and minor version pinned in the repository (`.nvmrc` or `.node-version`, the same value in `engines`). CI uses `actions/setup-node` pinned by SHA with `node-version-file`. Astro 7.5.5 declares `"node": ">=22.23.4"` in `packages/astro/package.json` at tag `astro@7.5.5`; the pinned Node must satisfy the `engines` field of the pinned Astro.
@@ -69,9 +70,9 @@ Status: proposed (#25). Stage A (ADR-0016): documentation and one registry entry
 - Rollback is a reviewed PR that switches the build step in `pages.yml` back to `python3 -I tools/build_site.py --out _site`. There is no automatic fallback: a failed Astro build publishes nothing and the previous deployment stays online, so a broken Astro pipeline cannot go unnoticed behind a silent switch.
 
 ### Migration (small PRs, each with its own review)
-- [ ] 1. This ADR and the registry entry `withastro-astro` (`discovered`).
-- [ ] 2. `build_site.py --check DIR`: run the output gate, `check_no_controls` and `check_site` on an existing directory, with the existing exit codes. Tests. No change to the published site.
-- [ ] 3. `build_site.py --stage DIR`: write the approved fragments and the page data. The existing `--out` build uses the same code path, so the live site stays byte identical. Tests.
+- [x] 1. This ADR and the registry entry `withastro-astro` (`discovered`).
+- [x] 2. `build_site.py --check DIR`: run the output gate, `check_no_controls` and `check_site` on an existing directory, with the existing exit codes. Tests. No change to the published site.
+- [x] 3. `build_site.py --stage DIR`: write the approved fragments and the page data. The existing `--out` build uses the same code path, so the live site stays byte identical. Tests.
 - [ ] 4. Astro project (directory, exact `astro` version, `package-lock.json`, Node pin, `astro.config.mjs`, one layout reproducing today's page). Registry entry to `evaluated`: licence verified at the pinned tag, compatibility decided, integration `package`. Local build only, no workflow change.
 - [ ] 5. Stdlib licence check over `package-lock.json`, in the test suite.
 - [ ] 6. `ci.yml`: Node pinned by SHA, `npm ci --ignore-scripts`, stage, Astro build, check. No deploy.
