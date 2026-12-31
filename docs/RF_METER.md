@@ -65,7 +65,7 @@ Entries that overlap in frequency and share a mode are rejected, so a lookup nev
 - a frequency or mode without an entry;
 - non-finite or negative inputs, or `pep_w` below `power_w`;
 - a temperature outside the range;
-- no temperature where a derating applies;
+- no temperature given;
 - no duty cycle where `duty.max` is below 1;
 - power, PEP or duty above the limit.
 
