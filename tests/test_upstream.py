@@ -46,9 +46,14 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertTrue(up.may_integrate(e))
                     self.assertNotIn("ci", {x["kind"] for x in e["evidence"]})
                     continue
-                if e["id"] in ("hamlib-hamlib", "wb2osz-direwolf"):   # #46: licence checked, CI pinned
-                    self.assertEqual(e["status"], "evaluated")
-                    self.assertFalse(up.may_integrate(e))           # a pin alone is no reuse release
+                if e["id"] in ("hamlib-hamlib", "wb2osz-direwolf"):   # #46: licence checked, CI pinned, CI-run PoCs
+                    self.assertEqual(e["status"], "approved-for-simulation")
+                    self.assertTrue(up.may_integrate(e))
+                    kinds = [x["kind"] for x in e["evidence"]]
+                    self.assertIn("simulation", kinds)              # the step needs it, a pin alone is not enough
+                    self.assertNotIn("ci", kinds)                   # not integrated
+                    self.assertNotIn("bench", kinds)                # simulation never counts as bench
+                    self.assertEqual(e.get("vendored_paths", []), [])   # process boundary, nothing vendored
                     self.assertEqual(e["ci_package"]["version"], e["pinned_version"])
                     self.assertIs(e["license"]["verified"], True)
                     self.assertEqual(e["integration"], "api-cli")

@@ -3,7 +3,7 @@
 Status: simulation only. No real radio or rotor was connected, nothing was transmitted and nothing was moved.
 
 ## PoC 1: Hamlib rigctld/rotctld (`src/borg/adapters/hamlib.py`)
-The adapter speaks the documented rigctld/rotctld TCP text protocol to a separately started daemon. It does not import or link any Hamlib code; the process boundary is the integration path. The registry entry `hamlib-hamlib` is `evaluated` (#46): the licence is verified at the pinned upstream tag 4.5.5 and at tag 4.7.2, with the same result (LGPL-2.1-or-later for the library, GPL-2.0-or-later for `rigctld`/`rotctld`). It is not `approved-for-simulation`: that needs a `simulation` evidence entry (ADR-0005).
+The adapter speaks the documented rigctld/rotctld TCP text protocol to a separately started daemon. It does not import or link any Hamlib code; the process boundary is the integration path. The registry entry `hamlib-hamlib` is `approved-for-simulation` (#46): the licence is verified at the pinned upstream tag 4.5.5 and at tag 4.7.2, with the same result (LGPL-2.1-or-later for the library, GPL-2.0-or-later for `rigctld`/`rotctld`). Its `simulation` evidence is a hosted CI run in which `RealRigctldTests` and `RealRotctldTests` ran against the pinned `libhamlib-utils=4.5.5-3.2build2` with the dummy backends (see [UPSTREAM.md](UPSTREAM.md)). It is not `integrated` (no `ci` evidence) and not bench-verified (ADR-0005).
 
 ### Protocol scope
 Every command is sent in the Extended Response form with a `+` prefix, for example `+f`. The reply then has:
