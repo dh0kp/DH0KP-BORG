@@ -2,12 +2,18 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-30, **35 of 40 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
+As of 2026-12-31, **35 of 40 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
 
-- **Hamlib** and **Dire Wolf** (`evaluated`, #46): licence checked against the licence files at tags 4.7.2 and 1.8.1. Hamlib is LGPL-2.1-or-later for the library and GPL-2.0-or-later for `rigctld`/`rotctld`. Dire Wolf is GPL-2.0-or-later: its LICENSE file is the GPL-2.0 text, and the source notices say "or (at your option) any later version". Both are compatible with GPL-3.0-or-later. Both are used only as separate programs (PoCs 1 and 3) over a process boundary, and only in the hosted CI. They stay `evaluated` because the CI installs the distribution packages unpinned, so there is no pinned version yet.
+- **Hamlib** and **Dire Wolf** (`evaluated`, #46): licence checked against the licence files at tags 4.7.2 and 1.8.1. Hamlib is LGPL-2.1-or-later for the library and GPL-2.0-or-later for `rigctld`/`rotctld`. Dire Wolf is GPL-2.0-or-later: its LICENSE file is the GPL-2.0 text, and the source notices say "or (at your option) any later version". Both are compatible with GPL-3.0-or-later. Both are used only as separate programs (PoCs 1 and 3) over a process boundary, and only in the hosted CI. The hosted CI runs on the fixed image `ubuntu-24.04` (not `ubuntu-latest`) and installs exact package versions: `libhamlib-utils=4.5.5-3.2build2` (upstream 4.5.5) and `direwolf=1.7+dfsg-2build2` (upstream 1.7). Both are older than the tags whose licence files were checked. Both entries record these as `pinned_version` and `ci_package` (see below). They stay `evaluated`: moving them to `approved-for-simulation` needs a `simulation` evidence entry and is a separate step.
+
+### CI package pins (`ci_package`)
+- **Field:** the optional `ci_package` `{runner, package, version, source}` records the distribution package the hosted CI installs. `borg.upstream.validate_entry()` requires all four as non-empty strings and no other keys, a fixed runner `ubuntu-NN.NN`, a Debian package name, an exact Debian version (no ranges or wildcards) and `version` equal to `pinned_version`.
+- **Check:** `tests/test_upstream.py` (`CiWorkflowMatchesRegistry`) reads `.github/workflows/ci.yml` as text. Every `runs-on:` must be the registry's runner, the one `apt-get install` line must name exactly the `ci_package` packages as `package=version`, and every `uses:` action must be pinned to a 40-character commit SHA.
+- **Why exact apt pins:** if Ubuntu replaces a version in the archive, `apt-get install` fails loudly, and the CI never runs silently against an unregistered version. The fix is then a deliberate update of `ci.yml` and the registry together. The noble release has no update for either package (see below), so the pins are stable for now.
+- **Source of the versions (2026-12-31):** Launchpad `getPublishedBinaries` for noble/amd64 (status Published) and the `Packages` indexes of `noble`, `noble-updates` and `noble-security` on archive.ubuntu.com. Both packages are only in the noble release pocket (universe). packages.ubuntu.com could not be read (expired certificate).
 
 No other upstream code is used.
 
