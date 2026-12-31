@@ -1,0 +1,42 @@
+# Public website (#25): builds only the pages released in site/manifest.json and
+# publishes them to GitHub Pages. Never runs for pull requests, so code from a
+# fork never reaches the deploy job. Operator release 2026-12-31 (#25).
+name: Website (GitHub Pages)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Public content and privacy gate (fail closed)
+        run: python3 -I tools/public_gate.py
+      - name: Build released pages only (exit 3 on a changed released source, 5 on controls)
+        run: python3 -I tools/build_site.py --out _site
+      - name: Nothing released means nothing to publish
+        run: test -f _site/index.html
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
