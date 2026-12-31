@@ -59,7 +59,7 @@ It is scalar only: no phase and no complex impedance. Synthetic sweeps are no ac
 
 Entries that overlap in frequency and share a mode are rejected, so a lookup never has to guess. `status` is `design` (design targets) or `measured`; `measured` needs an `evidence` string naming the bench measurement. The example is `design`: its values for 144–146 MHz in the 10 W class are targets, not measurements.
 
-`borg.rfmeter.ratings.check(doc)` lists problems. `load(path)` reads a file fail-safe, like the calibration file: anything malformed gives no entries. `allowed(rating, freq_hz=, mode=, power_w=, pep_w=, duty=, temp_c=)` is deny-by-default. It returns `ok`, `reasons`, `limit_w` (the derated average limit, or `None`), `status` and `measured`. It denies in these cases:
+`borg.rfmeter.ratings.check(doc)` lists problems. `load(path)` reads a file fail-safe, like the calibration file: anything malformed gives no entries. `allowed(rating, freq_hz=, mode=, power_w=, pep_w=, duty=, temp_c=)` is deny-by-default. It returns `ok`, `reasons`, `limit_w` (the derated average limit, or `None`), `pep_limit_w` (the derated PEP limit, `max_pep_w` or else `max_w`, known under the same condition), `status` and `measured`. It denies in these cases:
 
 - no valid rating;
 - a frequency or mode without an entry;
@@ -70,6 +70,25 @@ Entries that overlap in frequency and share a mode are rejected, so a lookup nev
 - power, PEP or duty above the limit.
 
 A missing temperature is always denied, with or without a derating. With a `design` rating, `ok` can be true, but `measured` is false and a reason says the rating is not measured. `measured` is true only for an allowed request against a `measured` rating. No result is a physical acceptance: the module checks form and arithmetic, not the hardware.
+
+### Reading against the rating
+
+`borg.rfmeter.rated.measure_rated(p_fwd_w, p_rev_w, freq_hz=, cal=, today=, saturated=, rating=None, mode=, temp_c=, duty=, env=)` is `measure()` with an optional rating check. Without `rating` it returns exactly what `measure()` returns. `check_rating(result, rating, freq_hz=, mode=, temp_c=, duty=, env=)` adds the same check to an existing `measure()` result and returns a copy. With a rating, the result gets three more keys:
+
+- `rating`: the `allowed()` result for the measured forward power `p_fwd_w`, plus the checked `power_w` and `pep_w`. With `env` (an `envelope()` result of the same transmission), its `pep_w` is checked as PEP.
+- `rating_ok`: true only when `allowed()` says ok and every input was usable.
+- `over_rating`: true when the forward power is above `limit_w` or the peak is above `pep_limit_w`.
+
+The measurement's own `status`, `reasons` and values are never changed, so a rating cannot make a reading look more valid; read both. `rating_ok` is false in these cases:
+
+- the measurement is `invalid`; the power is then not checked;
+- `env` is invalid; the PEP is then not checked;
+- `env` is `uncertain`; its peak is not yet a qualified PEP. A peak above the limit still sets `over_rating`, since undersampling can only hide a higher peak;
+- `allowed()` denies.
+
+`over_rating` is set only where the limit is known. With an unknown frequency or mode, or without a temperature, the reading is denied (`rating_ok` false), not judged. With a `design` rating the block says `measured` false, with a reason. The rating's limits come from the rating document, and the forward power still carries the unmodelled calibration uncertainty (see Limits).
+
+This is a measuring instrument. Nothing here keys, inhibits or controls a transmitter; `over_rating` is a flag in a result, not an interlock. A PTT inhibit belongs to #5/#17 and is out of scope.
 
 ## Limits
 - The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".

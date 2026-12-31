@@ -143,6 +143,8 @@ class AllowedTests(unittest.TestCase):
         self.assertFalse(ask(d, temp_c=-10.1)["ok"])
         self.assertTrue(ask(d, pep_w=12)["ok"])
         self.assertFalse(ask(d, pep_w=12.1)["ok"])
+        self.assertEqual(ask(d)["pep_limit_w"], 12.0)
+        self.assertIsNone(ask(d, temp_c=None)["pep_limit_w"])
 
     def test_pep_without_pep_rating_uses_max_w(self):
         d = doc(); del d["entries"][0]["max_pep_w"]
@@ -155,7 +157,7 @@ class AllowedTests(unittest.TestCase):
         a = ask(d, temp_c=30)
         self.assertEqual((a["ok"], a["limit_w"]), (True, 10.0))
         a = ask(d, temp_c=40, power_w=7.5)
-        self.assertEqual((a["ok"], a["limit_w"]), (True, 7.5))
+        self.assertEqual((a["ok"], a["limit_w"], a["pep_limit_w"]), (True, 7.5, 9.0))
         self.assertFalse(ask(d, temp_c=40, power_w=7.6)["ok"])
         self.assertTrue(ask(d, temp_c=40, power_w=5, pep_w=9)["ok"])    # 12 * 0.75
         self.assertFalse(ask(d, temp_c=40, power_w=5, pep_w=9.1)["ok"])
