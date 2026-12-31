@@ -1,0 +1,448 @@
+{
+  "systeminfo": "SYNTHETIC FIXTURE (composed for tests, not produced by whisper.cpp)",
+  "model": {
+    "type": "base",
+    "multilingual": true,
+    "vocab": 51865,
+    "audio": {
+      "ctx": 1500,
+      "state": 512,
+      "head": 8,
+      "layer": 6
+    },
+    "text": {
+      "ctx": 448,
+      "state": 512,
+      "head": 8,
+      "layer": 6
+    },
+    "mels": 80,
+    "ftype": 1
+  },
+  "params": {
+    "model": "models/ggml-base.bin",
+    "language": "de",
+    "translate": false
+  },
+  "result": {
+    "language": "de"
+  },
+  "transcription": [
+    {
+      "timestamps": {
+        "from": "00:00:00,000",
+        "to": "00:00:03,600"
+      },
+      "offsets": {
+        "from": 0,
+        "to": 3600
+      },
+      "text": " CQ CQ hier ist Quebec eins Alfa Bravo Charlie",
+      "tokens": [
+        {
+          "text": "[_BEG_]",
+          "timestamps": {
+            "from": "00:00:00,000",
+            "to": "00:00:00,000"
+          },
+          "offsets": {
+            "from": 0,
+            "to": 0
+          },
+          "id": 0,
+          "p": 0.99
+        },
+        {
+          "text": " CQ",
+          "timestamps": {
+            "from": "00:00:00,000",
+            "to": "00:00:00,400"
+          },
+          "offsets": {
+            "from": 0,
+            "to": 400
+          },
+          "id": 0,
+          "p": 0.97
+        },
+        {
+          "text": " CQ",
+          "timestamps": {
+            "from": "00:00:00,400",
+            "to": "00:00:00,800"
+          },
+          "offsets": {
+            "from": 400,
+            "to": 800
+          },
+          "id": 0,
+          "p": 0.96
+        },
+        {
+          "text": " hier",
+          "timestamps": {
+            "from": "00:00:00,900",
+            "to": "00:00:01,200"
+          },
+          "offsets": {
+            "from": 900,
+            "to": 1200
+          },
+          "id": 0,
+          "p": 0.93
+        },
+        {
+          "text": " ist",
+          "timestamps": {
+            "from": "00:00:01,200",
+            "to": "00:00:01,400"
+          },
+          "offsets": {
+            "from": 1200,
+            "to": 1400
+          },
+          "id": 0,
+          "p": 0.95
+        },
+        {
+          "text": " Que",
+          "timestamps": {
+            "from": "00:00:01,500",
+            "to": "00:00:01,700"
+          },
+          "offsets": {
+            "from": 1500,
+            "to": 1700
+          },
+          "id": 0,
+          "p": 0.91
+        },
+        {
+          "text": "bec",
+          "timestamps": {
+            "from": "00:00:01,700",
+            "to": "00:00:01,900"
+          },
+          "offsets": {
+            "from": 1700,
+            "to": 1900
+          },
+          "id": 0,
+          "p": 0.88
+        },
+        {
+          "text": " eins",
+          "timestamps": {
+            "from": "00:00:02,000",
+            "to": "00:00:02,300"
+          },
+          "offsets": {
+            "from": 2000,
+            "to": 2300
+          },
+          "id": 0,
+          "p": 0.94
+        },
+        {
+          "text": " Al",
+          "timestamps": {
+            "from": "00:00:02,400",
+            "to": "00:00:02,550"
+          },
+          "offsets": {
+            "from": 2400,
+            "to": 2550
+          },
+          "id": 0,
+          "p": 0.9
+        },
+        {
+          "text": "fa",
+          "timestamps": {
+            "from": "00:00:02,550",
+            "to": "00:00:02,700"
+          },
+          "offsets": {
+            "from": 2550,
+            "to": 2700
+          },
+          "id": 0,
+          "p": 0.86
+        },
+        {
+          "text": " Bra",
+          "timestamps": {
+            "from": "00:00:02,800",
+            "to": "00:00:02,950"
+          },
+          "offsets": {
+            "from": 2800,
+            "to": 2950
+          },
+          "id": 0,
+          "p": 0.92
+        },
+        {
+          "text": "vo",
+          "timestamps": {
+            "from": "00:00:02,950",
+            "to": "00:00:03,100"
+          },
+          "offsets": {
+            "from": 2950,
+            "to": 3100
+          },
+          "id": 0,
+          "p": 0.9
+        },
+        {
+          "text": " Char",
+          "timestamps": {
+            "from": "00:00:03,200",
+            "to": "00:00:03,400"
+          },
+          "offsets": {
+            "from": 3200,
+            "to": 3400
+          },
+          "id": 0,
+          "p": 0.89
+        },
+        {
+          "text": "lie",
+          "timestamps": {
+            "from": "00:00:03,400",
+            "to": "00:00:03,600"
+          },
+          "offsets": {
+            "from": 3400,
+            "to": 3600
+          },
+          "id": 0,
+          "p": 0.87
+        },
+        {
+          "text": "[_TT_180]",
+          "timestamps": {
+            "from": "00:00:03,600",
+            "to": "00:00:03,600"
+          },
+          "offsets": {
+            "from": 3600,
+            "to": 3600
+          },
+          "id": 0,
+          "p": 0.5
+        }
+      ]
+    },
+    {
+      "timestamps": {
+        "from": "00:00:03,600",
+        "to": "00:00:08,450"
+      },
+      "offsets": {
+        "from": 3600,
+        "to": 8450
+      },
+      "text": " N0CALL von Quebec zwei Xray Yankee Zulu du bist fünf neun.",
+      "tokens": [
+        {
+          "text": " N",
+          "timestamps": {
+            "from": "00:00:04,000",
+            "to": "00:00:04,150"
+          },
+          "offsets": {
+            "from": 4000,
+            "to": 4150
+          },
+          "id": 0,
+          "p": 0.8
+        },
+        {
+          "text": "0",
+          "timestamps": {
+            "from": "00:00:04,150",
+            "to": "00:00:04,300"
+          },
+          "offsets": {
+            "from": 4150,
+            "to": 4300
+          },
+          "id": 0,
+          "p": 0.75
+        },
+        {
+          "text": "CALL",
+          "timestamps": {
+            "from": "00:00:04,300",
+            "to": "00:00:04,600"
+          },
+          "offsets": {
+            "from": 4300,
+            "to": 4600
+          },
+          "id": 0,
+          "p": 0.82
+        },
+        {
+          "text": " von",
+          "timestamps": {
+            "from": "00:00:04,700",
+            "to": "00:00:04,900"
+          },
+          "offsets": {
+            "from": 4700,
+            "to": 4900
+          },
+          "id": 0,
+          "p": 0.9
+        },
+        {
+          "text": " Quebec",
+          "timestamps": {
+            "from": "00:00:05,000",
+            "to": "00:00:05,400"
+          },
+          "offsets": {
+            "from": 5000,
+            "to": 5400
+          },
+          "id": 0,
+          "p": 0.93
+        },
+        {
+          "text": " zwei",
+          "timestamps": {
+            "from": "00:00:05,500",
+            "to": "00:00:05,800"
+          },
+          "offsets": {
+            "from": 5500,
+            "to": 5800
+          },
+          "id": 0,
+          "p": 0.9
+        },
+        {
+          "text": " X",
+          "timestamps": {
+            "from": "00:00:05,900",
+            "to": "00:00:06,000"
+          },
+          "offsets": {
+            "from": 5900,
+            "to": 6000
+          },
+          "id": 0,
+          "p": 0.85
+        },
+        {
+          "text": "ray",
+          "timestamps": {
+            "from": "00:00:06,000",
+            "to": "00:00:06,200"
+          },
+          "offsets": {
+            "from": 6000,
+            "to": 6200
+          },
+          "id": 0,
+          "p": 0.84
+        },
+        {
+          "text": " Yankee",
+          "timestamps": {
+            "from": "00:00:06,300",
+            "to": "00:00:06,700"
+          },
+          "offsets": {
+            "from": 6300,
+            "to": 6700
+          },
+          "id": 0,
+          "p": 0.9
+        },
+        {
+          "text": " Zulu",
+          "timestamps": {
+            "from": "00:00:06,800",
+            "to": "00:00:07,100"
+          },
+          "offsets": {
+            "from": 6800,
+            "to": 7100
+          },
+          "id": 0,
+          "p": 0.91
+        },
+        {
+          "text": " du",
+          "timestamps": {
+            "from": "00:00:07,300",
+            "to": "00:00:07,450"
+          },
+          "offsets": {
+            "from": 7300,
+            "to": 7450
+          },
+          "id": 0,
+          "p": 0.95
+        },
+        {
+          "text": " bist",
+          "timestamps": {
+            "from": "00:00:07,450",
+            "to": "00:00:07,700"
+          },
+          "offsets": {
+            "from": 7450,
+            "to": 7700
+          },
+          "id": 0,
+          "p": 0.95
+        },
+        {
+          "text": " fünf",
+          "timestamps": {
+            "from": "00:00:07,800",
+            "to": "00:00:08,100"
+          },
+          "offsets": {
+            "from": 7800,
+            "to": 8100
+          },
+          "id": 0,
+          "p": 0.92
+        },
+        {
+          "text": " neun",
+          "timestamps": {
+            "from": "00:00:08,100",
+            "to": "00:00:08,400"
+          },
+          "offsets": {
+            "from": 8100,
+            "to": 8400
+          },
+          "id": 0,
+          "p": 0.93
+        },
+        {
+          "text": ".",
+          "timestamps": {
+            "from": "00:00:08,400",
+            "to": "00:00:08,450"
+          },
+          "offsets": {
+            "from": 8400,
+            "to": 8450
+          },
+          "id": 0,
+          "p": 0.9
+        }
+      ]
+    }
+  ]
+}

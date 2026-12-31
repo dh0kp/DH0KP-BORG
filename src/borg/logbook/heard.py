@@ -10,16 +10,29 @@
 - never a QSO or a QSO candidate, never a transmit frequency, never an
   operator confirmation. A QSO is still made only by `Logbook.confirm_qso`.
 Text only: no ASR, no audio. `record` adds the entries in one transaction.
+
+`entries_from_segments` / `plan_segments` / `record_segments` do the same for ASR
+transcript segments (`borg.ear.asr`, ADR-0021): candidates are read per segment,
+`heard_at` is the audio start plus the segment's `t0_s`, and the note names engine,
+model and segment. The entries are the same unconfirmed `source: asr` entries: export
+waits for `confirm-swl`. The transcript text itself is not stored.
 """
 from __future__ import annotations
 
-from borg.ear import candidates
+from dataclasses import replace
+from datetime import timedelta
 
-from .model import Entry, Kind, Path, normalize_call
+from borg.ear import asr, candidates
+
+from .model import Entry, Kind, Path, normalize_call, parse_utc
 from .store import dedup_key
 
 SOURCE = "asr"
 MAX_NOTE = 200
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= MAX_NOTE else text[:MAX_NOTE - 1] + "…"
 
 
 def _note(c) -> str:
@@ -27,8 +40,7 @@ def _note(c) -> str:
     if c.call is not None and not c.ambiguous:
         return words
     alts = ", ".join(c.alternatives) if c.alternatives else "none"
-    text = f"callsign unknown (ambiguous); readings for the operator: {alts}; {words}"
-    return text if len(text) <= MAX_NOTE else text[:MAX_NOTE - 1] + "…"
+    return _cut(f"callsign unknown (ambiguous); readings for the operator: {alts}; {words}")
 
 
 def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
@@ -49,14 +61,46 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
     return out
 
 
+def entries_from_segments(segments, audio_start_utc, *, rx_mhz=None, mode=None,
+                          path=Path.UNKNOWN, owner_id=None) -> list[Entry]:
+    """One unsaved entry per callsign candidate of each ASR segment (`borg.ear.asr`),
+    in segment order. A callsign is never read across two segments. `audio_start_utc`
+    is when the audio the segments were read from started; each entry's start is that
+    plus the segment's `t0_s`. Raises ValueError on an invalid segment."""
+    if not isinstance(segments, (list, tuple)) or len(segments) > asr.MAX_SEGMENTS:
+        raise ValueError(f"segments must be a list of at most {asr.MAX_SEGMENTS}")
+    start = parse_utc(audio_start_utc)
+    out = []
+    for n, seg in enumerate(segments):
+        words = asr.pairs(seg)             # validates the segment
+        heard_at = start + timedelta(seconds=seg["t0_s"])
+        tag = (f"asr {seg['engine']['id']} {seg['engine']['version']}, model "
+               f"{seg['model']['id']} sha256 {seg['model']['sha256'][:12]}, segment {n}: ")
+        for e in entries_from_transcript(words, heard_at, rx_mhz=rx_mhz, mode=mode,
+                                         path=path, owner_id=owner_id):
+            out.append(replace(e, notes=_cut(tag + (e.notes or ""))))
+    return out
+
+
 NEW, DUPLICATE = "new", "duplicate"
 
 
 def plan(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw) -> list:
     """(entry, "new" | "duplicate") per candidate, in spoken order; writes nothing.
     The single duplicate rule for `record` and the CLI dry run (see `record`)."""
+    return _plan(logbook, entries_from_transcript(transcript, heard_at, **kw), skip_duplicates)
+
+
+def plan_segments(logbook, segments, audio_start_utc, *, skip_duplicates: bool = True,
+                  **kw) -> list:
+    """`plan` for ASR segments (`entries_from_segments`); writes nothing."""
+    return _plan(logbook, entries_from_segments(segments, audio_start_utc, **kw),
+                 skip_duplicates)
+
+
+def _plan(logbook, entries, skip_duplicates) -> list:
     out, seen = [], set()
-    for e in entries_from_transcript(transcript, heard_at, **kw):
+    for e in entries:
         status = NEW
         if skip_duplicates and e.kind is Kind.SWL:
             key = dedup_key(e)
@@ -76,8 +120,21 @@ def record(logbook, transcript, heard_at, *, skip_duplicates: bool = True, **kw)
     start minute (`dedup_key`, `Logbook.find_duplicate`). In the logbook that is an
     entry of any kind: an SWL, a QSO candidate or a QSO. RX events without a callsign are
     never merged: nothing shows that they were the same station."""
-    entries = [e for e, status in plan(logbook, transcript, heard_at,
-                                       skip_duplicates=skip_duplicates, **kw) if status == NEW]
+    return _record(logbook, plan(logbook, transcript, heard_at,
+                                 skip_duplicates=skip_duplicates, **kw))
+
+
+def record_segments(logbook, segments, audio_start_utc, *, skip_duplicates: bool = True,
+                    **kw) -> list[str]:
+    """`record` for ASR segments: adds the entries of `entries_from_segments` in one
+    transaction, written by `asr`, with the same duplicate rule. The entries are
+    unconfirmed SWL entries or RX events, never a QSO."""
+    return _record(logbook, plan_segments(logbook, segments, audio_start_utc,
+                                          skip_duplicates=skip_duplicates, **kw))
+
+
+def _record(logbook, planned) -> list[str]:
+    entries = [e for e, status in planned if status == NEW]
     if not entries:
         return []
     for e in entries:          # last line of defence: this path never writes a QSO

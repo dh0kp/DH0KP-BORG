@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/asr-transcript-segment.v1.schema.json",
+  "title": "BORG ASR transcript segment v1 (ADR-0021, #277)",
+  "description": "The words an ASR engine read from one stretch of received audio, with times (seconds from the start of the audio named by audio.sha256), confidences, engine, model and audio hash. Always a candidate with provenance source asr and operator_confirmed false: a transcript is never an identification, and logbook entries made from it stay unconfirmed until confirm-swl (#31). Held in memory only; never stored (ADR-0021, Privacy). Checked by borg.ear.asr.validate, which also requires text to be the words joined by single spaces and t0_s <= t1_s for the segment and each word.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "status",
+    "provenance",
+    "engine",
+    "model",
+    "audio",
+    "t0_s",
+    "t1_s",
+    "text",
+    "confidence",
+    "words"
+  ],
+  "properties": {
+    "format": {
+      "const": "borg.asr-transcript-segment"
+    },
+    "version": {
+      "const": "1"
+    },
+    "status": {
+      "const": "candidate"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "operator_confirmed"
+      ],
+      "properties": {
+        "source": {
+          "const": "asr"
+        },
+        "operator_confirmed": {
+          "const": false
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "whisper.cpp, vosk or fake (tests)"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "sha256 of the model file, from the local model manifest"
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "sha256 of the audio the engine read (PCM bytes or file)"
+        }
+      }
+    },
+    "t0_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "t1_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "text": {
+      "type": "string",
+      "description": "the words joined by single spaces"
+    },
+    "confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "lowest word confidence; null if any word has none. A ranking aid, not a calibrated probability"
+    },
+    "words": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "t0_s",
+          "t1_s",
+          "confidence"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S+$"
+          },
+          "t0_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "t1_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    }
+  }
+}

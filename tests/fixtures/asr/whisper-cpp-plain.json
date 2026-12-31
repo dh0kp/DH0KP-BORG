@@ -1,0 +1,54 @@
+{
+  "systeminfo": "SYNTHETIC FIXTURE (composed for tests, not produced by whisper.cpp)",
+  "model": {
+    "type": "base",
+    "multilingual": true,
+    "vocab": 51865,
+    "audio": {
+      "ctx": 1500,
+      "state": 512,
+      "head": 8,
+      "layer": 6
+    },
+    "text": {
+      "ctx": 448,
+      "state": 512,
+      "head": 8,
+      "layer": 6
+    },
+    "mels": 80,
+    "ftype": 1
+  },
+  "params": {
+    "model": "models/ggml-base.bin",
+    "language": "de",
+    "translate": false
+  },
+  "result": {
+    "language": "de"
+  },
+  "transcription": [
+    {
+      "timestamps": {
+        "from": "00:00:00,000",
+        "to": "00:00:03,600"
+      },
+      "offsets": {
+        "from": 0,
+        "to": 3600
+      },
+      "text": " CQ CQ hier ist Quebec eins Alfa Bravo Charlie"
+    },
+    {
+      "timestamps": {
+        "from": "00:00:03,600",
+        "to": "00:00:08,450"
+      },
+      "offsets": {
+        "from": 3600,
+        "to": 8450
+      },
+      "text": " N0CALL von Quebec zwei Xray Yankee Zulu du bist fünf neun."
+    }
+  ]
+}
