@@ -1302,6 +1302,93 @@
    "integration": "unassessed",
    "evidence": [],
    "notes": "not on GitHub; license to be read from the project's own distribution"
+  },
+  {
+   "id": "eclipse-mosquitto-mosquitto",
+   "name": "Eclipse Mosquitto",
+   "area": "messaging",
+   "issues": [
+    276,
+    22,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/eclipse-mosquitto/mosquitto",
+   "listed_as": "https://github.com/eclipse-mosquitto/mosquitto",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-10",
+    "latest_release": null,
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0022 (#276): first broker candidate for publish-only node data, local only (TLS listener on the LAN, loopback listener for host consumers, no internet broker, no bridge), as a separate program from the Debian package. The repository has tags but no GitHub releases; newest tag v2.1.4. Licence read on 2026-12-31 via the GitHub API at tag v2.1.4 (commit d69b6b757d05857fc54fd3c12628f22cf4b1540d): LICENSE.txt (sha256 33d1851e40fddba7eff95bcc01d1a178a87340a1126893012892913d5e6fdfa6) says dual licence EPL-2.0 or EDL-1.0, 'SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause'; epl-v20 (sha256 8c349f80764d0648e645f41ef23772a70c995a0924b5235f735f4a3d09df127c) is the EPL-2.0 text, edl-v10 (sha256 86fc4a3f97cb769c04e8da557036c1066eb8bb22b2d0a5dd31464990fe84047c) the EDL-1.0 (BSD 3-clause) text. Also read at tag v2.0.21 (commit 672ae3e57f8b4e086f6ce2dec836734cc38258c3), the version Debian trixie ships as mosquitto 2.0.21-1 (apt-cache policy, read only): epl-v20 and edl-v10 identical, LICENSE.txt (sha256 d3c4ccace4e5d3cc89d34cf2a0bc85b8596bfc0a32b815d0d77f9b7c41b5350c) states the same dual licence without the SPDX line. Bundled or linked parts of a build (cJSON, OpenSSL) have their own terms. Nothing was cloned, built, installed or run. Stays discovered: the move to evaluated (licence verified at the pinned version, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0022 migration step 5)."
+  },
+  {
+   "id": "nanomq-nanomq",
+   "name": "NanoMQ",
+   "area": "messaging",
+   "issues": [
+    276,
+    22,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/nanomq/nanomq",
+   "listed_as": "https://github.com/nanomq/nanomq",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-31",
+    "latest_release": "0.25.7",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0022 (#276): fallback broker candidate if Mosquitto fails a measured requirement; not packaged in Debian trixie (apt-cache policy finds none). Licence read on 2026-12-31 via the GitHub API at tag 0.25.7 (commit c3ac92edd0f33fa3525403d84181d1abffd26059): LICENSE.txt (sha256 f8b39f0515680a7b33d2b7b837fd67835a87deca5f3b986dcd4ce34678a2f15c) is MIT (NanoMQ Team). Its submodule nng points to nanomq/NanoNNG at 8ab340bf9d1221f98f6bb0a3468ddc004d95328d, whose LICENSE.txt is MIT (Staysail Systems). Optional TLS and other build options bring their own terms. Nothing was cloned, built, installed or run. Stays discovered: the move to evaluated (licence verified at the pinned version, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0022 migration step 5)."
+  },
+  {
+   "id": "emqx-emqx",
+   "name": "EMQX",
+   "area": "messaging",
+   "issues": [
+    276,
+    22,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/emqx/emqx",
+   "listed_as": "https://github.com/emqx/emqx",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-31",
+    "latest_release": "6.3.4",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0022 (#276): broker considered and not pursued: Erlang/OTP cluster broker, far larger than the shared host needs, and a source-available licence. Licence read on 2026-12-31 via the GitHub API at tag 6.3.4 (commit 2b8aee3cb99a25ac5ab0b20988dbf764ea7979ea): LICENSE (sha256 0e90e2b83808ce332d5a9cdb2931ec989f88817daaee54aa2d725ef46a6db118) is the Business Source License 1.1 for 'EMQX Version 5.9.0 or later', change licence Apache-2.0 four years after publication, with an additional use grant for a single node and non-profit use. Not an open-source licence; would need its own review before any use. Nothing was cloned, built, installed or run."
   }
  ]
 }

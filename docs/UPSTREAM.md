@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-31, **32 of 45 entries are `discovered`.** Eight are `evaluated` (see [Evaluated entries](#evaluated-entries)) and five are `approved-for-simulation`:
+As of 2026-12-31, **35 of 48 entries are `discovered`.** Eight are `evaluated` (see [Evaluated entries](#evaluated-entries)) and five are `approved-for-simulation`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -103,6 +103,8 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `drowe67-codec2` | digital-voice | LGPL-2.1 (verified: LGPL-2.1-only) | 2.0.0 | #9, #20 |
 | `dslotter-hampi` | discovery-seed | GPL-3.0 | 3.0 | #46 |
 | `ebook2cw` | academy | – | – | #52, #46 |
+| `eclipse-mosquitto-mosquitto` | messaging | NOASSERTION (read: EPL-2.0 OR BSD-3-Clause, see ADR-0022) | – | #276, #22, #46 |
+| `emqx-emqx` | messaging | NOASSERTION (read: BUSL-1.1, see ADR-0022) | 6.3.4 | #276, #22, #46 |
 | `espeak-ng-espeak-ng` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | 1.52.0 | #277, #20, #46 |
 | `f4exb-sdrangel` | sdr-ui | GPL-3.0 (verified: GPL-3.0-or-later) | v8.4.0 | #2, #11, #15 |
 | `freedv-freedv-gui` | digital-voice | NOASSERTION | v3.0.0 | #9, #20 |
@@ -122,6 +124,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `meshtastic-firmware` | lora | GPL-3.0 (read: version unclear, see notes) | v2.7.26.54e0d8d | #4, #22, #15 |
 | `michaelrcolton-psdr` | open-trx | NOASSERTION | – | #10, #11, #15 |
 | `morse-runner` | academy | – | – | #52, #46 |
+| `nanomq-nanomq` | messaging | MIT (read: MIT, see ADR-0022) | 0.25.7 | #276, #22, #46 |
 | `nanovna-saver-nanovna-saver` | measurement | – | v0.7.3 | #15, #39 |
 | `ohf-voice-piper1-gpl` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | v1.9.3 | #277, #20, #46 |
 | `pothosware-soapysdr` | sdr-dsp | BSL-1.0 (verified: BSL-1.0) | soapy-sdr-0.9.0 (tag) | #10, #11, #15 |
