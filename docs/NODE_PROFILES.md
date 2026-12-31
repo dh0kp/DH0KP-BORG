@@ -21,5 +21,5 @@ Status: **stage A, document check only.** A node profile describes one ESP32 nod
 
 ## Limits
 - A passing profile proves only that the document is consistent with the board profile. Wiring, pulls, reset levels, bus speeds and the presence of any peripheral need bench evidence (AGENTS.md).
-- No broker, client or firmware component is part of this increment. Broker choice, authentication and TLS are open; they need an ADR before a node connects.
+- No broker, client or firmware component is part of this increment. Broker choice, authentication and TLS are proposed in [ADR-0022](adr/0022-node-mqtt-transport.md) (status proposed); no node connects before it is accepted and its host steps have an operator GO.
 - The rotor and VFO profiles of #276 (hardware data from #8 and #11) are not defined here; the example only carries a Si5351 placeholder at its datasheet address.
