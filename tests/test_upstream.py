@@ -289,5 +289,14 @@ class VendoredCodeTests(unittest.TestCase):
         self.assertEqual(up.check_vendored(reg, root, files), [])
 
 
+class PatchedVendoredIsFork(unittest.TestCase):
+    def test_patched_uac_host_is_a_fork_with_update_plan(self):
+        src = (ROOT / "firmware/borg-node/components/usb_host_uac/uac_host.c").read_text(errors="replace")
+        self.assertIn("BORG", src)                                # the vendored copy is modified
+        e = next(x for x in up.load()["entries"] if x["id"] == "espressif-esp-usb-uac")
+        self.assertEqual(e["integration"], "fork")
+        self.assertIn("update plan", e["notes"].lower())
+        self.assertTrue(up.may_integrate(e))
+
 if __name__ == "__main__":
     unittest.main()
