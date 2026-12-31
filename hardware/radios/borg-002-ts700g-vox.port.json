@@ -1,0 +1,18 @@
+{
+  "schema": "borg.radio-port.v1",
+  "radio": "BORG-002",
+  "model": "TRIO TS-700G",
+  "port": "VOX connector (rear panel)",
+  "stage": "A",
+  "note": "Plan only. Every signal is unverified until a measurement in 'measurements' backs it. Nothing here may be wired.",
+  "connector": {"type": null, "pins": null, "status": "unverified"},
+  "signals": [
+    {"function": "RX audio out", "pin": null, "status": "unverified", "source": "issue #7"},
+    {"function": "TX audio in (mic level)", "pin": null, "status": "unverified", "source": "issue #7"},
+    {"function": "Standby / PTT", "pin": null, "status": "unverified", "source": "issue #7"},
+    {"function": "Bridge 8-9 (normal operation without VOX unit)", "pin": null, "status": "reported", "source": "issue #7, reports, not checked on this unit"},
+    {"function": "Supply / power for an external VOX unit", "pin": null, "status": "unverified", "source": "issue #7"},
+    {"function": "Ground", "pin": null, "status": "unverified", "source": "issue #7"}
+  ],
+  "measurements": []
+}
