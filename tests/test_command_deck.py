@@ -158,7 +158,8 @@ class DeckStaticTests(unittest.TestCase):
                                  "v0/radio", "v0/deck/workspaces/radio", "v0/log",
                                  "v0/deck/workspaces/log", "v0/spectrum",
                                  "v0/deck/workspaces/spectrum", "v0/academy",
-                                 "v0/deck/workspaces/academy"})
+                                 "v0/deck/workspaces/academy", "v0/identity",
+                                 "v0/deck/workspaces/identity"})
         self.assertEqual(self.js.count("fetch("), 1)
         self.assertIn("fetch(API_BASE + f.path,", self.js)  # relative to the page, never absolute
 
@@ -173,9 +174,9 @@ class DeckStaticTests(unittest.TestCase):
         self.assertNotRegex(self.html, r"\son[a-z]+=")
         self.assertNotIn("<form", self.html)
         self.assertNotIn("<input", self.html)
-        # The only buttons are the eight view tabs; nothing in the page triggers an action.
-        self.assertEqual(self.html.count("<button"), 8)
-        self.assertEqual(self.html.count('role="tab"'), 8)
+        # The only buttons are the nine view tabs; nothing in the page triggers an action.
+        self.assertEqual(self.html.count("<button"), 9)
+        self.assertEqual(self.html.count('role="tab"'), 9)
 
 
 if __name__ == "__main__":

@@ -30,9 +30,10 @@ from borg.core.sim import SimulatedNodes, load_manifests  # noqa: E402
 UI = ROOT / "src" / "borg" / "core" / "ui"
 SCHEMA = json.loads((ROOT / "contracts" / "deck-modules.v2.schema.json").read_text(encoding="utf-8"))
 DOC = (ROOT / "docs" / "COMMAND_DECK.md").read_text(encoding="utf-8")
-IMPLEMENTED = ("nodes-system", "release-gates", "assimilation", "radio", "spectrum-dsp", "log")
+IMPLEMENTED = ("nodes-system", "release-gates", "assimilation", "radio", "spectrum-dsp", "log",
+               "identity")
 REQUIRED_FUNCTIONS = {"rx-monitor", "k1-clone", "logbook-cli", "academy-scenarios",
-                      "rf-meter-design", "node-profiles", "identity", "upstream-registry"}
+                      "rf-meter-design", "node-profiles", "identity-layer", "upstream-registry"}
 LINK = "https://deck-portal.invalid/rx/"  # reserved TLD (RFC 2606): never a real host
 
 
@@ -177,7 +178,8 @@ class FunctionCatalogTests(unittest.TestCase):
         self.assertEqual(fns["rf-meter-design"]["status"], "planned")
         self.assertEqual(fns["rx-monitor"]["status"], "external")
         self.assertEqual(fns["academy-scenarios"]["status"], "simulation")
-        self.assertEqual(fns["identity"]["status"], "simulation")
+        self.assertEqual(fns["identity-layer"]["status"], "simulation")
+        self.assertEqual(fns["identity-layer"]["view"], "identity")
         self.assertNotIn("live", deck.FUNCTION_STATUSES)
 
     def test_rx_monitor_not_configured(self):
@@ -256,11 +258,13 @@ class DataStatusTests(_Base):
                                 "assimilation": "live", "radio": "offline",
                                 "spectrum-dsp": "offline", "antenna": "planned",
                                 "digital": "planned", "lab": "planned", "world": "planned",
-                                "log": "offline", "intelligence": "planned", "shell": "planned"})
+                                "log": "offline", "intelligence": "planned", "shell": "planned",
+                                "identity": "offline"})
         mods = {m["id"]: m for m in d["modules"]}
         self.assertIn("--rigctld-port", mods["radio"]["missing"])
         self.assertIn("--logbook", mods["log"]["missing"])
         self.assertIn("--spectrum-sim", mods["spectrum-dsp"]["missing"])
+        self.assertIn("IdentitySource", mods["identity"]["missing"])
         self.assertIn("--node-keys", mods["nodes-system"]["missing"])
         for mid in IMPLEMENTED:
             self.assertTrue(mods[mid]["contract"].startswith("borg.core."))

@@ -140,7 +140,9 @@ CONTRACTS = {"v0/snapshot": None, "v0/gates": "borg.core.gates-view",
              "v0/spectrum": "borg.core.spectrum-view",
              "v0/deck/workspaces/spectrum": "borg.deck-workspace",
              "v0/academy": "borg.core.academy-view",
-             "v0/deck/workspaces/academy": "borg.deck-workspace"}
+             "v0/deck/workspaces/academy": "borg.deck-workspace",
+             "v0/identity": "borg.core.identity-view",
+             "v0/deck/workspaces/identity": "borg.deck-workspace"}
 
 
 class ProxyPrefixTests(_Base):
@@ -192,13 +194,13 @@ class ProxyPrefixTests(_Base):
         root = urljoin(murl, "../../")  # core root, see "relative_to"
         self.assertEqual(root, PREFIX)
         _, _, hashes = _js_api()
-        # Implemented modules: available, or offline (RADIO, LOG and SPECTRUM here: no rig
-        # backend, no logbook and no spectrum source in this core).
+        # Implemented modules: available, or offline (RADIO, LOG, SPECTRUM and IDENTITY here:
+        # no rig backend, no logbook, no spectrum and no identity source in this core).
         available = [m for m in d["modules"] if m["state"] != "planned"]
-        self.assertEqual(len(available), 6)
+        self.assertEqual(len(available), 7)
         states = {m["id"]: m["state"] for m in available}
-        self.assertEqual((states["radio"], states["log"], states["spectrum-dsp"]),
-                         ("offline", "offline", "offline"))
+        self.assertEqual((states["radio"], states["log"], states["spectrum-dsp"],
+                          states["identity"]), ("offline", "offline", "offline", "offline"))
         for m in available:
             with self.subTest(module=m["id"]):
                 route = urlsplit(urljoin(root, m["route"]))
@@ -257,11 +259,12 @@ class ManifestContractTests(_Base):
         self.assertEqual(hdr["content-security-policy"], CSP)
         d = json.loads(body)
         self.assertEqual(deck.validate_manifest(d), [])
-        # Every version 1 field keeps its value: no rig backend, no logbook, no spectrum source.
+        # Every version 1 field keeps its value: no rig backend, no logbook, no spectrum or
+        # identity source.
         v1 = ("id", "title", "state", "route", "version", "health", "sources", "issues", "role")
         self.assertEqual([{k: m[k] for k in v1} for m in d["modules"]],
                          [{k: m[k] for k in v1}
-                          for m in deck.manifest({"radio", "log", "spectrum-dsp"})["modules"]])
+                          for m in deck.manifest({"radio", "log", "spectrum-dsp", "identity"})["modules"]])
         self.assertEqual((d["contract"], d["version"], d["relative_to"], d["read_only"]),
                          ("borg.deck-modules", 2, "core-root", True))
         ids = [m["id"] for m in d["modules"]]
@@ -288,7 +291,7 @@ class ManifestContractTests(_Base):
     def test_every_roadmap_workspace_is_listed_and_nothing_else(self):
         d = deck.manifest()
         rows = _roadmap()
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 13)
         self.assertEqual([m["title"] for m in d["modules"]], [r[0] for r in rows])
         for m, (title, deps, done) in zip(d["modules"], rows):
             with self.subTest(module=m["id"]):

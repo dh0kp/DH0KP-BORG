@@ -39,6 +39,12 @@
                clear: ["academy-scenarios-scenarios", "academy-actions-actions"] },
     academyws: { path: "v0/deck/workspaces/academy", every: 30000, render: renderAcademyWorkspace,
                  clear: ["academy-layout"] },
+    // IDENTITY workspace (#51, #275): read-only, stage A. No login, lease or session path.
+    identity: { path: "v0/identity", every: 10000, render: renderIdentity,
+                clear: ["identity-roles-roles", "identity-leases-leases", "identity-sessions-sessions",
+                        "identity-actions-actions"] },
+    identityws: { path: "v0/deck/workspaces/identity", every: 30000, render: renderIdentityWorkspace,
+                  clear: ["identity-layout"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -321,6 +327,7 @@
   function renderLogWorkspace(d) { $("log-layout").textContent = layoutLine(d); }
   function renderSpectrumWorkspace(d) { $("spectrum-layout").textContent = layoutLine(d); }
   function renderAcademyWorkspace(d) { $("academy-layout").textContent = layoutLine(d); }
+  function renderIdentityWorkspace(d) { $("identity-layout").textContent = layoutLine(d); }
 
   // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
   // with every value removed; actions are always listed as DISABLED.
@@ -500,6 +507,70 @@
     }
   }
 
+  // IDENTITY: only an available view of the known contract whose source is
+  // "simulation" is shown; anything else is UNAVAILABLE/RX with every value removed.
+  const IDENTITY_FIELDS = ["source", "backend", "counts", "truncated"];
+  const IDENTITY_TABLES = ["identity-roles-roles", "identity-leases-leases", "identity-sessions-sessions"];
+  const IDENTITY_NONE = "no identity source configured (read-only, stage A)";
+
+  function identityUnavailable(reason) {
+    const st = $("identity-status-state");
+    st.textContent = UNAVAILABLE_RX;
+    st.className = "stale";
+    for (const f of IDENTITY_FIELDS) $("identity-status-" + f).textContent = "\u2014";
+    if (reason) $("identity-status-backend").textContent = reason;
+    for (const id of IDENTITY_TABLES) clearEl(id);
+    clearEl("identity-actions-actions");
+    $("identity-actions-actions").appendChild(row([cell("all actions"), cell("write"), cell("DISABLED", "muted"),
+                         cell("identity view unavailable; read-only workspace", "muted")]));
+  }
+
+  function yesNo(v) { return v === true ? "yes" : v === false ? "no" : null; }
+
+  function renderIdentity(d) {
+    if (d.contract !== "borg.core.identity-view") throw new Error("unexpected contract");
+    const be = d.backend || {};
+    if (be.status === "none" || be.kind === "none") {
+      identityUnavailable(IDENTITY_NONE);
+      return;
+    }
+    const beText = text(be.kind) + ": " + text(be.status) + (be.error ? " (" + be.error + ")" : "");
+    if (d.available !== true || d.source !== "simulation") {
+      identityUnavailable(beText);
+      return;
+    }
+    const st = $("identity-status-state");
+    st.textContent = "SIMULATION (in memory, not live)";
+    st.className = "stale";
+    const c = d.counts || {};
+    $("identity-status-source").textContent = "simulation";
+    $("identity-status-backend").textContent = beText;
+    $("identity-status-counts").textContent = text(c.users) + " users, " + text(c.leases) + " leases, " +
+      text(c.sessions) + " sessions";
+    $("identity-status-truncated").textContent = d.truncated === true ? "yes (at most 200 per list shown)" : "no";
+    clearEl("identity-roles-roles");
+    for (const r of d.roles || []) {
+      $("identity-roles-roles").appendChild(row([cell(r.role, "mono"), cell(r.users)]));
+    }
+    clearEl("identity-leases-leases");
+    for (const l of d.leases || []) {
+      $("identity-leases-leases").appendChild(row([cell(l.resource, "mono"), cell(l.kind), cell(l.mode),
+        cell(l.holder_id, "mono"), cell(l.expires_in_s), cell(yesNo(l.assignment_void), l.assignment_void === true ? "bad" : "")]));
+    }
+    clearEl("identity-sessions-sessions");
+    for (const s of d.sessions || []) {
+      $("identity-sessions-sessions").appendChild(row([cell(s.session_id, "mono"), cell(s.state), cell(s.lock_reason),
+        cell(yesNo(s.supervised_now), s.supervised_now === true ? "" : "muted"), cell(s.instructor_id, "mono"),
+        cell(s.trainee_id, "mono"), cell(s.callsign, "mono"), cell(s.identifier, "mono"), cell(s.band), cell(s.emission)]));
+    }
+    clearEl("identity-actions-actions");
+    for (const a of d.actions || []) {
+      // Always DISABLED: the deck has no login, lease or session path, whatever the data says.
+      $("identity-actions-actions").appendChild(row([cell(a.label), cell(a.kind),
+        cell(a.enabled === false ? "DISABLED" : "DISABLED (invalid flag ignored)", "muted"), cell(a.reason, "muted")]));
+    }
+  }
+
   // -- feeds --------------------------------------------------------------
   const state = {};
   for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
@@ -513,6 +584,7 @@
     if (key === "log") logUnavailable(null);
     if (key === "spectrum") spectrumUnavailable(null);
     if (key === "academy") academyUnavailable(null);
+    if (key === "identity") identityUnavailable(null);
     if (key === "catalog") {
       badges = [];
       $("overview").appendChild(row([cell("catalog"), cell("STALE / DISCONNECTED", "stale"),
@@ -576,9 +648,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log", "tab-spectrum", "tab-academy"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log", "tab-spectrum", "tab-academy", "tab-identity"].map((id) => $(id));
   // Fragment per view; the manifest routes (ui/#nodes ...) point here.
-  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log", "#spectrum", "#academy"];
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log", "#spectrum", "#academy", "#identity"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -604,7 +676,7 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3", "4", "5", "6", "7", "8"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
 
@@ -619,6 +691,7 @@
   logUnavailable(null); // and until the first log view arrives
   spectrumUnavailable(null); // and until the first spectrum view arrives
   academyUnavailable(null); // and until the first academy view arrives
+  identityUnavailable(null); // and until the first identity view arrives
   for (const key of Object.keys(FEEDS)) {
     poll(key);
     setInterval(() => poll(key), FEEDS[key].every);

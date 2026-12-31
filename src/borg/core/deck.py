@@ -21,14 +21,15 @@ neither reads nor proxies it.
   * ``offline``: implemented, but its data source is not configured or cannot be
     read right now (ASSIMILATION: upstream registry unreadable; RADIO: no rig
     backend; LOG: no logbook configured, or it cannot be read; SPECTRUM / DSP:
-    no spectrum source configured, or it gives no spectrum).
+    no spectrum source configured, or it gives no spectrum; IDENTITY: no identity
+    source configured, or it cannot be read).
 
 ``data`` (new in version 2) is what the view really shows, derived from the
 running configuration and the answer of its source at the time of the request:
   * ``live``: real data, read now from its source (registry with an authenticated
     node, repository register files, a rigctld that answered, a readable logbook).
   * ``simulation``: the source answered, but its data is simulated (simulated
-    nodes, synthetic or recorded spectrum).
+    nodes, synthetic or recorded spectrum, the in-memory identity layer).
   * ``offline``: no source configured, or it did not answer.
   * ``planned``: nothing is implemented.
 An implemented module without an observation is ``offline``: nothing is ever
@@ -78,6 +79,8 @@ _MODULES = (
     ("log", "LOG", (31, 18), "ui/#log", ("v0/log", "v0/deck/workspaces/log")),
     ("intelligence", "INTELLIGENCE", (19, 20), None, ()),
     ("shell", "Shell", (46,), None, ()),
+    ("identity", "IDENTITY", (51, 24), "ui/#identity",
+     ("v0/identity", "v0/deck/workspaces/identity")),
 )
 # Version of an available view = version of the read-only view contract it shows.
 _VIEW_VERSION = "0.1"
@@ -97,6 +100,7 @@ _DETAILS = {
     "log": ("borg.core.log-view", None, (("pr", 299),)),
     "intelligence": (None, "assistance and analysis (no AI TX authority)", (("issue", 49),)),
     "shell": (None, "docking, tabs, versioned layouts and presets", (("issue", 49),)),
+    "identity": ("borg.core.identity-view", None, (("pr", 314),)),
 }
 
 
@@ -203,6 +207,24 @@ def spectrum_observation(spectrum: dict) -> dict:
                 f"a working spectrum source (error: {be.get('error') or 'unknown'})")
 
 
+def identity_observation(identity: dict) -> dict:
+    """``identity``: borg.core.identity-view. Never live: the identity layer is in
+    memory only; without a source (the command line passes none) it is offline."""
+    be = identity.get("backend") or {}
+    if identity.get("available") is True and identity.get("source") == "simulation":
+        c = identity.get("counts") or {}
+        return _obs("simulation", "ok", f"in-memory identity state: {c.get('users')} users, "
+                    f"{c.get('leases')} leases, {c.get('sessions')} training sessions, read-only; "
+                    "no TX, PTT or motion permission",
+                    "a persistent identity source for the core and a deck login (#51, #24)")
+    if be.get("status") == "none":
+        return _obs("offline", "unavailable", "UNAVAILABLE/RX: no identity source configured",
+                    "identity source: CoreServer(identity=IdentitySource(...)); the command "
+                    "line passes none (#51)")
+    return _obs("offline", "unavailable", "UNAVAILABLE/RX: the identity source cannot be read",
+                f"a readable identity source (error: {be.get('error') or 'unknown'})")
+
+
 # -- functions without a deck view of their own --------------------------------
 def _fn(fid, title, status, kind, what, pointers, missing, evidence, issues, view=None):
     return {"id": fid, "title": title, "status": status, "kind": kind, "what": what,
@@ -275,12 +297,13 @@ _FUNCTIONS = (
          ("doc", "docs/NODE_PROFILES.md")),
         "firmware and an MQTT broker (ADR needed); wiring on the bench",
         (("pr", 298),), (276,)),
-    _fn("identity", "Identity", "simulation", "library",
-        "users, roles, licences, callsign leases, deny by default; in memory only; read-only "
-        "state at GET /v0/identity when an identity source is passed (none from the command line)",
-        (("doc", "docs/IDENTITY.md"),),
+    _fn("identity-layer", "Identity layer", "simulation", "library",
+        "users, roles, licences, callsign leases, deny by default; in memory only; shown "
+        "read-only in the IDENTITY tab when an identity source is passed (none from the "
+        "command line)",
+        (("view", "ui/#identity"), ("doc", "docs/IDENTITY.md")),
         "a persistent identity source for the core and a deck login (#51, #24)",
-        (("pr", 263), ("pr", 285)), (51,)),
+        (("pr", 263), ("pr", 285), ("pr", 314)), (51,), "identity"),
     _fn("upstream-registry", "Upstream registry", "tool", "data",
         "registry of upstream projects with licence and reuse gate; shown read-only in "
         "ASSIMILATION",
@@ -469,7 +492,7 @@ def _evidence_errors(ev) -> list:
 # polls, which panels and fields it shows (a JSON pointer into the source), the
 # fail-safe state and the actions it lists, all disabled. Schema:
 # contracts/deck-workspace.v1.schema.json; validate_workspace() enforces it.
-# RADIO, LOG, SPECTRUM and ACADEMY have one.
+# RADIO, LOG, SPECTRUM, ACADEMY and IDENTITY have one.
 WORKSPACE_CONTRACT = "borg.deck-workspace"
 WORKSPACE_VERSION = 1
 WORKSPACE_KEYS = ("contract", "version", "id", "title", "stage", "read_only", "route", "issues",
@@ -618,8 +641,47 @@ ACADEMY_WORKSPACE = {
                 {"id": "supervise", "label": "Supervise a session", "kind": "write",
                  "enabled": False}],
 }
+
+
+def _ifield(fid, label, pointer, fmt="text"):
+    return _field(fid, label, pointer, fmt, source="identity")
+
+
+# IDENTITY (#51, #275): role counts, live leases and training sessions of the
+# in-memory identity layer, read only; no login, lease or session path.
+IDENTITY_WORKSPACE = {
+    "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "identity",
+    "title": "IDENTITY", "stage": "A", "read_only": True, "route": "ui/#identity",
+    "issues": [51, 275, 49],
+    "sources": [{"id": "identity", "path": "v0/identity", "contract": "borg.core.identity-view",
+                 "contract_version": "0.1", "every_ms": 10000}],
+    "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
+    "layout": {"kind": "stack", "panels": [
+        {"id": "identity-status", "title": "Identity source", "fields": [
+            _ifield("state", "State", "/display_state"),
+            _ifield("source", "Source kind", "/source"),
+            _ifield("backend", "Backend", "/backend", "object"),
+            _ifield("counts", "Counts", "/counts", "object"),
+            _ifield("truncated", "Lists cut", "/truncated"),
+        ]},
+        {"id": "identity-roles", "title": "Roles (number of users)", "fields": [
+            _ifield("roles", "Roles", "/roles", "table")]},
+        {"id": "identity-leases", "title": "Active leases", "fields": [
+            _ifield("leases", "Leases", "/leases", "table")]},
+        {"id": "identity-sessions", "title": "Training sessions", "fields": [
+            _ifield("sessions", "Sessions", "/sessions", "table")]},
+        {"id": "identity-actions", "title": "Actions (all disabled)", "fields": [
+            _ifield("actions", "Actions", "/actions", "table")]},
+    ]},
+    "actions": [{"id": "acquire-lease", "label": "Acquire a lease", "kind": "write",
+                 "enabled": False},
+                {"id": "release-lease", "label": "Release a lease", "kind": "write",
+                 "enabled": False},
+                {"id": "start-session", "label": "Start a training session", "kind": "write",
+                 "enabled": False}],
+}
 WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE, "spectrum": SPECTRUM_WORKSPACE,
-              "academy": ACADEMY_WORKSPACE}
+              "academy": ACADEMY_WORKSPACE, "identity": IDENTITY_WORKSPACE}
 
 
 def _rel_ok(ref) -> bool:

@@ -122,7 +122,7 @@ Recorded in #51 by the operator. Both points are operator contract (ADR-0016) an
 The rules above reflect the operator assignment in #51 as of 2026-12-26. **The operator checks them against the current legal texts before live use.** Changes to the legal basis are versioned and need a new ADR or an update of ADR-0007.
 
 ## Limits and open points
-- In-memory only: no persistence, no UI binding (#49), no MCP. The core shows the state read-only at `GET /v0/identity` (I10) only when a caller passes an `IdentitySource`; the command line has none.
+- In-memory only: no persistence, no login or write UI (#49), no MCP. The core shows the state read-only at `GET /v0/identity` (I10) and in the read-only IDENTITY tab of the COMMAND DECK (#275, docs/COMMAND_DECK.md) only when a caller passes an `IdentitySource`; the command line has none.
 - `ClassPlan` is operator configuration. The repo ships no band or class table.
 - Fencing works only where the executing side checks the token. Adapters and nodes are not wired yet.
 - `check_identity()` is called only by the rig command service (I9), and that service never keys. No path that keys calls it:
