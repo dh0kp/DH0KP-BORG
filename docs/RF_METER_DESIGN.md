@@ -155,7 +155,12 @@ The `claimed_for_191` field says whether the pool holds a claim by #191. In stoc
 | Through-line loss at 0.5 dB IL (#191 target) | about 1.1 W as heat in the module | about 11 W |
 
 - **Worst cases.** The REV branch sees the same as the FWD branch at total reflection: an open or shorted output, or a missing load. At the top of the VHF module, 200 MHz, the coupling rises to about 27 dB (DA), so everything coupled is about 3 dB higher. The pad and termination resistors must carry the 100 W column before any 100 W rating is considered.
-- **Maximum input power per path.** Only the rating document limits it (`borg.rfmeter.rating`). Today that is the 10 W design example for 144–146 MHz with duty and temperature limits, status `design`. The HF and UHF modules have no rating file yet, so `check_rating()` denies every reading on them ("no entry").
+- **Maximum input power per path.** Only the rating document limits it (`borg.rfmeter.rating`). All three files are status `design`: stage A design assumptions, not measurements. `design` is the format's "verified: false"; `allowed()` and `check_rating()` then always say `measured` false, with a reason.
+  - **VHF:** the 10 W design example for 144–146 MHz (`vhf-module.rating.example.json`).
+  - **HF:** `hf-module.rating.design.json`, one entry pair per #191 band from 160 m to 10 m, band edges from `_BANDS`. CW, FM and DATA 10 W at duty 0.5 over 600 s; SSB and AM 5 W average, 10 W PEP. With the flat 30 dB coupler and the 10 dB pad, 10 W gives 0 dBm, the top of the detector window.
+  - **UHF:** `uhf-module.rating.design.json`, 70 cm (420–450 MHz) only. At 450 MHz the coupling is 29.7 dB (DA), so 10 W would put +0.3 dBm on the detector, above the window. The limit is therefore 9 W (CW, FM, DATA) and 4.5 W average with 9 W PEP (SSB, AM).
+  - **Both:** −10 to 50 °C with derating above 35 °C, taken over from the VHF example as DA. 0.1 W, the lower end of the design range, stays inside the window on every band.
+  - **Outside the rated bands** (between amateur bands, 1.25 m, the HF/VHF and VHF/UHF transitions) `check_rating()` still denies ("no rating entry covers this frequency"). Readings above the limit or within the ±10 % uncertainty of it are flagged, never acted on. `tests/test_rfmeter_design_ratings.py` checks the files, the band edges against `_BANDS`, the detector window and these cases with synthetic readings only.
 - **Supply.** The base unit is assumed to run from USB 5 V (DA), with no mains in the meter. The supply current of the detectors, the ADC and the MCU is still to be taken from the data sheets and the board QA. The module receives only low-voltage DC.
 
 ### Overload behaviour
@@ -188,7 +193,7 @@ The `claimed_for_191` field says whether the pool holds a claim by #191. In stoc
 ## Open (next steps)
 
 - Bench evidence B/C per module after a separate lab release.
-- Rating files for HF and UHF, still `design`.
+- Measured rating files per module (status `measured` with evidence) once the B/C bench evidence exists; until then all ratings stay `design`.
 - The detector choice after the data sheet check.
 - Pool claims in #144 for the MCU and the connectors.
 - Gap reports for the missing parts in #39.
