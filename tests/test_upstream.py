@@ -27,6 +27,13 @@ APPROVED = {
     "evidence": [{"kind": "licence", "ref": "LICENSE at v1.2.3"},
                  {"kind": "simulation", "ref": "tests/test_example.py"}],
 }
+# #46: evaluated on the licence files and notices at the latest upstream tag (docs/UPSTREAM.md)
+EVALUATED = {
+    "wavelog-wavelog": "MIT", "w1hkj-fldigi": "GPL-3.0-or-later", "jgaeddert-liquid-dsp": "MIT",
+    "pothosware-soapysdr": "BSL-1.0", "gnuradio-gnuradio": "GPL-3.0-or-later",
+    "drowe67-codec2": "LGPL-2.1-only", "f4exb-sdrangel": "GPL-3.0-or-later",
+    "scikit-rf-scikit-rf": "BSD-3-Clause",
+}
 
 
 class UpstreamRegistryTests(unittest.TestCase):
@@ -57,6 +64,17 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertEqual(e["ci_package"]["version"], e["pinned_version"])
                     self.assertIs(e["license"]["verified"], True)
                     self.assertEqual(e["integration"], "api-cli")
+                    continue
+                if e["id"] in EVALUATED:          # #46: licence verified at the latest tag, not pinned
+                    self.assertEqual(e["status"], "evaluated")
+                    self.assertFalse(up.may_integrate(e))           # evaluated is below the reuse gate
+                    self.assertIs(e["license"]["verified"], True)
+                    self.assertEqual(e["license"]["spdx_detected"], EVALUATED[e["id"]])
+                    self.assertEqual(e["license"]["gpl3_compatible"], "compatible")
+                    self.assertEqual({x["kind"] for x in e["evidence"]}, {"licence"})
+                    self.assertIsNone(e["pinned_version"])
+                    self.assertRegex(e["license"]["source"], r"commit [0-9a-f]{40}")
+                    self.assertRegex(e["license"]["source"], r"sha256 [0-9a-f]{64}")
                     continue
                 self.assertEqual(e["status"], "discovered")
                 self.assertFalse(up.may_integrate(e))

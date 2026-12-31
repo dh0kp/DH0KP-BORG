@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-31, **40 of 45 entries are `discovered`.** Five are `approved-for-simulation`, none is `evaluated`:
+As of 2026-12-31, **32 of 45 entries are `discovered`.** Eight are `evaluated` (see [Evaluated entries](#evaluated-entries)) and five are `approved-for-simulation`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -44,6 +44,28 @@ The decision is made per entry at `evaluated`. `borg.upstream` checks two things
 - **AGPL-3.0** (openwebrx, rigcontrol, SHACK-SERVER): combinable with GPL-3.0, but brings network obligations.
 - **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR, nanovna-saver): read the licence files first.
 
+## Evaluated entries
+Eight entries were moved to `evaluated` on 2026-12-31 (#46). For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
+
+**Choice.** The entries closest to current work: the logbook (Wavelog, #31), RX and CW decoding (fldigi as the CW reference in docs/CW_RX.md, SDRangel's RX decoders, Codec 2), the RX/IQ chain of PoC 4 (liquid-dsp, SoapySDR, GNU Radio) and the RF METER in the command deck (scikit-rf, #191/#39). Astro (`withastro-astro`) and the four ASR/TTS entries (#277) were left as they are: ADR-0020 and ADR-0021 tie their move to `evaluated` to the PR that pins the version and adds the PoC. UV-5R/CHIRP and the ESP32 toolchain are already `approved-for-simulation`.
+
+| id | tag (commit) | licence | integration | note |
+|----|--------------|---------|-------------|------|
+| `wavelog-wavelog` | 3.2.8 (`5db32e87`) | MIT | local-service | bundles Apache-2.0 (`Adif_parser.php`) and GPL-2.0-or-later (php-gettext) parts; PoC 2 uses its ADIF exports as data only |
+| `w1hkj-fldigi` | v4.1.23 (`61b97f41`) | GPL-3.0-or-later | api-cli | the GitHub repository is a stale SourceForge mirror (newest tag from 2022); a newer SourceForge release needs a new check |
+| `jgaeddert-liquid-dsp` | v1.8.4 (`edae350e`) | MIT | plugin-library | |
+| `pothosware-soapysdr` | soapy-sdr-0.9.0 (`8b0970de`) | BSL-1.0 | plugin-library | no GitHub releases; device modules have their own licences |
+| `gnuradio-gnuradio` | v3.10.12.0 (`ec7a3239`) | GPL-3.0-or-later | plugin-library | |
+| `drowe67-codec2` | 2.0.0 (`19e36bad`) | LGPL-2.1-only | plugin-library | notices say "version 2.1" without "or later"; compatible through LGPL-2.1 section 3. 2.0.0 drops the legacy FreeDV voice modes (last in 1.3.0) |
+| `f4exb-sdrangel` | v8.4.0 (`6a000a30`) | GPL-3.0-or-later | local-service | headless server with REST API on loopback, RX only; bundled parts have their own licence files |
+| `scikit-rf-scikit-rf` | v2.3.0 (`2f5be6c4`) | BSD-3-Clause | plugin-library | |
+
+All eight are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
+
+**Checked, not promoted.** Two further candidates stay `discovered`; the findings are in their notes:
+- **`w1hkj-flrig`** (tag v2.0.00, `915d98c5`): COPYING is the GPL-2.0 text, but `src/main.cxx` says GPL version 3 or later. The licence file and the notice disagree.
+- **`meshtastic-firmware`** (release v2.7.26.54e0d8d, `54e0d8d0`): LICENSE is the GPL-3.0 text, but README.md and `src/main.cpp` carry no notice, so `-only` or `-or-later` cannot be named.
+
 ## First PoCs (priority)
 Nothing is installed on the shared host. A PoC that needs an upstream package installs it only in the hosted CI. Locally, its tests are skipped when the package is missing.
 
@@ -78,17 +100,17 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `bruceperens-rigcontrol` | remote | AGPL-3.0 | – | #2, #9, #23, #24 |
 | `cgraf63-shack-server` | remote | AGPL-3.0 | manual | #2, #9, #23, #24 |
 | `dd5ht-awesome-hamradio` | discovery-seed | CC0-1.0 | – | #46 |
-| `drowe67-codec2` | digital-voice | LGPL-2.1 | 1.3.0 | #9, #20 |
+| `drowe67-codec2` | digital-voice | LGPL-2.1 (verified: LGPL-2.1-only) | 2.0.0 | #9, #20 |
 | `dslotter-hampi` | discovery-seed | GPL-3.0 | 3.0 | #46 |
 | `ebook2cw` | academy | – | – | #52, #46 |
 | `espeak-ng-espeak-ng` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | 1.52.0 | #277, #20, #46 |
-| `f4exb-sdrangel` | sdr-ui | GPL-3.0 | v8.4.0 | #2, #11, #15 |
+| `f4exb-sdrangel` | sdr-ui | GPL-3.0 (verified: GPL-3.0-or-later) | v8.4.0 | #2, #11, #15 |
 | `freedv-freedv-gui` | digital-voice | NOASSERTION | v3.0.0 | #9, #20 |
 | `ggml-org-whisper.cpp` | speech | MIT (read: MIT, see ADR-0021) | v1.9.6 | #277, #20, #46 |
-| `gnuradio-gnuradio` | sdr-dsp | GPL-3.0 | v3.10.12.0 | #10, #11, #15 |
+| `gnuradio-gnuradio` | sdr-dsp | GPL-3.0 (verified: GPL-3.0-or-later) | v3.10.12.0 | #10, #11, #15 |
 | `hamlib-hamlib` | cat-rotor | NOASSERTION (verified: LGPL-2.1-or-later AND GPL-2.0-or-later) | 4.7.2 | #2, #7, #8, #14 |
 | `jbdubbs-rig-control-web` | remote | NOASSERTION | v1.6.0 | #2, #9, #23, #24 |
-| `jgaeddert-liquid-dsp` | sdr-dsp | MIT | v1.8.4 | #10, #11, #15 |
+| `jgaeddert-liquid-dsp` | sdr-dsp | MIT (verified: MIT) | v1.8.4 | #10, #11, #15 |
 | `jketterl-openwebrx` | sdr-ui | AGPL-3.0 | – | #2, #11, #15 |
 | `js8call` | digital-modes | – | – | #9, #19 |
 | `kj7lnw-xnec2c` | antenna-satellite | GPL-3.0 | – | #8, #14, #15 |
@@ -97,20 +119,20 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `lora-aprs` | lora | – | – | #4, #22, #15 |
 | `m0nka-mchf` | open-trx | GPL-3.0 | – | #10, #11, #15 |
 | `m17-project` | digital-voice | – | – | #9, #20 |
-| `meshtastic-firmware` | lora | GPL-3.0 | v2.7.26.54e0d8d | #4, #22, #15 |
+| `meshtastic-firmware` | lora | GPL-3.0 (read: version unclear, see notes) | v2.7.26.54e0d8d | #4, #22, #15 |
 | `michaelrcolton-psdr` | open-trx | NOASSERTION | – | #10, #11, #15 |
 | `morse-runner` | academy | – | – | #52, #46 |
 | `nanovna-saver-nanovna-saver` | measurement | – | v0.7.3 | #15, #39 |
 | `ohf-voice-piper1-gpl` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | v1.9.3 | #277, #20, #46 |
-| `pothosware-soapysdr` | sdr-dsp | BSL-1.0 | – | #10, #11, #15 |
+| `pothosware-soapysdr` | sdr-dsp | BSL-1.0 (verified: BSL-1.0) | soapy-sdr-0.9.0 (tag) | #10, #11, #15 |
 | `pyvisa-pyvisa` | measurement | MIT | 1.16.2 | #15, #39 |
 | `qlog` | log-contest | – | – | #31, #18 |
 | `rufzxp` | academy | – | – | #52, #46 |
 | `satdump-satdump` | antenna-satellite | GPL-3.0 | 1.2.2 | #8, #14, #15 |
-| `scikit-rf-scikit-rf` | measurement | BSD-3-Clause | v2.3.0 | #15, #39 |
-| `w1hkj-fldigi` | digital-modes | GPL-3.0 | – | #9, #19 |
-| `w1hkj-flrig` | cat-rotor | GPL-2.0 | – | #2, #7 |
-| `wavelog-wavelog` | log-contest | MIT | 3.2.7 | #31, #18 |
+| `scikit-rf-scikit-rf` | measurement | BSD-3-Clause (verified: BSD-3-Clause) | v2.3.0 | #15, #39 |
+| `w1hkj-fldigi` | digital-modes | GPL-3.0 (verified: GPL-3.0-or-later) | v4.1.23 (tag) | #9, #19 |
+| `w1hkj-flrig` | cat-rotor | GPL-2.0 (read: unclear, see notes) | v2.0.00 (tag) | #2, #7 |
+| `wavelog-wavelog` | log-contest | MIT (verified: MIT) | 3.2.8 | #31, #18 |
 | `wb2osz-direwolf` | packet-aprs | GPL-2.0 (verified: GPL-2.0-or-later) | 1.8.1 | #9, #23 |
 | `withastro-astro` | website | NOASSERTION (read: MIT, see ADR-0020) | astro@7.5.5 | #25 |
 | `wsjt-x` | digital-modes | – | – | #9, #19 |

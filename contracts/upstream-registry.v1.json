@@ -197,24 +197,30 @@
     9,
     20
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/drowe67/codec2",
    "listed_as": "https://github.com/drowe67/codec2",
    "license": {
-    "spdx_detected": "LGPL-2.1",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "LGPL-2.1-only",
+    "source": "COPYING sha256 9ebb6f82b7380a62ac74c5f0322c88e6744dedf2ebe1f54d6f088282b39844bf and the notices in src/codec2.c, src/freedv_api.c, src/c2dec.c, README.md at the latest upstream tag 2.0.0 (tag object 00df36cdf4fd82416b0f4cc5636ea41749c1d951, commit 19e36bad2a6c5d5bff2e27825ca99d23303f76a8), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "main",
-    "last_push": "2026-12-23",
-    "latest_release": "1.3.0",
+    "last_push": "2026-12-31",
+    "latest_release": "2.0.0",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/drowe67/codec2/blob/19e36bad2a6c5d5bff2e27825ca99d23303f76a8/COPYING https://github.com/drowe67/codec2/blob/19e36bad2a6c5d5bff2e27825ca99d23303f76a8/src/codec2.c https://github.com/drowe67/codec2/blob/19e36bad2a6c5d5bff2e27825ca99d23303f76a8/src/freedv_api.c https://github.com/drowe67/codec2/blob/19e36bad2a6c5d5bff2e27825ca99d23303f76a8/src/c2dec.c https://github.com/drowe67/codec2/blob/19e36bad2a6c5d5bff2e27825ca99d23303f76a8/README.md (tag 2.0.0 (tag object 00df36cdf4fd82416b0f4cc5636ea41749c1d951, commit 19e36bad2a6c5d5bff2e27825ca99d23303f76a8)). COPYING is the LGPL-2.1 text; src/codec2.c, src/freedv_api.c and src/c2dec.c say 'under the terms of the GNU Lesser General Public License version 2.1, as published by the Free Software Foundation' with no 'or later', so LGPL-2.1-only. README.md says the source code is LGPL 2.1 and doc/codec2.pdf is CC BY 4.0. LGPL-2.1-only is not on the GPL-2.0-only/GPL-1.0-only list; LGPL-2.1 section 3 allows applying the GNU GPL version 2 or any later version instead, so it is compatible with GPL-3.0-or-later."
+    }
+   ],
+   "notes": "Digital voice (#9, #20). Integration path plugin-library: libcodec2 in a separate RX-only worker, or its c2dec program on files. Release 2.0.0 (2026-12-31) holds the speech codec and the FreeDV HF data modes only; per its README, 1.3.0 is the final release with the legacy FreeDV voice modes, which a FreeDV RX path would need. evaluated (#46) on the licence read at 2.0.0; no pinned_version. Pinning 1.3.0 needs the licence checked at that tag."
   },
   {
    "id": "dslotter-hampi",
@@ -365,14 +371,14 @@
     11,
     15
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/f4exb/sdrangel",
    "listed_as": "https://github.com/f4exb/sdrangel",
    "license": {
-    "spdx_detected": "GPL-3.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "LICENSE sha256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986 and the notices in sdrbase/dsp/dspengine.cpp, plugins/channelrx/demodft8/ft8demod.cpp at the latest upstream tag v8.4.0 (lightweight tag, commit 6a000a303716187c285c4c44edac8a82e9e03246), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -381,8 +387,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "local-service",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/f4exb/sdrangel/blob/6a000a303716187c285c4c44edac8a82e9e03246/LICENSE https://github.com/f4exb/sdrangel/blob/6a000a303716187c285c4c44edac8a82e9e03246/sdrbase/dsp/dspengine.cpp https://github.com/f4exb/sdrangel/blob/6a000a303716187c285c4c44edac8a82e9e03246/plugins/channelrx/demodft8/ft8demod.cpp (tag v8.4.0 (lightweight tag, commit 6a000a303716187c285c4c44edac8a82e9e03246)). LICENSE is the GPL-3.0 text; sdrbase/dsp/dspengine.cpp and plugins/channelrx/demodft8/ft8demod.cpp say 'as version 3 of the License, or (at your option) any later version', so GPL-3.0-or-later. Bundled parts with their own licence files at the tag: wdsp/COPYING, plugins/feature/denoiser/vst3/LICENSE.txt, plugins/feature/map/msfsassetconverter/LICENSE.md, plugins/feature/messagecenter/icons/LICENSE; spdx_detected names the project licence only."
+    }
+   ],
+   "notes": "SDR receiver with RX demodulator and decoder plugins (FT8, M17 and others; #2, #11, #15). Integration path local-service: run headless (sdrangelsrv) as a separate local service and talk to its REST API on loopback, RX only; never linked or copied. evaluated (#46) on the licence read at tag v8.4.0 (released 2026-12-24); no pinned_version. Nothing was cloned, built or run."
   },
   {
    "id": "freedv-freedv-gui",
@@ -450,14 +462,14 @@
     11,
     15
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/gnuradio/gnuradio",
    "listed_as": "https://github.com/gnuradio/gnuradio",
    "license": {
-    "spdx_detected": "GPL-3.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "COPYING sha256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 and the notices in gnuradio-runtime/lib/top_block.cc, gr-analog/lib/quadrature_demod_cf_impl.cc at the latest upstream tag v3.10.12.0 (tag object 522b220f24cbf0df9789a2d8eff57ee3d3f58f52, commit ec7a3239645162ffea1925e6f1e6e62bf1349d03), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "main",
@@ -466,8 +478,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/gnuradio/gnuradio/blob/ec7a3239645162ffea1925e6f1e6e62bf1349d03/COPYING https://github.com/gnuradio/gnuradio/blob/ec7a3239645162ffea1925e6f1e6e62bf1349d03/gnuradio-runtime/lib/top_block.cc https://github.com/gnuradio/gnuradio/blob/ec7a3239645162ffea1925e6f1e6e62bf1349d03/gr-analog/lib/quadrature_demod_cf_impl.cc (tag v3.10.12.0 (tag object 522b220f24cbf0df9789a2d8eff57ee3d3f58f52, commit ec7a3239645162ffea1925e6f1e6e62bf1349d03)). COPYING is the GPL-3.0 text (byte-identical to fldigi's COPYING); gnuradio-runtime/lib/top_block.cc and gr-analog/lib/quadrature_demod_cf_impl.cc say 'SPDX-License-Identifier: GPL-3.0-or-later'."
+    }
+   ],
+   "notes": "RX DSP framework (#10, #11, #15). Integration path plugin-library: flowgraphs in a separate RX-only worker process on recorded or synthetic IQ. Latest release v3.10.12.0 (2025-02-20); the newer tag v3.11.0.0git is a development marker, not a release. evaluated (#46); no pinned_version. Nothing was cloned, built or run."
   },
   {
    "id": "hamlib-hamlib",
@@ -556,14 +574,14 @@
     11,
     15
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/jgaeddert/liquid-dsp",
    "listed_as": "https://github.com/jgaeddert/liquid-dsp",
    "license": {
     "spdx_detected": "MIT",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "source": "LICENSE sha256 4703dbad8f2ceb93f4da7bd3b48f6100e9ac01db46cf0ff1bdca6f4f031b99d8 and the notices in include/liquid.h, src/filter/src/firfilt.proto.c at the latest upstream tag v1.8.4 (tag object 33293d8f6424d2fb05ba39de42c09e859b465caa, commit edae350e2973d706620608c7aeee7a91ca792219), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -572,8 +590,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/jgaeddert/liquid-dsp/blob/edae350e2973d706620608c7aeee7a91ca792219/LICENSE https://github.com/jgaeddert/liquid-dsp/blob/edae350e2973d706620608c7aeee7a91ca792219/include/liquid.h https://github.com/jgaeddert/liquid-dsp/blob/edae350e2973d706620608c7aeee7a91ca792219/src/filter/src/firfilt.proto.c (tag v1.8.4 (tag object 33293d8f6424d2fb05ba39de42c09e859b465caa, commit edae350e2973d706620608c7aeee7a91ca792219)). LICENSE is the MIT text (Copyright 2007 - 2026 Joseph Gaeddert); the headers of include/liquid.h and src/filter/src/firfilt.proto.c carry the same MIT permission notice. MIT is compatible with GPL-3.0-or-later."
+    }
+   ],
+   "notes": "PoC 4 (#10, #11, #15): DSP library for the RX/IQ chain, used in a separate worker on synthetic data. evaluated (#46) on the licence read at tag v1.8.4 (released 2026-12-02); no pinned_version. Nothing was cloned, built or run."
   },
   {
    "id": "jketterl-openwebrx",
@@ -813,7 +837,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "Licence read on 2026-12-31 via the GitHub API at the latest release v2.7.26.54e0d8d (lightweight tag, commit 54e0d8d0ab2ff56b3a9ce967e53f79e49af560fb; newer v2.8.4.* tags are prereleases): LICENSE (sha256 0ae0485a5bd37a63e63603596417e4eb0e653334fa6c7f932ca3a0e85d4af227) is the GPL-3.0 text, but neither README.md nor src/main.cpp carries a licence notice, so the files read do not say whether 'or later' applies, and the project uses a CLA. GPL-3.0 is compatible either way, but the flat SPDX id (-only or -or-later) cannot be named from this evidence, so the entry stays discovered (#46). No integration path is chosen yet: BORG's ESP32 node has its own firmware, and Meshtastic firmware on a device transmits (LoRa), which needs its own gate. Next: find a project-level statement on the GPL version (or SPDX headers) at the tag."
   },
   {
    "id": "michaelrcolton-psdr",
@@ -930,24 +955,30 @@
     11,
     15
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/pothosware/SoapySDR",
    "listed_as": "https://github.com/pothosware/SoapySDR",
    "license": {
     "spdx_detected": "BSL-1.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "source": "LICENSE_1_0.txt sha256 c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566 and the notices in lib/Device.cpp, include/SoapySDR/Device.hpp at the latest upstream tag soapy-sdr-0.9.0 (lightweight tag, commit 8b0970debaec4cb206ba76d0a2ef986feaf39534), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
     "last_push": "2026-12-23",
-    "latest_release": null,
+    "latest_release": "soapy-sdr-0.9.0 (tag, no GitHub release)",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/pothosware/SoapySDR/blob/8b0970debaec4cb206ba76d0a2ef986feaf39534/LICENSE_1_0.txt https://github.com/pothosware/SoapySDR/blob/8b0970debaec4cb206ba76d0a2ef986feaf39534/lib/Device.cpp https://github.com/pothosware/SoapySDR/blob/8b0970debaec4cb206ba76d0a2ef986feaf39534/include/SoapySDR/Device.hpp (tag soapy-sdr-0.9.0 (lightweight tag, commit 8b0970debaec4cb206ba76d0a2ef986feaf39534)). LICENSE_1_0.txt is the Boost Software License 1.0 text; lib/Device.cpp and include/SoapySDR/Device.hpp say 'SPDX-License-Identifier: BSL-1.0'. BSL-1.0 is compatible with GPL-3.0-or-later (FSF licence list). SoapySDR device modules are separate projects with their own licences and are not covered by this entry."
+    }
+   ],
+   "notes": "PoC 4 (#10, #11, #15): vendor-neutral SDR device API; borg.iq is the file-based groundwork for it (docs/ADAPTERS.md). Integration path plugin-library, in a separate RX-only worker. The repository has no GitHub releases; soapy-sdr-0.9.0 is its newest tag (commit dated 2026-10-10). evaluated (#46); no pinned_version. Nothing was cloned, built or run; no SDR hardware is touched."
   },
   {
    "id": "pyvisa-pyvisa",
@@ -1056,14 +1087,14 @@
     15,
     39
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/scikit-rf/scikit-rf",
    "listed_as": "https://github.com/scikit-rf/scikit-rf",
    "license": {
     "spdx_detected": "BSD-3-Clause",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "source": "LICENSE.txt sha256 299e52a519304ca8d51105cdc3d404c221d74e29f885555e06ab998868322025 and the notices in pyproject.toml at the latest upstream tag v2.3.0 (lightweight tag, commit 2f5be6c417c571c25c98d7fb3490e36059af9cbe), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -1072,8 +1103,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "plugin-library",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/scikit-rf/scikit-rf/blob/2f5be6c417c571c25c98d7fb3490e36059af9cbe/LICENSE.txt https://github.com/scikit-rf/scikit-rf/blob/2f5be6c417c571c25c98d7fb3490e36059af9cbe/pyproject.toml (tag v2.3.0 (lightweight tag, commit 2f5be6c417c571c25c98d7fb3490e36059af9cbe)). LICENSE.txt is the BSD 3-clause text (Copyright 2010 Alexander Arsenovic, 2020 scikit-rf Developers); pyproject.toml points to LICENSE.txt and has the classifier 'License :: OSI Approved :: BSD License'. skrf/network.py carries no licence header of its own. BSD-3-Clause is compatible with GPL-3.0-or-later."
+    }
+   ],
+   "notes": "Measurement (#15, #39) and the RF METER work in the command deck (#191): Touchstone/S-parameter analysis offline on measured files. Integration path plugin-library: imported as a Python library in a separate virtual environment, never system-wide. evaluated (#46) on the licence read at tag v2.3.0 (released 2026-12-01); no pinned_version. Nothing was installed or run."
   },
   {
    "id": "w1hkj-fldigi",
@@ -1083,24 +1120,30 @@
     9,
     19
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/w1hkj/fldigi",
    "listed_as": "https://github.com/w1hkj/fldigi",
    "license": {
-    "spdx_detected": "GPL-3.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "COPYING sha256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 and the notices in src/main.cxx, src/cw_rtty/cw.cxx at the latest upstream tag v4.1.23 (lightweight tag, commit 61b97f4133c488063f3de1795c894d22d5032e8a), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
     "last_push": "2023-06-29",
-    "latest_release": null,
+    "latest_release": "v4.1.23 (tag, no GitHub release)",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/w1hkj/fldigi/blob/61b97f4133c488063f3de1795c894d22d5032e8a/COPYING https://github.com/w1hkj/fldigi/blob/61b97f4133c488063f3de1795c894d22d5032e8a/src/main.cxx https://github.com/w1hkj/fldigi/blob/61b97f4133c488063f3de1795c894d22d5032e8a/src/cw_rtty/cw.cxx (tag v4.1.23 (lightweight tag, commit 61b97f4133c488063f3de1795c894d22d5032e8a)). COPYING is the GPL-3.0 text; src/main.cxx and src/cw_rtty/cw.cxx (the CW decoder) say 'either version 3 of the License, or (at your option) any later version', so GPL-3.0-or-later, BORG's own licence."
+    }
+   ],
+   "notes": "Reference candidate for real CW decoding (docs/CW_RX.md, #20, #9, #19). Integration path api-cli: run fldigi as a separate program (for example on WAV files, or through its XML-RPC interface on loopback), never linked or copied. Caveat: the GitHub repository describes itself as '[SF mirror]'; its newest tag is v4.1.23 (commit dated 2022-06-23, last push 2023-06-29, no GitHub releases), while current fldigi releases are published on SourceForge. The licence is verified at the mirror's newest tag only. evaluated (#46); no pinned_version. Pinning a newer SourceForge release needs the licence checked again at that release."
   },
   {
    "id": "w1hkj-flrig",
@@ -1127,7 +1170,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "Licence read on 2026-12-31 via the GitHub API at the newest tag v2.0.00 (lightweight tag, commit 915d98c5781fc8a39b37699a23d63bea4a235451; the repository is a SourceForge mirror, no GitHub releases, last push 2023-05-15): COPYING (sha256 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4) is the GPL-2.0 text, but src/main.cxx (sha256 dfa963f525746c7c75c7cda021bb5fdda166a1b0c4d6abf4afc9feefbfadf0ba) says 'either version 3 of the License, or (at your option) any later version'. The licence file and the source notice disagree, so the licence is unclear and the entry stays discovered (#46). Next: check the notices of the other source files and the current SourceForge release before a decision."
   },
   {
    "id": "wavelog-wavelog",
@@ -1137,24 +1181,30 @@
     31,
     18
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/wavelog/wavelog",
    "listed_as": "https://github.com/wavelog/wavelog",
    "license": {
     "spdx_detected": "MIT",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "source": "LICENSE sha256 ab149f87cf6c8d7093b4c6df281e5a2e5ffcbd1675576a74838ba1c6d245ca4e and the notices in system/core/CodeIgniter.php, application/libraries/Adif_parser.php, application/hooks/gettext/vendor/php-gettext/gettext.php at the latest upstream tag 3.2.8 (tag object 0e8c03d4bc599f5077465d0c7f6db5ee245620a7, commit 5db32e8740072f2c8dce92d3c18b202fe9712364), read via the GitHub API on 2026-12-31",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
-    "last_push": "2026-12-25",
-    "latest_release": "3.2.7",
+    "last_push": "2026-12-31",
+    "latest_release": "3.2.8",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "local-service",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/wavelog/wavelog/blob/5db32e8740072f2c8dce92d3c18b202fe9712364/LICENSE https://github.com/wavelog/wavelog/blob/5db32e8740072f2c8dce92d3c18b202fe9712364/system/core/CodeIgniter.php https://github.com/wavelog/wavelog/blob/5db32e8740072f2c8dce92d3c18b202fe9712364/application/libraries/Adif_parser.php https://github.com/wavelog/wavelog/blob/5db32e8740072f2c8dce92d3c18b202fe9712364/application/hooks/gettext/vendor/php-gettext/gettext.php (tag 3.2.8 (tag object 0e8c03d4bc599f5077465d0c7f6db5ee245620a7, commit 5db32e8740072f2c8dce92d3c18b202fe9712364)). LICENSE is the MIT text (Copyright 2019 Peter Goodhall, 2024 DF2ET, DJ7NT, HB9HIL, LA8AJA). The bundled CodeIgniter core says '@license MIT'. Bundled parts keep their own terms: application/libraries/Adif_parser.php is Apache-2.0 (Copyright 2011 Jason Harris KJ4IWX), application/hooks/gettext/vendor/php-gettext is GPL-2.0-or-later (COPYING is the GPL-2.0 text, sha256 204d8eff92f95aac4df6c8122bc1505f468f3a901e5a4cc08940e0ede1938994; gettext.php says 'either version 2 of the License, or (at your option) any later version'), and the tree has further licence files under install/includes/gettext, assets/fontawesome, assets/fonts/TwemojiCountryFlags, src/Label/vendor, src/StaticMap and src/jwt. MIT, Apache-2.0 and GPL-2.0-or-later are each compatible with GPL-3.0-or-later. spdx_detected names the project licence only."
+    }
+   ],
+   "notes": "Logbook (#31, #18): PoC 2 uses Wavelog ADIF exports as fixtures, data only, no code import. Integration path local-service: Wavelog is a PHP web application; if BORG ever talks to it, it does so as a separate local service over its HTTP API or ADIF files, never by copying code. evaluated (#46) on the licence read at tag 3.2.8 (released 2026-12-31); no pinned_version yet (not needed for evaluated). Nothing was cloned, installed or run. Moving on needs a pinned version and simulation evidence."
   },
   {
    "id": "wb2osz-direwolf",
