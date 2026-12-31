@@ -47,6 +47,30 @@ A result is `uncertain` in any of these cases:
 
 It is scalar only: no phase and no complex impedance. Synthetic sweeps are no acceptance value.
 
+## Power ratings
+
+`borg.rfmeter.rating` v1 (`contracts/rf-rating.v1.schema.json`, example `hardware/rfmeter/vhf-module.rating.example.json`) states how much power a meter module may carry. A document names the `module`, a `status` and a list of `entries`. Each entry covers one frequency range (`f_min_hz` < `f_max_hz`, both ends inclusive) and a set of `modes` (`CW`, `SSB`, `AM`, `FM`, `DATA`). It gives:
+
+- `max_w`: continuous or average power limit;
+- `max_pep_w` (optional): peak envelope power limit, at least `max_w`;
+- `duty`: the highest on-time fraction `max` (0 < max ≤ 1) over `period_s`;
+- `temp_c`: the rated ambient range `min` to `max` in °C;
+- `derating` (optional): above `knee_c` the limit falls by `w_per_c` watts per °C. The PEP limit falls by the same factor.
+
+Entries that overlap in frequency and share a mode are rejected, so a lookup never has to guess. `status` is `design` (design targets) or `measured`; `measured` needs an `evidence` string naming the bench measurement. The example is `design`: its values for 144–146 MHz in the 10 W class are targets, not measurements.
+
+`borg.rfmeter.ratings.check(doc)` lists problems. `load(path)` reads a file fail-safe, like the calibration file: anything malformed gives no entries. `allowed(rating, freq_hz=, mode=, power_w=, pep_w=, duty=, temp_c=)` is deny-by-default. It returns `ok`, `reasons`, `limit_w` (the derated average limit, or `None`), `status` and `measured`. It denies in these cases:
+
+- no valid rating;
+- a frequency or mode without an entry;
+- non-finite or negative inputs, or `pep_w` below `power_w`;
+- a temperature outside the range;
+- no temperature where a derating applies;
+- no duty cycle where `duty.max` is below 1;
+- power, PEP or duty above the limit.
+
+Without a derating, a missing temperature is allowed with a warning reason. With a `design` rating, `ok` can be true, but `measured` is false and a reason says the rating is not measured. `measured` is true only for an allowed request against a `measured` rating. No result is a physical acceptance: the module checks form and arithmetic, not the hardware.
+
 ## Limits
 - The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".
 - The calibrated range is `p_min_w` ≤ P < `p_max_w` in both functions; a reading at `p_max_w` may already be clipping.

@@ -1,0 +1,28 @@
+{
+  "format": "borg.rfmeter.rating",
+  "version": "1",
+  "module": "borg-rfmeter-vhf-example",
+  "status": "design",
+  "note": "Example only. All values are design targets for a 10 W class VHF coupler module, not measurements. No bench evidence exists; a measured rating needs its own file with status measured and evidence.",
+  "entries": [
+    {
+      "f_min_hz": 144000000,
+      "f_max_hz": 146000000,
+      "modes": ["CW", "FM", "DATA"],
+      "max_w": 10,
+      "duty": {"max": 0.5, "period_s": 600},
+      "temp_c": {"min": -10, "max": 50},
+      "derating": {"knee_c": 35, "w_per_c": 0.2}
+    },
+    {
+      "f_min_hz": 144000000,
+      "f_max_hz": 146000000,
+      "modes": ["SSB", "AM"],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {"max": 1, "period_s": 600},
+      "temp_c": {"min": -10, "max": 50},
+      "derating": {"knee_c": 35, "w_per_c": 0.1}
+    }
+  ]
+}
