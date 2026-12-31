@@ -5,14 +5,21 @@
 
     python3 tools/build_site.py --out DIR                    # approved pages only
     python3 tools/build_site.py --out DIR --include-pending  # local preview, bannered
+    python3 tools/build_site.py --hash SOURCE                # sha256 for a release
 
 Builds only pages listed in ``site/manifest.json`` with ``"release": "approved"``.
+An approved entry records the sha256 of the released source bytes; a source
+that no longer matches is not built (exit 3) until it is released again.
 Every source and every output file then goes through the public gate
 (``borg.publicgate``); on any finding the output is deleted.
 Exit 0: built. 1: gate findings, nothing left at DIR. 2: invalid manifest,
-missing source or an unusable DIR. Publishes nothing, deploys nothing.
+missing source or an unusable DIR. 3: an approved source changed since its
+release, nothing left at DIR. Publishes nothing, deploys nothing; ``--hash``
+only prints and never edits the manifest.
 """
 import argparse
+import datetime
+import hashlib
 import html
 import json
 import os
@@ -30,6 +37,7 @@ from borg import publicgate  # noqa: E402
 MANIFEST = "site/manifest.json"
 RELEASES = ("pending", "approved")
 PAGE_KEYS = {"source", "title", "release"}
+RELEASE_KEYS = {"sha256", "approved_on", "approved_by"}  # required with "approved"
 MARKER = ".borg-site"
 CSS_NAME = "style.css"
 SITE_NAME = "DH0KP-BORG"
@@ -38,10 +46,19 @@ MOTTO = "Assimilate. Don't replace. / Mach flott den Schrott."
 REPO_URL = "https://github.com/dh0kp/DH0KP-BORG"
 CC_BY_SA_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 BANNER = "PREVIEW \u2014 not released"
+CHANGED_NOTE = "source changed since release \u2014 needs a new release"
 
 
 class BuildError(Exception):
     """Invalid manifest, missing source or unusable output directory (exit 2)."""
+
+
+class ReleaseError(Exception):
+    """An approved source no longer matches its released sha256 (exit 3)."""
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 # ---------------------------------------------------------------- manifest
@@ -69,10 +86,14 @@ def validate_manifest(doc, root):
         if not isinstance(p, dict):
             problems.append(f"{where}: not an object")
             continue
-        if set(p) != PAGE_KEYS:
-            problems.append(f"{where}: keys must be exactly {', '.join(sorted(PAGE_KEYS))}")
+        keys = PAGE_KEYS | RELEASE_KEYS if p.get("release") == "approved" else PAGE_KEYS
+        if set(p) != keys:
+            kind = "an approved entry" if keys != PAGE_KEYS else "a pending entry"
+            problems.append(f"{where}: keys must be exactly {', '.join(sorted(keys))} for {kind}")
             continue
         src, title, release = p["source"], p["title"], p["release"]
+        if release == "approved":
+            problems.extend(f"{where}: {msg}" for msg in _release_problems(p))
         if not isinstance(src, str) or not _safe_source(src):
             problems.append(f"{where}: source must be a relative .md path inside the repository")
         elif src in seen:
@@ -94,6 +115,28 @@ def validate_manifest(doc, root):
     if problems:
         raise BuildError("manifest: " + "; ".join(problems))
     return pages
+
+
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _release_problems(p):
+    """The release record of an approved entry: sha256, approved_on, approved_by."""
+    out = []
+    if not isinstance(p["sha256"], str) or not _HEX64.fullmatch(p["sha256"]):
+        out.append("sha256 must be 64 lowercase hex digits (tools/build_site.py --hash SOURCE)")
+    on = p["approved_on"]
+    try:
+        ok = isinstance(on, str) and bool(_ISO_DATE.fullmatch(on)) and bool(datetime.date.fromisoformat(on))
+    except ValueError:
+        ok = False
+    if not ok:
+        out.append("approved_on must be an ISO date YYYY-MM-DD")
+    by = p["approved_by"]
+    if not isinstance(by, str) or not by.strip() or len(by) > 80 or any(c in by for c in "\r\n"):
+        out.append("approved_by must be one line of 1..80 characters")
+    return out
 
 
 def _safe_source(src):
@@ -531,7 +574,7 @@ footer { border-top: 1px solid var(--line); padding-top: 1rem; padding-bottom: 2
 """
 
 
-def render_page(page, body, nav_pages, preview):
+def render_page(page, body, nav_pages, preview, changed=False):
     out = output_path(page["source"])
     here = posixpath.dirname(out) or "."
 
@@ -544,6 +587,8 @@ def render_page(page, body, nav_pages, preview):
         cur = ' aria-current="page"' if target == out else ""
         nav.append(f'<li><a href="{rel(target)}"{cur}>{html.escape(p["title"])}</a></li>')
     banner = f'<div class="preview-banner" role="note">{html.escape(BANNER)}</div>\n' if preview else ""
+    if preview and changed:
+        banner += f'<div class="preview-banner" role="note">{html.escape(CHANGED_NOTE)}</div>\n'
     home = output_path(nav_pages[0]["source"])
     return (
         "<!doctype html>\n"
@@ -573,21 +618,40 @@ def select_pages(pages, include_pending):
     return [p for p in pages if include_pending or p["release"] == "approved"]
 
 
+def changed_since_release(page, data):
+    """True for an approved page whose source bytes no longer match its sha256."""
+    return page["release"] == "approved" and sha256_bytes(data) != page["sha256"]
+
+
 def build_into(root, pages, dest, preview):
-    """Write the site into ``dest`` (an existing empty directory). Returns written paths."""
+    """Write the site into ``dest`` (an existing empty directory).
+    Returns (written paths, sources changed since release; only non-empty in a preview).
+
+    Each source is read once; the hash check and the page use the same bytes.
+    Outside a preview, a changed approved source raises ReleaseError (naming
+    every changed page) before anything is written; in a preview it gets a note."""
     built = {p["source"]: output_path(p["source"]) for p in pages}
+    data = {p["source"]: (Path(root) / p["source"]).read_bytes() for p in pages}
+    changed = {p["source"] for p in pages if changed_since_release(p, data[p["source"]])}
+    if changed and not preview:
+        raise ReleaseError("; ".join(
+            f"{src}: source changed since release (sha256 mismatch); needs a new release"
+            for src in sorted(changed)))
     written = []
     for p in pages:
-        text = (Path(root) / p["source"]).read_text(encoding="utf-8")
+        try:
+            text = data[p["source"]].decode("utf-8")
+        except UnicodeDecodeError:
+            raise BuildError(f"{p['source']}: not UTF-8")
         body = Converter(make_link_fn(p["source"], built)).convert(text)
         rel = output_path(p["source"])
         full = Path(dest) / rel
         full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(render_page(p, body, pages, preview), encoding="utf-8")
+        full.write_text(render_page(p, body, pages, preview, p["source"] in changed), encoding="utf-8")
         written.append(rel)
     (Path(dest) / CSS_NAME).write_text(CSS, encoding="utf-8")
     (Path(dest) / MARKER).write_text("generated by tools/build_site.py (#25); not released by itself\n", encoding="utf-8")
-    return written + [CSS_NAME, MARKER]
+    return written + [CSS_NAME, MARKER], sorted(changed)
 
 
 def gate(root, sources, dest):
@@ -619,7 +683,7 @@ def prepare_out(out):
 
 
 def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
-    """Return the exit code (0, 1 or 2)."""
+    """Return the exit code (0, 1, 2 or 3)."""
     stream = stream or sys.stderr
     root = Path(root).resolve()
     try:
@@ -635,7 +699,15 @@ def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".site-build-", dir=out.parent))
     try:
-        build_into(root, pages, stage, include_pending)
+        try:
+            changed = build_into(root, pages, stage, include_pending)[1]
+        except ReleaseError as exc:
+            print(f"build_site: {exc}", file=stream)
+            print("build_site: nothing built; release the page again (docs/SITE.md)", file=stream)
+            return 3
+        except BuildError as exc:
+            print(f"build_site: {exc}", file=stream)
+            return 2
         findings = gate(root, [p["source"] for p in pages], stage)
         if findings:
             for f in findings:
@@ -648,17 +720,54 @@ def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
     mode = "PREVIEW (pending pages included)" if include_pending else "approved pages only"
+    for src in changed:
+        print(f"build_site: PREVIEW: {src}: {CHANGED_NOTE}", file=stream)
     print(f"build_site: {len(pages)} page(s), {mode}, written to {out}", file=stream)
     return 0
 
 
+def source_hash(root, source, manifest=MANIFEST):
+    """sha256 of the exact bytes of ``source``, which must be listed in the manifest.
+
+    Only reads: the manifest is parsed but not validated (it may be mid-edit
+    during a release) and never written."""
+    root = Path(root).resolve()
+    try:
+        doc = json.loads((root / manifest).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise BuildError(f"{manifest}: cannot read: {type(exc).__name__}")
+    pages = doc.get("pages") if isinstance(doc, dict) else None
+    sources = {p.get("source") for p in pages if isinstance(p, dict)} if isinstance(pages, list) else set()
+    if source not in sources:
+        raise BuildError(f"--hash {source}: not a source in {manifest}")
+    if not _safe_source(source):
+        raise BuildError(f"--hash {source}: source must be a relative .md path inside the repository")
+    full = root / source
+    if not full.is_file() or root not in full.resolve().parents:
+        raise BuildError(f"--hash {source}: source missing or outside the repository")
+    return sha256_bytes(full.read_bytes())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", required=True, help="output directory (new, empty or an earlier build)")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out", help="output directory (new, empty or an earlier build)")
+    mode.add_argument("--hash", metavar="SOURCE",
+                      help="print the sha256 of a manifest source for its release record; edits nothing")
     ap.add_argument("--include-pending", action="store_true",
                     help="local preview only: also build pending pages, each with a PREVIEW banner")
     ap.add_argument("--root", default=str(ROOT), help="repository root (default: this checkout)")
     args = ap.parse_args(argv)
+    if args.hash is not None:
+        if args.include_pending:
+            ap.error("--include-pending needs --out")
+        try:
+            digest = source_hash(args.root, args.hash)
+        except BuildError as exc:
+            print(f"build_site: {exc}", file=sys.stderr)
+            return 2
+        print(f"{digest}  {args.hash}")
+        return 0
     return build(args.root, args.out, args.include_pending)
 
 
