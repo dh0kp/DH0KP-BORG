@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "pages": [
+    {"source": "README.md", "title": "Home", "release": "pending"},
+    {"source": "docs/ROADMAP.md", "title": "Roadmap", "release": "pending"},
+    {"source": "docs/ARCHITECTURE.md", "title": "Architecture", "release": "pending"},
+    {"source": "docs/RF_METER.md", "title": "RF meter", "release": "pending"},
+    {"source": "docs/ROTOR.md", "title": "Rotor", "release": "pending"},
+    {"source": "docs/radio/uv5r-k1-capabilities.md", "title": "UV-5R K1 capabilities", "release": "pending"},
+    {"source": "docs/radio/CLONE_TRACE.md", "title": "UV-5R clone trace", "release": "pending"},
+    {"source": "docs/radio/ts700g-vox-plan.md", "title": "TS-700G VOX plan", "release": "pending"},
+    {"source": "LICENSING.md", "title": "Licensing", "release": "pending"}
+  ]
+}
