@@ -30,6 +30,10 @@ GET /v0/academy        -> ACADEMY view (borg.core.academy-view 0.2, #52): the sh
                           stale when written for other scenario bytes); source
                           "simulation", nothing recorded; unreadable directory ->
                           available false
+GET /v0/identity       -> IDENTITY view (borg.core.identity-view 0.1, #51): role counts,
+                          live leases (no tokens, no sites) and registered training
+                          sessions of the optional in-memory identity source; nothing
+                          is changed or granted; no source or an error -> available false
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
@@ -65,7 +69,7 @@ from urllib.parse import parse_qs, urlsplit
 from borg import release_gates, upstream
 from borg.manifest import validate
 
-from . import academy_view, deck, log_view, radio_view, spectrum_view
+from . import academy_view, deck, identity_view, log_view, radio_view, spectrum_view
 from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
 from .registry import Health, Registry, RegistryError
 
@@ -173,6 +177,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return 400, {"error": f"unknown query: {', '.join(sorted(q))}"}
             return 200, academy_view.view(self.server.academy_dir,
                                           academy_view.load_demos(self.server.academy_reference_dir))
+        if url.path == "/v0/identity":
+            # In-memory identity state, read only (LeaseManager.snapshot); fail safe to unavailable.
+            if q:
+                return 400, {"error": f"unknown query: {', '.join(sorted(q))}"}
+            return 200, identity_view.view(self.server.identity)
         reg: Registry = self.server.registry
         with self.server.lock:
             now = self.server.clock()
@@ -428,6 +437,10 @@ class CoreServer:
     the ACADEMY view replays in memory as demo runs; a reference written for
     other scenario bytes is shown stale and not run.
 
+    `identity` (borg.core.identity_view.IdentitySource or None) is the in-memory
+    identity state of GET /v0/identity; without it the IDENTITY view reports
+    available false. The view only reads it.
+
     `rx_monitor_url` (an http or https URL without credentials, checked with
     borg.core.deck.check_link_url) is the RX Monitor link of the module
     manifest; the core never requests it."""
@@ -440,12 +453,15 @@ class CoreServer:
                  wall_clock=time.time, max_skew_s: float = 30.0, rig=None,
                  logbook=None, spectrum=None, rx_monitor_url: str | None = None,
                  radio_images=None, academy_dir=academy_view.scenario.SCENARIO_DIR,
-                 academy_reference_dir=academy_view.reference.REFERENCE_DIR):
+                 academy_reference_dir=academy_view.reference.REFERENCE_DIR,
+                 identity=None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
         # The RX Monitor link of the manifest: checked before the socket is opened,
         # shown as a plain link, never read or proxied by the core.
+        if identity is not None and not isinstance(identity, identity_view.IdentitySource):
+            raise TypeError("identity must be an identity_view.IdentitySource or None")
         rx_url = deck.check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
@@ -460,6 +476,7 @@ class CoreServer:
         self.httpd.spectrum = spectrum
         self.httpd.academy_dir = academy_dir
         self.httpd.academy_reference_dir = academy_reference_dir
+        self.httpd.identity = identity
         self.httpd.rx_monitor_url = rx_url
         self.httpd.node_modules = set()  # module ids registered by authenticated nodes
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
