@@ -32,6 +32,7 @@ import json
 import math
 import pathlib
 import queue
+import re
 import sys
 import threading
 import time
@@ -356,7 +357,7 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
 <span id="txs">–</span>
 <div style="margin-top:.6em;border-top:1px solid #844;padding-top:.4em"><b>Funkgerät-Daten (K1)</b>
-<button id="cid" hidden>Kennung lesen (Klon-Handshake)</button> <select id="cmg" hidden title="Magic für Kennung lesen (#252)"><option value="">alle Magics</option>__MAGIC_OPTIONS__</select> <button id="cimg" hidden>Speicher sichern (nur lesen, ~30 s)</button> <small>schreibt auf BLAU, PTT dabei gesperrt; Dummy-Load nach der Regel in #6</small>
+<button id="cid" hidden>Kennung lesen (Klon-Handshake)</button> <select id="cmg" hidden title="Magic für Kennung lesen (#252)"><option value="">alle Magics</option>__MAGIC_OPTIONS__</select> <button id="cimg" hidden>Speicher sichern (nur lesen, ~30 s)</button><br><select id="cup" hidden title="gesichertes Abbild (#6)"></select> <button id="cupb" hidden>Unverändert zurückschreiben (nur bytegleich, Dummy-Load!)</button> <span id="cupr"></span><br><small>schreibt auf BLAU, PTT dabei gesperrt; Dummy-Load nach der Regel in #6</small>
 <pre id="nlog" style="max-height:14em;overflow:auto;background:#111;padding:.4em;font-size:.85em">–</pre></div></div>
 <canvas id="wf" width="600" height="300"></canvas><p>Wasserfall 0–3 kHz, neueste Zeile oben.</p>
 <script>
@@ -419,13 +420,26 @@ t1750.addEventListener('pointerdown',tdown);['pointerup','pointercancel','pointe
 window.addEventListener('blur',tup);document.addEventListener('visibilitychange',()=>{if(document.hidden)tup();});
 t1750.oncontextmenu=e=>e.preventDefault();
 cid.onclick=async()=>{cid.disabled=true;try{await post('/radio/ident?press='+Date.now()+(cmg.value?'&magic='+encodeURIComponent(cmg.value):''));}finally{cid.disabled=false;}};
-cimg.onclick=async()=>{cimg.disabled=true;try{await post('/radio/image?press='+Date.now());}finally{cimg.disabled=false;}};
+cimg.onclick=async()=>{cimg.disabled=true;try{await post('/radio/image?press='+Date.now());}finally{cimg.disabled=false;cupLoad();}};
+// #6 unchanged upload: the server writes only if the radio already holds this image byte for byte,
+// then reads it back once (verify_ok). Operator release 2026-12-31: one bench test, dummy load.
+let cupL=false;
+const cupLoad=async()=>{cupL=true;let l;try{l=await (await fetch('/radio/images')).json();}catch(e){return;}const v=cup.value;cup.textContent='';
+for(const x of l){const o=document.createElement('option');o.value=x.file;o.textContent=x.file+' ('+x.size+' B)';cup.appendChild(o);}
+if(l.some(x=>x.file===v))cup.value=v;cupb.disabled=!l.length;};
+cupb.onclick=async()=>{const f=cup.value;if(!f)return;
+if(!confirm('Abbild '+f+' unverändert zurückschreiben?\\nGeschrieben wird nur, wenn das Gerät genau dieses Abbild enthält. Dummy-Load angeschlossen?'))return;
+cupb.disabled=true;cupr.className='';cupr.textContent='läuft (Lesen, Schreiben, Prüflesung, ~90 s) …';
+try{const r=await post('/radio/upload?press='+Date.now()+'&file='+encodeURIComponent(f));const t=r?await r.text():'';let j=null;try{j=JSON.parse(t);}catch(e){}
+if(!j){cupr.textContent='Abgelehnt: '+(r?r.status+' '+t:'keine Antwort');cupr.className='warn';}
+else{cupr.textContent=(j.ok?'OK':'NICHT OK')+' · Blöcke geschrieben: '+(j.written_blocks??'–')+' · Prüflesung: '+(j.verify_ok===true?'bytegleich':j.verify_ok===false?'WEICHT AB':'–')+(j.error?' · '+j.error:'');cupr.className=j.ok?'':'warn';}}
+finally{cupb.disabled=false;cupLoad();}};
 setInterval(async()=>{let l;try{l=await (await fetch('/node/log')).json();}catch(e){return;}
 nlog.textContent=l.length?l.map(x=>new Date(x[0]*1000).toLocaleTimeString()+'  '+x[1]).join('\\n'):'– (noch keine Zeilen vom Knoten außer Herzschlag)';},1000);
 setInterval(async()=>{let s;try{s=await (await fetch('/tx/status')).json();}catch(e){return;}if(!s.enabled)return;tx.hidden=false;
 txs.textContent=(s.mode?('SENDET ('+s.mode+', '+s.seconds+' s)'):'Empfang')+(s.ptt_confirmed?' · ESP: PTT an':' · ESP: PTT aus')+
 (s.locked?' · Ende braucht neuen Tastendruck':'')+(s.audio?' · Audio (diese bzw. letzte Aussendung): umsortiert '+s.audio.reordered+', verloren '+s.audio.lost+', zu spät '+s.audio.late+', doppelt '+s.audio.duplicates+', Puffer leer '+s.audio.underruns:'')+(s.path?' · Weg: '+(s.path==='usb'?'USB':'WLAN'):'')+(s.link_alive===false?' · S3 nicht erreichbar (Senden und K1 gesperrt)':'')+(s.last_end?' · Ende: '+s.last_end:'');
-txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=cmg.hidden=!s.clone;},300);
+txs.className=s.mode?'warn':'';cid.hidden=cimg.hidden=cmg.hidden=cup.hidden=cupb.hidden=!s.clone;if(s.clone&&!cupL)cupLoad();},300);
 setInterval(async()=>{const s=await (await fetch('/status')).json();const f=v=>v===null?'–':v.toFixed(1)+' dBFS';
 p.textContent=f(s.peak_dbfs);r.textContent=f(s.rms_dbfs);m.textContent=f(s.max_peak_dbfs);
 c.textContent=s.clipped;c.className=s.clipped?'warn':'';o.textContent=s.overruns;
@@ -437,6 +451,84 @@ pk.style.left=w(s.peak_dbfs??-120)+'%';if(s.cw){cw.hidden=false;cwt.textContent=
 MAX_TX_BODY = 64 * 1024
 _clone_lock = threading.Lock()
 IMAGE_DIR = pathlib.Path.home() / ".local/share/borg/radio-images"   # private, never in the repo (#207)
+IMAGE_NAME = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.img")   # what radio_clone.save_image writes
+IMAGE_LIST_MAX = 10
+VERIFY_PAUSE_S = 3.0   # between the upload session and the verify download; an assumption, not measured
+
+
+def _image_list() -> list:
+    """The newest IMAGE_LIST_MAX saved images in IMAGE_DIR as {file, sha8, size}: names only, never
+    content; regular files only, no symlinks; the sha8 is the one in the name."""
+    out = []
+    try:
+        with os.scandir(IMAGE_DIR) as it:
+            for e in it:
+                if IMAGE_NAME.fullmatch(e.name) and e.is_file(follow_symlinks=False):
+                    out.append({"file": e.name, "sha8": e.name[17:25],
+                                "size": e.stat(follow_symlinks=False).st_size})
+    except OSError:
+        return []
+    return sorted(out, key=lambda x: x["file"], reverse=True)[:IMAGE_LIST_MAX]
+
+
+def _read_image(name: str) -> bytes:
+    """A saved image by name (#6 upload): strict name, no symlink anywhere in IMAGE_DIR/name,
+    a regular file of exactly radio_clone.IMAGE_SIZE bytes whose sha256 starts with the name's sha8.
+    Raises ValueError with the reason."""
+    import hashlib
+    import stat
+    if not IMAGE_NAME.fullmatch(name):
+        raise ValueError("bad image name")
+    try:
+        dfd = os.open(IMAGE_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        raise ValueError(f"image directory: {e.strerror}") from None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    except OSError as e:
+        raise ValueError(f"image: {e.strerror}") from None
+    finally:
+        os.close(dfd)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("image is not a regular file")
+        data = f.read(radio_clone.IMAGE_SIZE + 1)
+    if len(data) != radio_clone.IMAGE_SIZE:
+        raise ValueError(f"image has {len(data)} bytes, not {radio_clone.IMAGE_SIZE}")
+    if hashlib.sha256(data).hexdigest()[:8] != name[17:25]:
+        raise ValueError("image content does not match the sha8 in its name")
+    return data
+
+
+def _upload(link, image: bytes) -> dict:
+    """#6: write `image` back unchanged (radio_clone.upload_unchanged), then verify with a fresh
+    download() in a second clone session (after VERIFY_PAUSE_S). The verify image is saved like /radio/image. Caller holds
+    _clone_lock. ok is true only if the upload succeeded and the verify sha256 equals the image's."""
+    import hashlib
+    log = lambda m: link.finder.note("HOST CLONE " + m)     # noqa: E731
+    res = {"ok": False, "written_blocks": None, "sha256": hashlib.sha256(image).hexdigest(),
+           "verify_sha256": None, "verify_ok": None, "verify_file": None, "error": None}
+    try:
+        up = radio_clone.upload_unchanged(link, image, log=log)
+    except (OSError, radio_clone.CloneError) as e:
+        res["error"] = str(e)
+        return res
+    res["written_blocks"] = up["written_blocks"]
+    time.sleep(VERIFY_PAUSE_S)
+    try:
+        v = radio_clone.download(link, log=log)
+    except (OSError, radio_clone.CloneError) as e:
+        res["error"] = f"verify: {e}"
+        return res
+    res["verify_sha256"], res["verify_ok"] = v["sha256"], v["sha256"] == res["sha256"]
+    res["ok"] = res["verify_ok"]
+    if not res["verify_ok"]:
+        res["error"] = "verify: the radio's memory differs from the image after the upload"
+    try:
+        res["verify_file"] = radio_clone.save_image(v, IMAGE_DIR).name
+    except OSError as e:
+        res["error"] = (res["error"] + "; " if res["error"] else "") + f"verify image not saved: {e}"
+    return res
 
 
 def _origin_ok(origin, port) -> bool:
@@ -496,6 +588,11 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                 st = {"enabled": False} if tx is None else {"enabled": True, **tx.status,
                                                             "clone": bool(clone and link is not None)}
                 return self._send(json.dumps(st).encode(), "application/json")
+            if self.path == "/radio/images":
+                # names of saved images for the upload selector (#6); never their content
+                if not clone or link is None:
+                    return self._send(b"clone handshake not released (--k1-clone, #6)\n", "text/plain", 403)
+                return self._send(json.dumps(_image_list()).encode(), "application/json")
             if self.path != "/pcm":
                 return self.send_error(404)
             self._headers(200, "application/octet-stream")
@@ -559,6 +656,22 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                     _clone_lock.release()
                 link.finder.note("HOST CLONE Abbild " + json.dumps(res))
                 return self._send(json.dumps(res).encode(), "application/json", 200 if res.get("ok") else 409)
+            elif path == "/radio/upload":
+                # write a saved image back unchanged (#6, operator release 2026-12-31, dummy load)
+                if not clone or link is None:
+                    return self._send(b"clone handshake not released (--k1-clone, #6)\n", "text/plain", 403)
+                try:
+                    image = _read_image(args.get("file", ""))
+                except ValueError as e:
+                    return self._send(f"{e}\n".encode(), "text/plain", 400)
+                if tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
+                    return self._send(b"busy\n", "text/plain", 409)
+                try:
+                    res = {"file": args["file"]} | _upload(link, image)
+                finally:
+                    _clone_lock.release()
+                link.finder.note("HOST CLONE Upload " + json.dumps(res, ensure_ascii=False))
+                return self._send(json.dumps(res).encode(), "application/json", 200 if res["ok"] else 409)
             elif path == "/radio/ident":
                 # clone handshake (#6): only from the node link, only while not transmitting
                 if not clone or link is None:
@@ -646,8 +759,9 @@ def main(argv=None) -> int:
                     help="serve the page through `tailscale serve` on this MagicDNS name (receive only unless --tailnet-tx); "
                          "needs --tailnet-login. Without it the page answers loopback only")
     ap.add_argument("--k1-clone", action="store_true",
-                    help="offer the clone handshake (read only) on the page; only after the operator's release in #6 "
-                         "(ADR-0019 amendment 1): it sends bytes on BLAU, the PTT line")
+                    help="offer the clone handshake, the memory download and the unchanged upload on the page; only "
+                         "after the operator's release in #6 (ADR-0019 amendment 1): it sends bytes on BLAU, "
+                         "the PTT line")
     ap.add_argument("--tailnet-tx", action="store_true",
                     help="with --tailnet and --tx-node/--tx-serial: the operator may key from the page on the "
                          "tailnet (operator decision 2026-12-29); every press is the GO")
