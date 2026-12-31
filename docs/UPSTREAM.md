@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-31, **36 of 41 entries are `discovered`.** Five are `approved-for-simulation`, none is `evaluated`:
+As of 2026-12-31, **40 of 45 entries are `discovered`.** Five are `approved-for-simulation`, none is `evaluated`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -73,6 +73,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 |----|------|--------------------|----------------|--------|
 | `50ohm-de` | academy | – | – | #52, #46 |
 | `alexandrerouma-sdrplusplus` | sdr-ui | GPL-3.0 | nightly | #2, #11, #15 |
+| `alphacep-vosk-api` | speech | Apache-2.0 (read: Apache-2.0, see ADR-0021) | v0.3.50 | #277, #20, #46 |
 | `bnetza-fragenkatalog` | academy | – | – | #52, #46 |
 | `bruceperens-rigcontrol` | remote | AGPL-3.0 | – | #2, #9, #23, #24 |
 | `cgraf63-shack-server` | remote | AGPL-3.0 | manual | #2, #9, #23, #24 |
@@ -80,8 +81,10 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `drowe67-codec2` | digital-voice | LGPL-2.1 | 1.3.0 | #9, #20 |
 | `dslotter-hampi` | discovery-seed | GPL-3.0 | 3.0 | #46 |
 | `ebook2cw` | academy | – | – | #52, #46 |
+| `espeak-ng-espeak-ng` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | 1.52.0 | #277, #20, #46 |
 | `f4exb-sdrangel` | sdr-ui | GPL-3.0 | v8.4.0 | #2, #11, #15 |
 | `freedv-freedv-gui` | digital-voice | NOASSERTION | v3.0.0 | #9, #20 |
+| `ggml-org-whisper.cpp` | speech | MIT (read: MIT, see ADR-0021) | v1.9.6 | #277, #20, #46 |
 | `gnuradio-gnuradio` | sdr-dsp | GPL-3.0 | v3.10.12.0 | #10, #11, #15 |
 | `hamlib-hamlib` | cat-rotor | NOASSERTION (verified: LGPL-2.1-or-later AND GPL-2.0-or-later) | 4.7.2 | #2, #7, #8, #14 |
 | `jbdubbs-rig-control-web` | remote | NOASSERTION | v1.6.0 | #2, #9, #23, #24 |
@@ -98,6 +101,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `michaelrcolton-psdr` | open-trx | NOASSERTION | – | #10, #11, #15 |
 | `morse-runner` | academy | – | – | #52, #46 |
 | `nanovna-saver-nanovna-saver` | measurement | – | v0.7.3 | #15, #39 |
+| `ohf-voice-piper1-gpl` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | v1.9.3 | #277, #20, #46 |
 | `pothosware-soapysdr` | sdr-dsp | BSL-1.0 | – | #10, #11, #15 |
 | `pyvisa-pyvisa` | measurement | MIT | 1.16.2 | #15, #39 |
 | `qlog` | log-contest | – | – | #31, #18 |

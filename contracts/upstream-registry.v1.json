@@ -55,6 +55,35 @@
    "evidence": []
   },
   {
+   "id": "alphacep-vosk-api",
+   "name": "Vosk",
+   "area": "speech",
+   "issues": [
+    277,
+    20,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/alphacep/vosk-api",
+   "listed_as": "https://github.com/alphacep/vosk-api",
+   "license": {
+    "spdx_detected": "Apache-2.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-15",
+    "latest_release": "v0.3.50",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0021 (#277): ASR candidate evaluated alongside whisper.cpp, RX audio only, streaming. Licence read on 2026-12-31 via the GitHub API at tag v0.3.50 (commit a7bf6a51e299152a8fb496b928a21eb79a1d7bea, released 2024-04-22; master is newer): COPYING (sha256 bb618af833c817ab01c1564bd3ec75ba4b4f9cf30910a4a2168e30a674ee8cc6) is the Apache License 2.0 text; python/setup.py has the Apache classifier. Bundled Kaldi, OpenFST and BLAS in the builds have their own terms. Model licences are separate and per model (https://alphacephei.com/vosk/models, read 2026-12-31): vosk-model-small-de-0.15 and vosk-model-de-0.21 Apache 2.0, vosk-model-small-de-zamia-0.3 LGPL-3.0. Nothing was cloned, built or run, and no model was downloaded. Stays discovered: the move to evaluated (licence verified at the pinned tag, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0021 migration step 4)."
+  },
+  {
    "id": "bnetza-fragenkatalog",
    "name": "BNetzA Fragenkatalog",
    "area": "academy",
@@ -236,6 +265,35 @@
    "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. text-to-CW audio converter; check licence and local offline use"
   },
   {
+   "id": "espeak-ng-espeak-ng",
+   "name": "eSpeak NG",
+   "area": "speech",
+   "issues": [
+    277,
+    20,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/espeak-ng/espeak-ng",
+   "listed_as": "https://github.com/espeak-ng/espeak-ng",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-27",
+    "latest_release": "1.52.0",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0021 (#277): first TTS candidate, file or local speaker output only, never keyed to a transmitter; also the generator for synthetic ASR test speech. Licence read on 2026-12-31 via the GitHub API at tag 1.52.0 (commit 4870adfa25b1a32b4361592f1be8a40337c58d6c): COPYING (sha256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903) is the GPL-3.0 text, and README.md says 'GPL version 3 or later'; getopt.c (Windows only) is BSD-2-Clause. No model file; German voice data (dictsource/de_list, de_rules) is part of the package. Nothing was cloned, built or run, and no model was downloaded. Stays discovered: the move to evaluated (licence verified at the pinned tag, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0021 migration step 7)."
+  },
+  {
    "id": "espressif-esp-idf",
    "name": "ESP-IDF",
    "area": "firmware",
@@ -353,6 +411,35 @@
    "integration": "unassessed",
    "evidence": [],
    "notes": "listed as drowe67/freedv-gui; GitHub redirects to freedv/freedv-gui"
+  },
+  {
+   "id": "ggml-org-whisper.cpp",
+   "name": "whisper.cpp",
+   "area": "speech",
+   "issues": [
+    277,
+    20,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/ggml-org/whisper.cpp",
+   "listed_as": "https://github.com/ggml-org/whisper.cpp",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-11",
+    "latest_release": "v1.9.6",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0021 (#277): first ASR candidate, RX audio only, process boundary. Licence read on 2026-12-31 via the GitHub API at tag v1.9.6 (commit 96ec4d9823e9d0211944172da35f9f29134af990): LICENSE (sha256 94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d) is MIT (The ggml authors). Model weights are separate: OpenAI Whisper weights are MIT (openai/whisper README.md at v20250625, commit 31243bad24cc746f07d4c8bfdd2d974872cb1803); the ggml conversions on Hugging Face ggerganov/whisper.cpp (revision 5359861c739e955e79d9a303bcbc70fb988958b1) declare license mit. Only multilingual models transcribe German. Memory per README at v1.9.6: tiny ~273 MB, base ~388 MB, small ~852 MB. Nothing was cloned, built or run, and no model was downloaded. Stays discovered: the move to evaluated (licence verified at the pinned tag, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0021 migration step 4)."
   },
   {
    "id": "gnuradio-gnuradio",
@@ -804,6 +891,35 @@
    "pinned_version": null,
    "integration": "unassessed",
    "evidence": []
+  },
+  {
+   "id": "ohf-voice-piper1-gpl",
+   "name": "Piper (piper1-gpl)",
+   "area": "speech",
+   "issues": [
+    277,
+    20,
+    46
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/OHF-Voice/piper1-gpl",
+   "listed_as": "https://github.com/OHF-Voice/piper1-gpl",
+   "license": {
+    "spdx_detected": "GPL-3.0",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-31",
+    "latest_release": "v1.9.3",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0021 (#277): second TTS candidate, file or local speaker output only, never keyed to a transmitter. Successor of the archived MIT rhasspy/piper, which is not used. Licence read on 2026-12-31 via the GitHub API at tag v1.9.3 (commit 1b1c60ceee4f1c861f1159aaae03d05050c2999c): COPYING (sha256 0ae0485a5bd37a63e63603596417e4eb0e653334fa6c7f932ca3a0e85d4af227) is the GPL-3.0 text, and docs/LICENSING.md says the engine is GPL-3.0-or-later; it embeds espeak-ng. Voice licences are separate, per voice and per fine-tuning chain (MODEL_CARD): per docs/COMMERCIAL_USE.md at v1.9.3 de_DE-thorsten-medium and de_DE-kerstin-medium are CC0; lessac- or ryan-derived qualities (e.g. de_DE-thorsten-high) are not used. Nothing was cloned, built or run, and no model was downloaded. Stays discovered: the move to evaluated (licence verified at the pinned tag, GPL-3.0 decision, integration path) comes with the PoC PR (ADR-0021 migration step 8)."
   },
   {
    "id": "pothosware-soapysdr",
