@@ -4,7 +4,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 -->
 # Static site build (#25)
 
-Status: build tool only, ADR-0016 **Stage A** (development, no hardware, no RF). Nothing is published. There is no GitHub Pages workflow, no deploy step and no activation in this repository. Publishing needs an explicit operator GO (#25, sections 6 and Definition of Done 6). A successful build is not a release.
+Status: ADR-0016 **Stage A** (development, no hardware, no RF). The operator released publication via GitHub Pages on 2026-12-31 (#25). `.github/workflows/pages.yml` publishes the released pages; it does nothing until Pages is enabled in the repository settings with source "GitHub Actions". A successful build is not a release: only entries marked `approved` in the manifest are published.
 
 ```sh
 python3 tools/build_site.py --out DIR                    # approved pages only
@@ -32,6 +32,15 @@ Approval stays a human edit of `site/manifest.json`; no tool writes the manifest
 5. After any later change to the source, the normal build fails with exit 3 until the page is released again: repeat steps 1 to 4 with the new text. To withdraw a page instead, set it back to `"pending"` and remove the three release keys.
 
 The hash only proves that the built text is the text that was approved. It is not a signature: anyone who can edit the manifest can also change the hash, so the release still depends on reviewing the PR that changes the manifest.
+
+## Publishing (GitHub Pages)
+`.github/workflows/pages.yml` runs on every push to `main` and on manual dispatch, never for pull requests, so code from a fork never reaches the deploy job.
+1. It runs the public gate, then `tools/build_site.py --out _site`. The final build contains approved pages only and never uses `--include-pending`.
+2. A failed build publishes nothing, and the previous deployment stays online. Exit 3 means a released source has changed and needs a new release. Exit 5 means a control element was found.
+3. The site is uploaded with `upload-pages-artifact` and deployed with `deploy-pages`. `configure-pages` is not used: it needs Pages rights in the build job, and the site uses relative links only, so no base path is needed. Write permissions (`pages`, `id-token`) exist only in the deploy job.
+4. Every action is pinned to a commit SHA. `tests/test_build_site.py` checks the pinning, the triggers, the build command and the permissions.
+
+The site has no server side and no connection to the station. Monitor, PTT and node control stay on the tailnet (see "No controls on the public site").
 
 ## Fail closed
 - Exit 2: the manifest is missing, not valid JSON or not valid (unknown key, bad release value, absolute path, `..`, not `.md`, duplicate, missing source, a symlink out of the repository), or `--out` is a non-empty directory that is not an earlier build (marker file `.borg-site`). Such a directory is left untouched.

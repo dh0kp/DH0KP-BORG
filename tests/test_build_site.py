@@ -984,12 +984,33 @@ class RepositorySiteTest(unittest.TestCase):
             self.assertEqual(B.check_site(out), [])  # links and accessibility subset of the real sources
             self.assertEqual(B.check_no_controls(out), [])  # no controls, no station network reference
 
-    def test_no_deploy_workflow(self):
+    def test_only_the_pages_workflow_deploys(self):
         workflows = ROOT / ".github" / "workflows"
         for wf in workflows.glob("*.y*ml"):
+            if wf.name == "pages.yml":
+                continue
             text = wf.read_text(encoding="utf-8")
             self.assertNotIn("deploy-pages", text, wf.name)
             self.assertNotIn("upload-pages-artifact", text, wf.name)
+
+    def test_pages_workflow_is_safe(self):
+        """Operator release 2026-12-31 (#25): only released pages, never from a pull request."""
+        text = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        on = text[text.index("\non:"):text.index("\npermissions:")]
+        self.assertNotIn("pull_request", on)                      # fork code never deploys
+        self.assertIn("branches: [main]", on)
+        self.assertIn("python3 -I tools/build_site.py --out _site", text)
+        self.assertNotIn("--include-pending", text)               # never publish a preview
+        self.assertIn("python3 -I tools/public_gate.py", text)
+        for line in text.splitlines():
+            if "uses:" in line:                                   # actions pinned to a commit
+                self.assertRegex(line.strip(), r"\A(- )?uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v[\d.]+\Z")
+        top = text[text.index("\npermissions:"):text.index("\nconcurrency:")]
+        self.assertIn("contents: read", top)
+        self.assertNotIn("write", top)                            # write only in the deploy job
+        build = text[text.index("\n  build:"):text.index("\n  deploy:")]
+        self.assertNotIn("permissions:", build)                   # build job: contents: read only
+        self.assertNotIn("configure-pages", text)                 # needs pages rights; base_path unused
 
 
 if __name__ == "__main__":
