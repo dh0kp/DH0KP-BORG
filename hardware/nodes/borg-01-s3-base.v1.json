@@ -1,0 +1,35 @@
+{
+  "contract": "borg.node-profile",
+  "version": 1,
+  "id": "borg-01-s3-base",
+  "status": "placeholder",
+  "stage": "A",
+  "board_profile": "ESP32-S3-N16R8",
+  "base_pins": "hardware/boards/examples/borg-01-s3-k1.pins.json",
+  "wifi": true,
+  "profiles": ["telemetry"],
+  "buses": [
+    {"id": "i2c0", "kind": "i2c", "port": 0, "role": "master", "pins": {"sda": 8, "scl": 9}},
+    {"id": "i2s0", "kind": "i2s", "port": 0, "role": "master", "pins": {"bclk": 12, "ws": 13, "dout": 14, "din": 21}}
+  ],
+  "peripherals": [
+    {"id": "vfo-clock", "kind": "si5351", "bus": "i2c0", "address": 96, "status": "placeholder", "issue": 11, "note": "VFO profile later (#11); 0x60 is the datasheet default address, nothing is wired"},
+    {"id": "audio-codec", "kind": "i2s-codec", "bus": "i2s0", "status": "placeholder", "note": "optional external codec (#22); internal ADC/DAC come first, model not chosen"}
+  ],
+  "mqtt": {
+    "node_id": "borg-01",
+    "control": "none",
+    "publish": [
+      {"topic": "borg/v1/node/borg-01/health", "capability": "node.health", "qos": 0, "retain": false},
+      {"topic": "borg/v1/node/borg-01/telemetry/sensors", "capability": "telemetry.sensors", "qos": 0, "retain": false}
+    ],
+    "subscribe": [],
+    "discovery": {"topic": "borg/v1/node/borg-01/discovery", "qos": 1, "retain": true}
+  },
+  "not_proven": [
+    "bus GPIOs are placeholders chosen to pass the board profile; nothing is wired to them",
+    "no firmware speaks MQTT; BORG-01 sends signed UDP telemetry only (ADR-0015)",
+    "peripherals are not present on BORG-01; addresses come from datasheets",
+    "reset state, pulls and levels of the bus GPIOs are not measured"
+  ]
+}

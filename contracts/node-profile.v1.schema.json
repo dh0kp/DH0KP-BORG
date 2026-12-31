@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/node-profile.v1.schema.json",
+  "title": "BORG node profile v1 (#276)",
+  "description": "Buses (I2C, SPI, I2S), peripherals and MQTT topic namespace of one ESP32 node. Stage A: publish only, nothing is controlled over the network. Mirrored by borg.node_profile.validate; borg.node_profile.check also checks the bus pins against the named board profile with borg.board (no GPIO twice, no reserved, strapping or check-first pin, no output on an input-only pin), the topic rules (no wildcard, fixed prefix borg/v1/node/<node_id>/, no station location, no MAC or serial) and that no string looks like a MAC, an IPv4 address or a device path.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "id", "status", "stage", "board_profile", "wifi", "profiles", "buses", "peripherals", "mqtt", "not_proven"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,47}$"},
+    "gpio": {"type": "integer", "minimum": 0},
+    "level": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"},
+    "topic": {"type": "string", "maxLength": 128, "pattern": "^borg/v1/node/[a-z][a-z0-9-]{2,31}(/[a-z0-9][a-z0-9_-]{0,31})+$"},
+    "qos": {"enum": [0, 1]},
+    "bus": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "port", "role", "pins"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["i2c", "spi", "i2s"]},
+        "port": {"type": "integer"},
+        "role": {"enum": ["master", "slave"]},
+        "pins": {"type": "object", "additionalProperties": {"$ref": "#/$defs/gpio"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "i2c"}}}, "then": {"properties": {"port": {"enum": [0, 1]}, "role": {"enum": ["master"]}, "pins": {"required": ["sda", "scl"], "propertyNames": {"enum": ["sda", "scl"]}}}}},
+        {"if": {"properties": {"kind": {"const": "spi"}}}, "then": {"properties": {"port": {"enum": [2, 3]}, "role": {"enum": ["master"]}, "pins": {"required": ["sclk"], "propertyNames": {"enum": ["sclk", "mosi", "miso"]}, "anyOf": [{"required": ["mosi"]}, {"required": ["miso"]}]}}}},
+        {"if": {"properties": {"kind": {"const": "i2s"}}}, "then": {"properties": {"port": {"enum": [0, 1]}, "pins": {"required": ["bclk", "ws"], "propertyNames": {"enum": ["bclk", "ws", "dout", "din"]}, "anyOf": [{"required": ["dout"]}, {"required": ["din"]}]}}}}
+      ]
+    },
+    "peripheral": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "bus", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/id"},
+        "bus": {"$ref": "#/$defs/id"},
+        "address": {"type": "integer", "minimum": 8, "maximum": 119},
+        "cs": {"$ref": "#/$defs/gpio"},
+        "status": {"enum": ["placeholder", "proposal"]},
+        "issue": {"type": "integer", "minimum": 1},
+        "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "publish": {
+      "type": "object", "additionalProperties": false,
+      "required": ["topic", "capability", "qos", "retain"],
+      "properties": {
+        "topic": {"$ref": "#/$defs/topic"},
+        "capability": {"type": "string", "minLength": 1},
+        "qos": {"$ref": "#/$defs/qos"},
+        "retain": {"type": "boolean"}
+      }
+    }
+  },
+  "properties": {
+    "contract": {"const": "borg.node-profile"},
+    "version": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "status": {"enum": ["proposal", "placeholder"]},
+    "stage": {"enum": ["A"]},
+    "board_profile": {"type": "string", "minLength": 1},
+    "base_pins": {"type": "string", "pattern": "^[^/][^\\\\]*\\.json$", "not": {"pattern": "\\.\\."}},
+    "wifi": {"type": "boolean"},
+    "profiles": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["vfo", "audio-ptt", "rotor-io", "telemetry"]}},
+    "buses": {"type": "array", "items": {"$ref": "#/$defs/bus"}},
+    "peripherals": {"type": "array", "items": {"$ref": "#/$defs/peripheral"}},
+    "mqtt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["node_id", "control", "publish", "subscribe", "discovery"],
+      "properties": {
+        "node_id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{2,31}$"},
+        "control": {"const": "none"},
+        "publish": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/publish"}},
+        "subscribe": {"type": "array", "maxItems": 0},
+        "discovery": {
+          "type": "object", "additionalProperties": false,
+          "required": ["topic", "qos", "retain"],
+          "properties": {
+            "topic": {"allOf": [{"$ref": "#/$defs/topic"}, {"pattern": "/discovery$"}]},
+            "qos": {"$ref": "#/$defs/qos"},
+            "retain": {"const": true}
+          }
+        }
+      }
+    },
+    "not_proven": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  }
+}

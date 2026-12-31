@@ -99,6 +99,10 @@ This is the only logbook data meant to leave the station: counts only, in closed
 
 A board profile describes one board family and its pin classes; a pin assignment is checked against it without hardware. A `tx` or `actuator` signal never goes on a strapping pin or on a pin that is active during boot. Details are in [hardware/README.md](../hardware/README.md#board-profiles-and-pin-checks-hardwareboards-22). Decision record: [ADR-0010](adr/0010-board-profiles-and-pin-checks.md).
 
+## Node profile (`borg.node-profile` v1, #276)
+
+A node profile names a board profile, the I2C, SPI and I2S buses with their GPIOs, the peripherals and the MQTT topics a node publishes. Its pins are checked with `borg.board` against the board profile, its topics against fixed rules (prefix `borg/v1/node/<node_id>/`, no wildcard, no station location, publish only). Details are in [NODE_PROFILES.md](NODE_PROFILES.md). Schemas: [`contracts/node-profile.v1.schema.json`](../contracts/node-profile.v1.schema.json), [`contracts/node-discovery.v1.schema.json`](../contracts/node-discovery.v1.schema.json).
+
 ## HQF report (`borg.hqf-report` v1, #22)
 
 A hardware qualification report lists, for one board profile and one firmware build (version and build hash), the tests a qualification firmware or a simulation ran. Each test has a result: `PASS`, `FAIL`, `SKIP` or `UNKNOWN`, and `SKIP`/`UNKNOWN` need a reason. `borg.hqf.validate` (CLI `tools/validate_hqf.py`) never raises and checks:
