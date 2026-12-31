@@ -1,0 +1,29 @@
+{
+ "contract": "borg.academy.scenario",
+ "version": 1,
+ "scenario": {
+  "id": "cw-log-dxcc",
+  "title": "Short CW contact under supervision, log entry with DXCC check",
+  "synthetic": true,
+  "emission": "cw",
+  "own_call": "Q0TEST",
+  "partner_call": "Q1TEST",
+  "trainee": true,
+  "sim_rig": {"freq_hz": 7100000, "mode": "LSB", "ptt": false},
+  "entities": [
+   {"name": "Testonia", "prefixes": ["Q0"], "continent": "EU", "cq": 14, "itu": 28},
+   {"name": "Synthland", "prefixes": ["Q1", "Q2"], "continent": "OC", "cq": 30, "itu": 59}
+  ]
+ },
+ "steps": [
+  {"id": "tune", "kind": "tune", "expect": {"freq_hz": 7025000, "tolerance_hz": 500}},
+  {"id": "mode", "kind": "mode", "expect": {"mode": "CW"}},
+  {"id": "call", "kind": "say", "points": 2, "expect": {}},
+  {"id": "partner-1", "kind": "partner", "text": "Q0TEST/T DE Q1TEST UR 5NN K"},
+  {"id": "report", "kind": "say", "points": 2, "expect": {"contains": ["599"]}},
+  {"id": "partner-2", "kind": "partner", "text": "Q0TEST/T DE Q1TEST TU 73 SK"},
+  {"id": "log", "kind": "log", "points": 3,
+   "expect": {"call": "Q1TEST", "mode": "CW", "rst_sent": "599", "rst_rcvd": "599", "dxcc": true},
+   "hint": "Log cut numbers as digits (5NN is 599) and name the entity from the synthetic prefix table."}
+ ]
+}

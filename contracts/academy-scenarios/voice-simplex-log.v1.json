@@ -1,0 +1,30 @@
+{
+ "contract": "borg.academy.scenario",
+ "version": 1,
+ "scenario": {
+  "id": "voice-simplex-log",
+  "title": "Simplex voice contact under supervision, with log entry",
+  "synthetic": true,
+  "emission": "voice",
+  "own_call": "Q0TEST",
+  "partner_call": "Q1TEST",
+  "trainee": true,
+  "sim_rig": {"freq_hz": 145000000, "mode": "USB", "ptt": false}
+ },
+ "steps": [
+  {"id": "tune", "kind": "tune", "expect": {"freq_hz": 145500000, "tolerance_hz": 0},
+   "hint": "Tune the simulated rig to 145.500 MHz."},
+  {"id": "mode", "kind": "mode", "expect": {"mode": "FM"}},
+  {"id": "ptt-on-1", "kind": "ptt", "target": "sim", "expect": {"state": true}},
+  {"id": "call", "kind": "say", "points": 2, "expect": {},
+   "hint": "Call the partner and give your full training identifier."},
+  {"id": "ptt-off-1", "kind": "ptt", "target": "sim", "expect": {"state": false}},
+  {"id": "partner-1", "kind": "partner", "text": "Q0TEST/Trainee this is Q1TEST, you are 59, over"},
+  {"id": "ptt-on-2", "kind": "ptt", "target": "sim", "expect": {"state": true}},
+  {"id": "report", "kind": "say", "points": 2, "expect": {"contains": ["59"]},
+   "hint": "Give a report and close with your identifier."},
+  {"id": "ptt-off-2", "kind": "ptt", "target": "sim", "expect": {"state": false}},
+  {"id": "log", "kind": "log", "points": 2,
+   "expect": {"call": "Q1TEST", "mode": "FM", "rst_sent": "59", "rst_rcvd": "59", "dxcc": false}}
+ ]
+}
