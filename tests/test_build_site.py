@@ -5,6 +5,8 @@
 The private address used in the negative test is assembled at run time, so
 that this file itself passes the public gate.
 """
+import contextlib
+import hashlib
 import io
 import json
 import os
@@ -33,6 +35,9 @@ class Repo:
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
+        for entry in pages:  # release the approved test pages with their real hash
+            if isinstance(entry, dict) and entry.get("sha256") == PLACEHOLDER and entry["source"] in files:
+                entry["sha256"] = sha(files[entry["source"]])
         self.write_manifest({"version": 1, "pages": pages})
         self.out = pathlib.Path(self.tmp.name) / "out"
 
@@ -53,8 +58,19 @@ class Repo:
         self.tmp.cleanup()
 
 
+PLACEHOLDER = "0" * 64
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def page(source, title="T", release="approved"):
-    return {"source": source, "title": title, "release": release}
+    """An entry; an approved one carries a release record (Repo fills in the real hash)."""
+    entry = {"source": source, "title": title, "release": release}
+    if release == "approved":
+        entry.update(sha256=PLACEHOLDER, approved_on="2026-12-31", approved_by="operator")
+    return entry
 
 
 class ManifestTest(unittest.TestCase):
@@ -89,6 +105,40 @@ class ManifestTest(unittest.TestCase):
     def test_release_values(self):
         for bad in ("released", "", None, True, "APPROVED"):
             self.assertInvalid({"version": 1, "pages": [page("README.md", release=bad)]}, "release must be")
+
+    def test_approved_needs_release_record(self):
+        for key in ("sha256", "approved_on", "approved_by"):
+            with self.subTest(missing=key):
+                entry = page("README.md")
+                del entry[key]
+                self.assertInvalid({"version": 1, "pages": [entry]}, "for an approved entry")
+        bare = {"source": "README.md", "title": "T", "release": "approved"}
+        self.assertInvalid({"version": 1, "pages": [bare]}, "for an approved entry")
+
+    def test_pending_has_no_release_record(self):
+        entry = dict(page("README.md"), release="pending")
+        self.assertInvalid({"version": 1, "pages": [entry]}, "for a pending entry")
+
+    def test_release_record_values(self):
+        for key, bad, needle in (
+                ("sha256", "abc", "sha256"), ("sha256", "A" * 64, "sha256"), ("sha256", None, "sha256"),
+                ("sha256", "0" * 63 + "g", "sha256"),
+                ("approved_on", "31.12.2026", "approved_on"), ("approved_on", "2026-02-30", "approved_on"),
+                ("approved_on", "2026-12-31T10:00", "approved_on"), ("approved_on", 20261231, "approved_on"),
+                ("approved_by", "", "approved_by"), ("approved_by", " ", "approved_by"),
+                ("approved_by", "a\nb", "approved_by"), ("approved_by", "x" * 81, "approved_by"),
+                ("approved_by", None, "approved_by")):
+            with self.subTest(key=key, value=bad):
+                entry = dict(page("README.md"), **{key: bad})
+                self.assertInvalid({"version": 1, "pages": [entry]}, needle)
+
+    def test_missing_release_record_build_exit_2(self):
+        bare = {"source": "README.md", "title": "T", "release": "approved"}
+        self.repo.write_manifest({"version": 1, "pages": [bare]})
+        code, err = self.repo.build()
+        self.assertEqual(code, 2)
+        self.assertIn("approved entry", err)
+        self.assertFalse(self.repo.out.exists())
 
     def test_source_paths(self):
         for bad in ("/etc/x.md", "../x.md", "docs/../README.md", "./README.md", "docs\\A.md",
@@ -128,7 +178,7 @@ class ManifestTest(unittest.TestCase):
         pages = B.load_manifest(ROOT)
         self.assertTrue(pages)
         for p in pages:
-            self.assertIn(p["release"], B.RELEASES)
+            self.assertEqual(p["release"], "pending", p["source"])  # no page released yet (#25)
 
 
 class ConverterTest(unittest.TestCase):
@@ -342,7 +392,11 @@ class BuildTest(unittest.TestCase):
         repo = self.make()
         self.assertEqual(repo.build()[0], 0)
         addr = ".".join(["10", "1", "2", "3"])
-        (repo.root / "docs/A.md").write_text(f"`{addr}`\n", encoding="utf-8")
+        text = f"`{addr}`\n"
+        (repo.root / "docs/A.md").write_text(text, encoding="utf-8")
+        doc = json.loads((repo.root / B.MANIFEST).read_text(encoding="utf-8"))
+        doc["pages"][1]["sha256"] = sha(text)  # released again, so the gate decides
+        repo.write_manifest(doc)
         self.assertEqual(repo.build()[0], 1)
         self.assertFalse(repo.out.exists())
 
@@ -386,6 +440,108 @@ class BuildTest(unittest.TestCase):
             sys.stderr = old
         self.assertEqual(code, 0, err.getvalue())
         self.assertTrue((repo.out / "index.html").is_file())
+
+
+class ReleaseHashTest(unittest.TestCase):
+    FILES = {"README.md": "# Home\n\nSee [A](docs/A.md).\n", "docs/A.md": "# A\n\nreleased text\n"}
+
+    def make(self):
+        repo = Repo(self.FILES, [page("README.md", "Home"), page("docs/A.md", "Page A")])
+        self.addCleanup(repo.cleanup)
+        return repo
+
+    def test_matching_hash_builds(self):
+        repo = self.make()
+        code, err = repo.build()
+        self.assertEqual(code, 0, err)
+        self.assertIn("released text", repo.read("docs/A.html"))
+        self.assertNotIn(B.CHANGED_NOTE, repo.read("docs/A.html"))
+
+    def test_changed_source_fails_with_no_output(self):
+        repo = self.make()
+        self.assertEqual(repo.build()[0], 0)  # an earlier build exists
+        (repo.root / "docs/A.md").write_text("# A\n\nedited after release\n", encoding="utf-8")
+        code, err = repo.build()
+        self.assertEqual(code, 3)
+        self.assertIn("docs/A.md: source changed since release", err)
+        self.assertIn("needs a new release", err)
+        self.assertNotIn("README.md:", err)  # the unchanged page is not named
+        self.assertFalse(repo.out.exists())
+        self.assertEqual(sorted(p.name for p in repo.out.parent.iterdir()), ["repo"])  # no staging left
+
+    def test_byte_change_counts(self):
+        repo = self.make()
+        (repo.root / "docs/A.md").write_bytes(self.FILES["docs/A.md"].encode("utf-8").replace(b"\n", b"\r\n"))
+        self.assertEqual(repo.build()[0], 3)
+
+    def test_pending_page_unaffected(self):
+        repo = Repo(self.FILES, [page("README.md", "Home"), page("docs/A.md", "Page A", release="pending")])
+        self.addCleanup(repo.cleanup)
+        (repo.root / "docs/A.md").write_text("# A\n\nedited\n", encoding="utf-8")
+        self.assertEqual(repo.build()[0], 0)
+        self.assertEqual(repo.build(include_pending=True)[0], 0)
+        self.assertNotIn(B.CHANGED_NOTE, repo.read("docs/A.html"))
+
+    def test_preview_notes_changed_page(self):
+        repo = self.make()
+        (repo.root / "docs/A.md").write_text("# A\n\nedited after release\n", encoding="utf-8")
+        code, err = repo.build(include_pending=True)
+        self.assertEqual(code, 0, err)
+        self.assertIn("docs/A.md: source changed since release", err)
+        a = repo.read("docs/A.html")
+        self.assertIn(f'<div class="preview-banner" role="note">{B.BANNER}</div>', a)
+        self.assertIn(f'<div class="preview-banner" role="note">{B.CHANGED_NOTE}</div>', a)
+        self.assertIn("edited after release", a)
+        self.assertNotIn(B.CHANGED_NOTE, repo.read("index.html"))
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = B.main(argv)
+            except SystemExit as exc:
+                code = exc.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_hash_prints_sha256_and_edits_nothing(self):
+        repo = self.make()
+        manifest = repo.root / B.MANIFEST
+        before = manifest.read_bytes()
+        code, out, err = self.run_main(["--root", str(repo.root), "--hash", "docs/A.md"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, f"{sha(self.FILES['docs/A.md'])}  docs/A.md\n")
+        self.assertEqual(manifest.read_bytes(), before)
+        self.assertFalse(repo.out.exists())
+
+    def test_hash_matches_what_build_checks(self):
+        repo = self.make()
+        (repo.root / "docs/A.md").write_text("# A\n\nnew text\n", encoding="utf-8")
+        self.assertEqual(repo.build()[0], 3)
+        digest = B.source_hash(repo.root, "docs/A.md")
+        doc = json.loads((repo.root / B.MANIFEST).read_text(encoding="utf-8"))
+        doc["pages"][1]["sha256"] = digest
+        repo.write_manifest(doc)
+        self.assertEqual(repo.build()[0], 0)
+
+    def test_hash_refuses_unlisted_or_unsafe(self):
+        repo = self.make()
+        (repo.root / "NOTES.md").write_text("x\n", encoding="utf-8")
+        for bad in ("NOTES.md", "../repo/README.md", "/etc/hostname", "docs/GONE.md"):
+            with self.subTest(source=bad):
+                code, out, err = self.run_main(["--root", str(repo.root), "--hash", bad])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+
+    def test_hash_and_out_exclusive(self):
+        repo = self.make()
+        code, _out, _err = self.run_main(["--root", str(repo.root), "--hash", "README.md", "--out", str(repo.out)])
+        self.assertEqual(code, 2)
+        self.assertFalse(repo.out.exists())
+
+    def test_hash_of_repository_source(self):
+        p = B.load_manifest(ROOT)[0]
+        self.assertEqual(B.source_hash(ROOT, p["source"]),
+                         hashlib.sha256((ROOT / p["source"]).read_bytes()).hexdigest())
 
 
 class RepositorySiteTest(unittest.TestCase):
