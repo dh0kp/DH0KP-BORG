@@ -473,6 +473,9 @@ class NoWritePathTests(_Server):
         self.assertIn('"#spectrum", "#academy"]', js)
         self.assertIn('"tab-spectrum", "tab-academy"]', js)
         self.assertIn('"reference run: "', js)
+        html = (UI / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("has no reference actions", html)
+        self.assertIn("replayed in memory from the reference action sets", html)
         self.assertIn('dm.status !== "ok"', js)  # stale or invalid demos never show a score
 
 
