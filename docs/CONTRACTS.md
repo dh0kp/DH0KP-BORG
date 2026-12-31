@@ -95,6 +95,10 @@ Limits:
 
 This is the only logbook data meant to leave the station: counts only, in closed vocabularies, and never approved by itself. Details are in [LOGBOOK.md](LOGBOOK.md#aggregate-export-python--m-borglogbook-aggregate-31-25). Schema: [`contracts/logbook-aggregate.v1.schema.json`](../contracts/logbook-aggregate.v1.schema.json). Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md).
 
+## ASR transcript segment (`borg.asr-transcript-segment` v1, #277)
+
+The words an ASR engine read from one stretch of received audio, with times, confidences, engine, model and audio sha256, always a candidate with provenance `source: asr`, `operator_confirmed: false`. In memory only, never stored. Checked by `borg.ear.asr.validate`. Details are in [FIRST_CONTACT_RX.md](FIRST_CONTACT_RX.md). Schema: [`contracts/asr-transcript-segment.v1.schema.json`](../contracts/asr-transcript-segment.v1.schema.json). Decision record: [ADR-0021](adr/0021-local-asr-tts.md).
+
 ## Board profile (`borg.board-profile` v1, #22)
 
 A board profile describes one board family and its pin classes; a pin assignment is checked against it without hardware. A `tx` or `actuator` signal never goes on a strapping pin or on a pin that is active during boot. Details are in [hardware/README.md](../hardware/README.md#board-profiles-and-pin-checks-hardwareboards-22). Decision record: [ADR-0010](adr/0010-board-profiles-and-pin-checks.md).
