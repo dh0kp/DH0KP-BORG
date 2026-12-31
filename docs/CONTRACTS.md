@@ -89,6 +89,7 @@ before it acts. The check fails closed:
 Limits:
 - The envelope is not signed. The transport is authenticated per node (#2). An end-to-end signature is still open.
 - Only the rig and rotor command services (`src/borg/adapters/rig_service.py`) call `check()` so far; nodes and other adapters do not.
+- `session_id` and `args.identity` are read only by the rig command service: with a `sessions` lookup it refuses a trainee's envelope unless it names the trainee's registered session and an identity that passes `TrainingSession.check_identity()` ([IDENTITY](IDENTITY.md), I9). `check()` itself does not read them.
 
 ## Logbook aggregate (`borg.logbook.aggregate` v1)
 

@@ -90,6 +90,7 @@ Without `rigctld`/`rotctld` on `PATH` the real-daemon tests are skipped.
 - **`stop`:** always accepted, even without a lease. It does nothing on the rig, because this adapter never keys.
 - **Journal:** Each command leaves an entry (time, principal, op, outcome) with no arguments. The journal is bounded (`journal_max`, default 1000).
 - **Foreign resource:** An envelope for another resource is refused before the replay check, so it does not use up a `seq`.
+- **Training identity (#51):** with `sessions=…` (registered training sessions), an envelope with a `session_id` or `args.identity`, or from the trainee of a registered session, needs the trainee's session and an identity that passes `TrainingSession.check_identity()`; otherwise it is refused before the rig is contacted. Details: [IDENTITY](IDENTITY.md), I9. This adapter still never keys.
 
 Tests: `tests/test_rig_service.py`, against the fake rigctld only.
 
