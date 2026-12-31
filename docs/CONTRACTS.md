@@ -88,7 +88,7 @@ before it acts. The check fails closed:
 
 Limits:
 - The envelope is not signed. The transport is authenticated per node (#2). An end-to-end signature is still open.
-- Adapters and nodes do not call `check()` yet.
+- Only the rig and rotor command services (`src/borg/adapters/rig_service.py`) call `check()` so far; nodes and other adapters do not.
 
 ## Logbook aggregate (`borg.logbook.aggregate` v1)
 
