@@ -18,12 +18,21 @@ One lease table per station core. Resources are named `radio:…`, `rfpath:…`,
   reference only, no interpretation). The callsign part is canonicalised to the
   upper-case base callsign, so `callsign:q0test` and `callsign:Q0TEST/T` name
   the same resource as `callsign:Q0TEST`; a suffix cannot open a second lease.
+* A callsign lease needs an assignment (AfuV §19(3)/§11 references): the
+  manager asks its `assignments` lookup (e.g. `assignment.AssignmentCheck`)
+  with holder, base callsign, `now` and the UTC `day`. Without a lookup, without
+  a date or on any refusal or error the lease is refused (deny by default).
+  `validate()` and `renew()` ask again; once the lookup refuses for a lease
+  (e.g. the assignment expired), that token stays invalid for good, even if a
+  later call passes an earlier date. The lease is not removed: it keeps the
+  callsign blocked until release or TTL, and no command with it is accepted.
 
 A lease is no TX or motion permission: the local guard (#5) and the release
 gates (#17) decide independently (ADR-0007). `now` is monotonic seconds.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import threading
 from dataclasses import dataclass
@@ -41,6 +50,10 @@ class LeaseError(Exception):
 
 class LeaseConflict(LeaseError):
     pass
+
+
+class LeaseDenied(LeaseError):
+    """A callsign lease without a valid assignment for this holder."""
 
 
 @dataclass(frozen=True)
@@ -79,9 +92,15 @@ def _check_resource(resource: str) -> str:
 
 
 class LeaseManager:
-    def __init__(self, shared_rx=(), max_ttl_s: float = 300.0):
+    def __init__(self, shared_rx=(), max_ttl_s: float = 300.0,
+                 assignments: Callable[..., tuple] | None = None):
+        """`assignments(holder_id, callsign, now, day) -> (bool, reason)` decides
+        `callsign:` leases; None refuses every callsign lease. Other resources
+        never call it."""
         self._shared_rx = frozenset(_check_resource(r) for r in shared_rx)
         self.max_ttl_s = max_ttl_s
+        self._assignments = assignments
+        self._void: set[int] = set()        # callsign tokens whose assignment check failed
         self._lock = threading.Lock()
         self._token = 0
         self._leases: dict[str, list[Lease]] = {}
@@ -104,6 +123,25 @@ class LeaseManager:
         self._leases[resource] = live
         return live
 
+    def _assignment(self, holder_id, resource, now, day) -> tuple[bool, str]:
+        """Ask the lookup for a callsign resource. Fails closed."""
+        if self._assignments is None:
+            return False, "no assignment lookup configured"
+        if not isinstance(day, _dt.date) or isinstance(day, _dt.datetime):
+            return False, "callsign leases need the UTC date (day)"
+        try:
+            res = self._assignments(holder_id, resource.split(":", 1)[1], now, day)
+            ok, why = res
+        except Exception as e:  # noqa: BLE001 - any lookup error denies
+            return False, f"assignment lookup failed: {type(e).__name__}"
+        return (ok is True), str(why)
+
+    def _deny_call(self, holder_id, resource, now, day) -> None:
+        ok, why = self._assignment(holder_id, resource, now, day)
+        if not ok:
+            self.events.append((now, f"deny-callsign:{resource}:{holder_id}"))
+            raise LeaseDenied(f"{resource} refused for {holder_id}: {why}")
+
     def _grant(self, resource, holder_id, mode, now, ttl, site) -> Lease:
         if not 0 < ttl <= self.max_ttl_s:
             raise LeaseError(f"ttl must be in (0, {self.max_ttl_s}]")
@@ -115,7 +153,7 @@ class LeaseManager:
 
     # -- API -----------------------------------------------------------------
     def acquire(self, holder_id: str, resource: str, mode: str, now: float, ttl: float,
-                site: str | None = None) -> Lease:
+                site: str | None = None, day: _dt.date | None = None) -> Lease:
         resource = _check_resource(resource)
         if mode not in MODES:
             raise LeaseError(f"mode must be one of {MODES}")
@@ -124,6 +162,8 @@ class LeaseManager:
             raise LeaseError("callsign leases are exclusive and need a site")
         with self._lock:
             self._clock(now)
+            if is_call:
+                self._deny_call(holder_id, resource, now, day)
             live = self._live(resource, now)
             if mode == "rx":
                 if resource not in self._shared_rx:
@@ -139,13 +179,13 @@ class LeaseManager:
             return self._grant(resource, holder_id, mode, now, ttl, site)
 
     def acquire_as(self, user, resource: str, mode: str, now: float, ttl: float,
-                   site: str | None = None) -> Lease:
+                   site: str | None = None, day: _dt.date | None = None) -> Lease:
         """`acquire` after the object-level check `lease.acquire` (deny by default)."""
         from .authz import Resource, authorize
         d = authorize(user, "lease.acquire", Resource("lease", None, resource, mode))
         if not d:
             raise PermissionError(f"lease.acquire denied: {d.reason}")
-        return self.acquire(user.user_id, resource, mode, now, ttl, site)
+        return self.acquire(user.user_id, resource, mode, now, ttl, site, day)
 
     def current(self, resource: str, now: float) -> Lease | None:
         try:
@@ -157,8 +197,13 @@ class LeaseManager:
                 return None
             return next((l for l in self._live(resource, now) if l.mode == "control"), None)
 
-    def validate(self, resource: str, token: int, now: float) -> bool:
-        """True only for the current control token of a live lease."""
+    def validate(self, resource: str, token: int, now: float,
+                 day: _dt.date | None = None) -> bool:
+        """True only for the current control token of a live lease.
+
+        For `callsign:` resources the assignment is checked again with `day`;
+        a refusal voids the token for good (no stale use after expiry).
+        """
         try:
             resource = _check_resource(resource)
         except LeaseError:
@@ -166,18 +211,41 @@ class LeaseManager:
         with self._lock:
             if not self._clock(now):
                 return False
-            ok = any(l.mode == "control" and l.token == token for l in self._live(resource, now))
-            if not ok:
+            lease = next((l for l in self._live(resource, now)
+                          if l.mode == "control" and l.token == token), None)
+            if lease is None:
                 self.events.append((now, f"stale-command:{resource}:{token}"))
-            return ok
+                return False
+            if resource.startswith("callsign:"):
+                return self._call_still_valid(lease, now, day)
+            return True
 
-    def renew(self, lease: Lease, now: float, ttl: float) -> Lease:
+    def _call_still_valid(self, lease: Lease, now: float, day) -> bool:
+        """Lock held. Re-check a callsign lease; void its token on refusal."""
+        if lease.token in self._void:
+            self.events.append((now, f"void-token:{lease.resource}:{lease.token}"))
+            return False
+        if not isinstance(day, _dt.date) or isinstance(day, _dt.datetime):
+            self.events.append((now, f"no-day:{lease.resource}:{lease.token}"))
+            return False
+        ok, _why = self._assignment(lease.holder_id, lease.resource, now, day)
+        if not ok:
+            self._void.add(lease.token)
+            self.events.append((now, f"assignment-lost:{lease.resource}:{lease.token}"))
+        return ok
+
+    def renew(self, lease: Lease, now: float, ttl: float,
+              day: _dt.date | None = None) -> Lease:
         with self._lock:
             if not self._clock(now):
                 raise LeaseError("clock ran backwards")
             live = self._live(lease.resource, now)
             if lease not in live:
                 raise LeaseError("lease expired, released or taken over")
+            if lease.resource.startswith("callsign:") and \
+                    not self._call_still_valid(lease, now, day):
+                raise LeaseDenied(f"{lease.resource}: assignment no longer valid "
+                                  "for this lease")
             if not 0 < ttl <= self.max_ttl_s:
                 raise LeaseError(f"ttl must be in (0, {self.max_ttl_s}]")
             new = Lease(lease.resource, lease.holder_id, lease.mode, lease.token, now + ttl, lease.site)
@@ -193,7 +261,8 @@ class LeaseManager:
                 self.events.append((now, f"release:{lease.resource}:{lease.token}"))
 
     def takeover(self, holder_id: str, resource: str, now: float, ttl: float,
-                 stop_confirmed: Callable[[], bool], site: str | None = None) -> Lease:
+                 stop_confirmed: Callable[[], bool], site: str | None = None,
+                 day: _dt.date | None = None) -> Lease:
         """Atomically replace the control lease, only after a confirmed safe STOP."""
         resource = _check_resource(resource)
         if resource.startswith("callsign:") and not site:
@@ -208,5 +277,6 @@ class LeaseManager:
                 for l in live:
                     if l.site != site:
                         raise LeaseConflict(f"{resource} in use at another site")
+                self._deny_call(holder_id, resource, now, day)
             self._leases[resource] = [l for l in live if l.mode != "control"]
             return self._grant(resource, holder_id, "control", now, ttl, site)
