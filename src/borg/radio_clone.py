@@ -4,8 +4,11 @@
 The radio's data input shares BLAU with PTT, so every byte sent to it pulls BLAU low for its start
 bit. The node does this only in clone mode (firmware 0.6.11, `cl_on`; first tried as bench build 0.6.9): PTT is locked, the pin is
 UART TX (open drain up to firmware 0.7.4, push-pull from 0.7.5, ADR-0019 amendment 4), and it falls back to the released PTT after 10 s without a command or on
-link loss. This module only *reads*: the handshake, the radio's ident block, the firmware version
-block and (#207) the whole memory as CHIRP's raw image. It never writes the radio's memory.
+link loss. This module reads: the handshake, the radio's ident block, the firmware version
+block and (#207) the whole memory as CHIRP's raw image. The only write is `upload_unchanged`
+(#6, operator decision 2026-12-31): it writes an image back only after a fresh read in the same
+clone session has shown the radio holds exactly that image, and only CHIRP's default main ranges,
+so the radio's memory cannot change through it.
 
 Protocol: as the CHIRP driver chirp/drivers/uv5r.py implements it (GPL-2.0-or-later; checked
 against upstream commit fcfe966d4b2f2bcea3174370fb58afa0f3b89449 of 2026-12-23; values and steps
@@ -240,6 +243,67 @@ def _handshake(link, step, retry_s):
     raise CloneError("keine Antwort auf die Magic-Folgen (Kabel, Funkgerät aus, falsches Modell?)")
 
 
+def _read_all(link, step, progress, retry_s):
+    """Ident and the whole memory in one clone session (the caller enters and leaves clone mode).
+    Returns (model, ident8, version, dropped, image, block_count)."""
+    total = (MAIN[1] - MAIN[0]) + (AUX[1] - AUX[0])
+    model, idb = _handshake(link, step, retry_s)
+    first = True
+    times, retried = [], []
+
+    def blk(addr, size=0x40):
+        nonlocal first
+        why, t0 = [], time.monotonic()
+        b = read_block(link, addr, first, size=size, why=why)
+        for _ in range(BLOCK_RETRIES):
+            if b is not None or first:
+                break
+            # the radio's bytes can be lost between node and host (UDP, #246): let the line go
+            # quiet, acknowledge the block as the radio expects, and ask for the same address
+            # again. Read only, the same request as before.
+            gaps = getattr(link, "clone_gaps", None)
+            step(f"Block {addr:04x}: {'; '.join(why)}"
+                 f"{f', {gaps} Datagramme bisher verloren' if gaps else ''} – erneut angefordert")
+            retried.append(addr)
+            link.clone_read(512, REST_S)
+            link.clone_write(ACK)
+            time.sleep(BLOCK_PAUSE_S)
+            b = read_block(link, addr, False, size=size, why=why)
+        dt = time.monotonic() - t0
+        first = False
+        if b is None:
+            slow = f", langsamster Block bisher {max(times):.2f} s" if times else ""
+            gaps = getattr(link, "clone_gaps", None)
+            lost = f", {gaps} Datagramme verloren" if gaps else ""
+            raise CloneError(f"Block {addr:04x} nicht gelesen ({'; '.join(why) or 'unbekannt'}; "
+                             f"nach {dt:.2f} s, {len(times)} Blöcke davor{slow}{lost})")
+        times.append(dt)
+        return b
+
+    blk(0x1E80)                                    # discarded
+    vblk = blk(0x1EC0)
+    dropped = blk(0x1FC0)[15:16] == b"\xff"
+    version = vblk[48:62].rstrip(b"\x00\xff").decode("ascii", "replace")
+    step(f"Version {version!r}, dropped byte: {dropped}")
+    data = bytearray(idb)
+    for a in range(MAIN[0], MAIN[1], 0x40):
+        data += blk(a)
+        progress(len(data) - 8, total)
+    aux_end = 0x1FC0 if dropped else AUX[1]
+    for a in range(AUX[0], aux_end, 0x40):
+        data += blk(a)
+    if dropped:
+        for a in range(0x1FC0, AUX[1], 0x10):
+            data += blk(a, 0x10)
+    progress(total, total)
+    step(f"{len(times)} Blöcke in {sum(times):.1f} s, langsamster {max(times):.2f} s, "
+         f"{len(retried)} erneut angefordert")
+    if len(data) != IMAGE_SIZE:
+        raise CloneError(f"Abbild hat {len(data)} statt {IMAGE_SIZE} Bytes")
+    return model, idb, version, dropped, bytes(data), len(times)
+
+
+
 def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float = RETRY_S,
              progress=lambda done, total: None) -> dict:
     """The radio's whole memory as CHIRP's raw image (8-byte ident + main + aux), read only.
@@ -249,73 +313,86 @@ def download(link, log=lambda m: None, settle: float = SETTLE_S, retry_s: float 
     on radios that drop byte 0x1FCF, 0x1FC0-0x1FFF in 0x10 blocks. Raises CloneError; the node
     leaves clone mode in any case.
     """
+    import hashlib
     steps = []
 
     def step(m):
         steps.append(m)
         log(m)
 
-    total = (MAIN[1] - MAIN[0]) + (AUX[1] - AUX[0])
     _enter(link, step)
     time.sleep(settle)
     try:
-        model, idb = _handshake(link, step, retry_s)
-        first = True
-
-        times, retried = [], []
-
-        def blk(addr, size=0x40):
-            nonlocal first
-            why, t0 = [], time.monotonic()
-            b = read_block(link, addr, first, size=size, why=why)
-            for _ in range(BLOCK_RETRIES):
-                if b is not None or first:
-                    break
-                # the radio's bytes can be lost between node and host (UDP, #246): let the line go
-                # quiet, acknowledge the block as the radio expects, and ask for the same address
-                # again. Read only, the same request as before.
-                gaps = getattr(link, "clone_gaps", None)
-                step(f"Block {addr:04x}: {'; '.join(why)}"
-                     f"{f', {gaps} Datagramme bisher verloren' if gaps else ''} – erneut angefordert")
-                retried.append(addr)
-                link.clone_read(512, REST_S)
-                link.clone_write(ACK)
-                time.sleep(BLOCK_PAUSE_S)
-                b = read_block(link, addr, False, size=size, why=why)
-            dt = time.monotonic() - t0
-            first = False
-            if b is None:
-                slow = f", langsamster Block bisher {max(times):.2f} s" if times else ""
-                gaps = getattr(link, "clone_gaps", None)
-                lost = f", {gaps} Datagramme verloren" if gaps else ""
-                raise CloneError(f"Block {addr:04x} nicht gelesen ({'; '.join(why) or 'unbekannt'}; "
-                                 f"nach {dt:.2f} s, {len(times)} Blöcke davor{slow}{lost})")
-            times.append(dt)
-            return b
-
-        blk(0x1E80)                                    # discarded
-        vblk = blk(0x1EC0)
-        dropped = blk(0x1FC0)[15:16] == b"\xff"
-        version = vblk[48:62].rstrip(b"\x00\xff").decode("ascii", "replace")
-        step(f"Version {version!r}, dropped byte: {dropped}")
-        data = bytearray(idb)
-        for a in range(MAIN[0], MAIN[1], 0x40):
-            data += blk(a)
-            progress(len(data) - 8, total)
-        aux_end = 0x1FC0 if dropped else AUX[1]
-        for a in range(AUX[0], aux_end, 0x40):
-            data += blk(a)
-        if dropped:
-            for a in range(0x1FC0, AUX[1], 0x10):
-                data += blk(a, 0x10)
-        progress(total, total)
-        step(f"{len(times)} Blöcke in {sum(times):.1f} s, langsamster {max(times):.2f} s, "
-             f"{len(retried)} erneut angefordert")
-        if len(data) != IMAGE_SIZE:
-            raise CloneError(f"Abbild hat {len(data)} statt {IMAGE_SIZE} Bytes")
-        import hashlib
+        model, idb, version, dropped, data, _ = _read_all(link, step, progress, retry_s)
         return {"model": model, "ident": idb.hex(), "version": version, "dropped_byte": dropped,
-                "image": bytes(data), "sha256": hashlib.sha256(data).hexdigest(), "steps": steps}
+                "image": data, "sha256": hashlib.sha256(data).hexdigest(), "steps": steps}
+    finally:
+        _leave(link, step)
+
+
+# CHIRP _do_upload, default main ranges as image offsets (8-byte ident first). The gaps
+# 0x0CF8-0x0D08 and 0x0DF8-0x0E08 (radio 0x0CF0-0x0CFF, 0x0DF0-0x0DFF) are never written. The aux
+# block (settings, band limits, version) is not written at all by upload_unchanged.
+UPLOAD_MAIN = ((0x0008, 0x0CF8), (0x0D08, 0x0DF8), (0x0E08, 0x1808))
+WRITE_SIZE = 0x10
+WRITE_PAUSE_S = 0.05             # CHIRP _send_block: 50 ms before reading the ack
+
+
+def upload_unchanged(link, image: bytes, log=lambda m: None, settle: float = SETTLE_S,
+                     retry_s: float = RETRY_S, progress=lambda done, total: None) -> dict:
+    """Write `image` back to the radio, only if the radio already holds exactly this image (#6).
+
+    One clone session: handshake (the radio's ident must equal the image's), a full read as in
+    download(), a byte-for-byte compare with `image` (any difference: CloneError, nothing written),
+    then CHIRP's write frames 'X' addr_hi addr_lo 0x10 + 16 bytes for UPLOAD_MAIN, each answered
+    by 0x06. The aux block is not written. Because every byte written equals the byte the radio
+    holds, an abort at any block leaves the memory as it was. Verify with a fresh download().
+    """
+    import hashlib
+    if len(image) != IMAGE_SIZE:
+        raise CloneError(f"Abbild hat {len(image)} statt {IMAGE_SIZE} Bytes")
+    steps = []
+
+    def step(m):
+        steps.append(m)
+        log(m)
+
+    blocks = [(off - 8, image[off:off + WRITE_SIZE]) for a, b in UPLOAD_MAIN
+              for off in range(a, b, WRITE_SIZE)]
+    _enter(link, step)
+    time.sleep(settle)
+    written = 0
+    try:
+        model, idb, version, dropped, data, _ = _read_all(link, step, lambda d, t: None, retry_s)
+        if idb != image[:8]:
+            raise CloneError(f"Kennung des Geräts {idb.hex()} passt nicht zum Abbild {image[:8].hex()}")
+        if data != image:
+            diff = sum(1 for x, y in zip(data, image) if x != y)
+            raise CloneError(f"Gerät weicht in {diff} Bytes vom Abbild ab – nur unveränderter Upload "
+                             f"freigegeben, nichts geschrieben")
+        step(f"Gerät und Abbild bytegleich (sha256 {hashlib.sha256(image).hexdigest()[:8]}), "
+             f"schreibe {len(blocks)} Blöcke à 16 Bytes (Hauptspeicher, ohne Kalibrierlücken und Aux)")
+        rest = link.clone_read(4, REST_S)            # the ack for the last read block, if it came
+        if rest.strip(ACK):
+            raise CloneError(f"unerwartete Bytes vor dem Schreiben: {rest.hex()}, nichts geschrieben")
+        pending = len(rest) == 0                     # the radio may send that ack with the next frame
+        for addr, chunk in blocks:
+            link.clone_write(bytes([0x58, addr >> 8, addr & 0xFF, WRITE_SIZE]) + chunk)
+            time.sleep(WRITE_PAUSE_S)
+            ack = link.clone_read(1, 1.0)
+            if ack == ACK and pending:
+                ack2 = link.clone_read(1, 0.2)
+                if ack2 not in (b"", ACK):
+                    raise CloneError(f"Block {addr:04x}: Antwort {(ack + ack2).hex()}")
+                pending = False
+            if ack != ACK:
+                raise CloneError(f"Block {addr:04x} nicht bestätigt ({ack.hex() or 'keine Antwort'}{_rest(link, ack)}); "
+                                 f"{written} Blöcke davor geschrieben, alle bytegleich zum Gerät")
+            written += 1
+            progress(written, len(blocks))
+        step(f"{written} Blöcke geschrieben und bestätigt")
+        return {"model": model, "ident": idb.hex(), "version": version, "written_blocks": written,
+                "sha256": hashlib.sha256(image).hexdigest(), "steps": steps}
     finally:
         _leave(link, step)
 

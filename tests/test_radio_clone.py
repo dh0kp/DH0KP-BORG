@@ -583,6 +583,109 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual(res["model"], "wp970i burst")
 
 
+class WritingRadio(FakeRadio):
+    """FakeRadio that also takes CHIRP write frames 'X' addr 0x10 + 16 bytes (#6)."""
+
+    def __init__(self, refuse_at=None, ack_now=False, **kw):
+        super().__init__(**kw)
+        self.refuse_at, self.ack_now, self.written = refuse_at, ack_now, []
+
+    def clone_write(self, data, gap_ms=0):
+        if data[:1] == b"X" and len(data) == 4 + 0x10 and self.stage == "clone":
+            self.writes.append((data, gap_ms))
+            addr = int.from_bytes(data[1:3], "big")
+            if addr == self.refuse_at:
+                return
+            self.mem[addr:addr + 0x10] = data[4:]
+            self.written.append(addr)
+            out = (b"\x06" if self.blocks and not self.written[:-1] and not self.ack_now else b"") + b"\x06"
+            for b in out:
+                self.rx.put(b)
+            return
+        if self.ack_now and self.stage == "clone" and data[:1] == b"S":
+            self.writes.append((data, gap_ms))
+            addr, size = int.from_bytes(data[1:3], "big"), data[3]
+            for b in b"X" + data[1:4] + bytes(self.mem[addr:addr + size]):
+                self.rx.put(b)
+            self.blocks += 1
+            return
+        if self.ack_now and data == b"\x06" and self.stage == "clone" and self.blocks:
+            self.writes.append((data, gap_ms))
+            self.rx.put(0x06)                  # this radio answers the block ack at once
+            return
+        super().clone_write(data, gap_ms)
+
+
+def _image_of(r):
+    return bytes.fromhex("aa30760400000ddd")[:-1] + b"\xdd" + bytes(r.mem[0:0x1800]) + bytes(r.mem[0x1EC0:0x2000])
+
+
+class UploadUnchanged(unittest.TestCase):
+    def setUp(self):
+        saved = radio_clone.WRITE_PAUSE_S, radio_clone.BLOCK_PAUSE_S
+        radio_clone.WRITE_PAUSE_S = radio_clone.BLOCK_PAUSE_S = 0       # the fake answers at once
+
+        def restore():
+            radio_clone.WRITE_PAUSE_S, radio_clone.BLOCK_PAUSE_S = saved
+        self.addCleanup(restore)
+
+    def _radio(self, **kw):
+        r = WritingRadio(**kw)
+        r.mem[0x1FC0 + 15] = 0x00                      # no dropped byte: aux read in 0x40 blocks
+        return r
+
+    def test_unchanged_image_is_written_back_main_only(self):
+        for ack_now in (False, True):
+            with self.subTest(ack_now=ack_now):
+                r = self._radio(ack_now=ack_now)
+                img = _image_of(r)
+                before = bytes(r.mem)
+                res = radio_clone.upload_unchanged(r, img, settle=0, retry_s=0)
+                self.assertEqual(res["written_blocks"], (0xCF0 + 0xF0 + 0xA00) // 0x10)
+                self.assertEqual(bytes(r.mem), before)                   # nothing changed
+                w = set(r.written)
+                self.assertFalse(w & set(range(0x0CF0, 0x0D00)) or w & set(range(0x0DF0, 0x0E00)))
+                self.assertTrue(all(a < 0x1800 for a in w))             # aux never written
+                self.assertEqual(r.state, ["on", "off"])
+
+    def test_a_different_radio_memory_refuses_before_any_write(self):
+        r = self._radio()
+        img = bytearray(_image_of(r))
+        img[3860] ^= 0x01                                                # one bit, VFO A frequency
+        with self.assertRaisesRegex(radio_clone.CloneError, "weicht in 1 Bytes"):
+            radio_clone.upload_unchanged(r, bytes(img), settle=0, retry_s=0)
+        self.assertEqual(r.written, [])
+        self.assertEqual(r.state, ["on", "off"])
+
+    def test_other_ident_refuses(self):
+        r = self._radio()
+        img = b"\x00" * 8 + _image_of(r)[8:]
+        with self.assertRaisesRegex(radio_clone.CloneError, "Kennung"):
+            radio_clone.upload_unchanged(r, img, settle=0, retry_s=0)
+        self.assertEqual(r.written, [])
+
+    def test_missing_ack_stops_and_memory_is_unchanged(self):
+        r = self._radio(refuse_at=0x0400)
+        img = _image_of(r)
+        before = bytes(r.mem)
+        with self.assertRaisesRegex(radio_clone.CloneError, "Block 0400 nicht bestätigt.*64 Blöcke davor"):
+            radio_clone.upload_unchanged(r, img, settle=0, retry_s=0)
+        self.assertEqual(bytes(r.mem), before)
+        self.assertNotIn(0x0410, r.written)                              # stops at the first refusal
+        self.assertEqual(r.state, ["on", "off"])
+
+    def test_wrong_size_never_enters_clone_mode(self):
+        r = self._radio()
+        with self.assertRaises(radio_clone.CloneError):
+            radio_clone.upload_unchanged(r, b"short", settle=0, retry_s=0)
+        self.assertEqual(r.state, [])
+
+    def test_download_never_sends_a_write_frame(self):
+        r = self._radio()
+        radio_clone.download(r, settle=0, retry_s=0)
+        self.assertFalse(any(d[:1] == b"X" for d, _ in r.writes))
+        self.assertEqual(r.written, [])
+
 if __name__ == "__main__":
     unittest.main()
 
