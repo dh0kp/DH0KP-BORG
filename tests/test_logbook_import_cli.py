@@ -102,17 +102,43 @@ class ImportCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual([r[1] for r in self.rows(out)], ["new", "duplicate"])
 
-    def test_rejected_record_writes_nothing(self):
-        self.file.write_text(adi(("Q1AAA", {}), ("Q2BBB", {"BAND": "2m"}), ("Q3CCC", {})))
-        for extra in (("--dry-run",), ()):
-            rc, out, err = self.run_cli("import-adif", str(self.file), *extra)
-            self.assertEqual(rc, cli.EXIT_REJECTED)
-            rows = self.rows(out)
-            self.assertEqual([r[1] for r in rows], ["new", "rejected", "new"])
-            self.assertIn("does not match frequency", rows[1][4])
-            self.assertIn("# new: 2  duplicate: 0  rejected: 1", out)
-            self.assertIn("all or nothing", err)
-        self.assertEqual(self.entries(), [])
+    def test_mixed_file_imports_good_records_and_skips_rejected(self):
+        # Operator decision 31.12.2026: valid records are imported, rejected ones skipped.
+        self.file.write_text(adi(("Q1AAA", {}), ("Q2BBB", {"BAND": "2m"}), ("Q3CCC", {}),
+                                 ("Q4DDD", {"FREQ": "abc"})))
+        # Dry run: same counts, writes nothing, creates no file.
+        rc, out, err = self.run_cli("import-adif", str(self.file), "--dry-run")
+        self.assertEqual(rc, cli.EXIT_REJECTED)
+        rows = self.rows(out)
+        self.assertEqual([r[:2] for r in rows], [["1", "new"], ["2", "rejected"], ["3", "new"],
+                                                 ["4", "rejected"]])
+        self.assertIn("does not match frequency", rows[1][4])
+        self.assertIn("# new: 2  duplicate: 0  rejected: 2", out)
+        self.assertIn("# dry run: nothing written", out)
+        self.assertIn("would be skipped", err)
+        self.assertFalse(os.path.exists(self.db))
+        # Real import: the good records in one go, the bad ones listed and skipped.
+        rc, out, err = self.run_cli("import-adif", str(self.file))
+        self.assertEqual(rc, cli.EXIT_REJECTED)
+        self.assertEqual([r[:2] for r in self.rows(out)], [r[:2] for r in rows])
+        self.assertIn("# new: 2  duplicate: 0  rejected: 2", out)
+        self.assertIn("# imported 2 entries", out)
+        self.assertIn("2 record(s) rejected and skipped", err)
+        self.assertEqual(sorted(e.call for e in self.entries()), ["Q1AAA", "Q3CCC"])
+        # Re-import: duplicates for the good ones, the same rejects.
+        rc, out, _ = self.run_cli("import-adif", str(self.file))
+        self.assertEqual(rc, cli.EXIT_REJECTED)
+        self.assertEqual([r[:2] for r in self.rows(out)],
+                         [["1", "duplicate"], ["2", "rejected"], ["3", "duplicate"],
+                          ["4", "rejected"]])
+        self.assertIn("# new: 0  duplicate: 2  rejected: 2", out)
+        self.assertEqual(len(self.entries()), 2)
+        # A dry run against the filled logbook reports the same, and changes nothing.
+        before = pathlib.Path(self.db).read_bytes()
+        rc, out2, _ = self.run_cli("import-adif", str(self.file), "--dry-run")
+        self.assertEqual(rc, cli.EXIT_REJECTED)
+        self.assertEqual(self.rows(out2), self.rows(out))
+        self.assertEqual(pathlib.Path(self.db).read_bytes(), before)
 
     def test_bad_files(self):
         big = self.dir / "big.adi"
@@ -225,6 +251,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([s[1] for s in adif.plan(lb, text)], ["duplicate", "duplicate"])
         with self.assertRaises(ValueError):
             adif.plan(lb, text, owner_id="Alice")
+
+    def test_import_into_default_stays_all_or_nothing(self):
+        lb = Logbook()
+        self.addCleanup(lb.close)
+        text = adi(("Q1AAA", {}), ("Q2BBB", {"BAND": "2m"}))
+        with self.assertRaisesRegex(ValueError, "ADIF record 2"):
+            adif.import_into(lb, text)
+        self.assertEqual(lb.entries(), [])
+        self.assertEqual(adif.import_into(lb, text, skip_rejected=True),
+                         {"added": 1, "duplicates": 0, "rejected": 1})
+        self.assertEqual(adif.import_into(lb, text, skip_rejected=True),
+                         {"added": 0, "duplicates": 1, "rejected": 1})
+        with self.assertRaises(ValueError):                    # a file that does not parse
+            adif.import_into(lb, "<CALL:9>Q1AAA <EOR>", skip_rejected=True)
 
 
 if __name__ == "__main__":

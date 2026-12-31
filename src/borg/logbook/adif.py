@@ -308,14 +308,21 @@ def plan(logbook, text: str, owner_id: str | None = None) -> list[tuple]:
 
 
 def import_into(logbook, text: str, by: str = "adif-import",
-               owner_id: str | None = None) -> dict:
-    """Import ADI text atomically: any invalid record aborts the whole import
-    before anything is written. Duplicates (also within the file) are skipped.
-    `owner_id` as in `plan`."""
+               owner_id: str | None = None, skip_rejected: bool = False) -> dict:
+    """Import ADI text. Duplicates (also within the file) are skipped.
+    Default: atomic, any invalid record aborts the whole import before anything
+    is written. `skip_rejected=True` (the `import-adif` CLI, operator decision
+    31.12.2026): invalid records are skipped and every new record is written in
+    one transaction; the result then also counts `rejected`. A file that does not
+    parse as a whole always raises. `owner_id` as in `plan`."""
     steps = plan(logbook, text, owner_id)
-    for n, status, _e, reason in steps:
-        if status == "rejected":
-            raise ValueError(f"ADIF record {n}: {reason}")
+    rejected = [(n, reason) for n, status, _e, reason in steps if status == "rejected"]
+    if rejected and not skip_rejected:
+        n, reason = rejected[0]
+        raise ValueError(f"ADIF record {n}: {reason}")
     new = [e for _n, status, e, _r in steps if status == "new"]
     logbook.add_many(new, by=by, reason="ADIF import")
-    return {"added": len(new), "duplicates": len(steps) - len(new)}
+    result = {"added": len(new), "duplicates": len(steps) - len(new) - len(rejected)}
+    if skip_rejected:
+        result["rejected"] = len(rejected)
+    return result

@@ -18,7 +18,8 @@ Exit codes: 0 done; 1 other error (logbook cannot be opened, entry refused,
 duplicate in add-rx/add-swl, backup/restore failed); 2 usage error
 (argparse) or a bad --cty file. import-adif also: 3 the input is not a readable
 ADI file (missing, symlink, not a regular file, larger than MAX_ADIF_BYTES, not
-ASCII, parse error, no records); 4 one or more records rejected, nothing written.
+ASCII, parse error, no records); 4 done, but one or more records were rejected
+and skipped (operator decision 31.12.2026: valid records are imported).
 
 Only `rx_event` and `swl` can be added by hand here; `add-heard` makes them from the
 callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. `import-adif`
@@ -43,7 +44,7 @@ MAX_TRANSCRIPT = 10_000
 # import-adif reads at most this many bytes; about 20 000 records of a typical log.
 MAX_ADIF_BYTES = 5_000_000
 EXIT_BAD_INPUT = 3       # import-adif: the file is not a readable ADI file
-EXIT_REJECTED = 4        # import-adif: records rejected, nothing written
+EXIT_REJECTED = 4        # import-adif: done, rejected records skipped
 
 
 def _add(lb: Logbook, args, kind: Kind) -> int:
@@ -205,8 +206,10 @@ IMPORT_HEADER = ("record", "status", "kind", "call", "reason")
 
 
 def _import(lb: Logbook, args, text: str) -> int:
-    """ADI file into the logbook through adif.plan / adif.import_into. A dry run
-    works on the read-only snapshot that main() opened, so nothing is written."""
+    """ADI file into the logbook through adif.plan / adif.import_into with
+    skip_rejected=True: new records in one transaction, rejected ones listed and
+    skipped. A dry run works on the read-only snapshot that main() opened, so
+    nothing is written."""
     steps = adif.plan(lb, text, args.owner)      # text and owner were checked in main()
     print("\t".join(IMPORT_HEADER))
     count = {"new": 0, "duplicate": 0, "rejected": 0}
@@ -216,12 +219,8 @@ def _import(lb: Logbook, args, text: str) -> int:
                          _cell(reason))))
     print(f"# new: {count['new']}  duplicate: {count['duplicate']}  "
           f"rejected: {count['rejected']}")
-    if count["rejected"]:
-        print(f"error: {count['rejected']} record(s) rejected; the import is all or nothing, "
-              f"so {'a real import would write' if args.dry_run else 'it wrote'} nothing",
-              file=sys.stderr)
-        return EXIT_REJECTED
-    adif.import_into(lb, text, owner_id=args.owner)     # into the snapshot on a dry run
+    # Into the snapshot on a dry run.
+    adif.import_into(lb, text, owner_id=args.owner, skip_rejected=True)
     print("# dry run: nothing written" if args.dry_run
           else f"# imported {count['new']} entries")
     if lb.cty is not None:
@@ -240,6 +239,11 @@ def _import(lb: Logbook, args, text: str) -> int:
         print(LIST_DXCC_NOTE)
         print(f"# DXCC hints {'computed' if args.dry_run else 'stored'}: {stored}; "
               f"ADIF DXCC/COUNTRY vs hint mismatch: {mismatch}; {lb.cty.source}")
+    if count["rejected"]:
+        print(f"warning: {count['rejected']} record(s) rejected and "
+              f"{'would be ' if args.dry_run else ''}skipped; see the lines with status "
+              f"'rejected'", file=sys.stderr)
+        return EXIT_REJECTED
     return 0
 
 
@@ -382,7 +386,7 @@ def main(argv=None) -> int:
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p = sub.add_parser("import-adif", help="import an ADI file as qso_candidate / swl entries "
-                                           "(all or nothing; duplicates skipped)")
+                                           "(duplicates and rejected records skipped)")
     p.add_argument("file", help=f"local ADI file, at most {MAX_ADIF_BYTES} bytes; "
                                 f"a symlink is refused")
     p.add_argument("--owner", type=_owner_arg,
