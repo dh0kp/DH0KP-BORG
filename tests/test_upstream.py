@@ -99,6 +99,60 @@ class UpstreamRegistryTests(unittest.TestCase):
         e["notes"] = "fork justified; update plan: rebase monthly on upstream releases"
         self.assertEqual(up.validate_entry(e), [])
 
+    def test_spdx_expression_parsing(self):
+        self.assertEqual(up.spdx_alternatives("MIT"), [["MIT"]])
+        self.assertEqual(up.spdx_alternatives("LGPL-2.1-or-later AND GPL-2.0-or-later"),
+                         [["LGPL-2.1-or-later", "GPL-2.0-or-later"]])
+        self.assertEqual(up.spdx_alternatives("GPL-2.0-only OR MIT AND BSD-3-Clause"),
+                         [["GPL-2.0-only"], ["MIT", "BSD-3-Clause"]])          # AND binds tighter
+        self.assertEqual(up.spdx_alternatives("GPL-3.0-or-later WITH GCC-exception-3.1"),
+                         [["GPL-3.0-or-later"]])
+        for bad in (None, "", " MIT", "MIT\n", "(MIT OR BSD-3-Clause)", "MIT and BSD-3-Clause",
+                    "MIT AND", "MIT  AND BSD-3-Clause", "NOASSERTION", "NONE", "GPL-2.0", "GPL-3.0",
+                    "LGPL-2.1", "AGPL-3.0", "GPL-2.0+", "gpl-2.0", "MIT AND GPL-3.0"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(up.spdx_alternatives(bad))
+
+    def test_ambiguous_gnu_licence_blocks_evaluated_and_above(self):
+        for st in ("evaluated", "approved-for-simulation"):
+            for spdx in ("GPL-3.0", "GPL-2.0+", "LGPL-2.1 AND MIT"):
+                with self.subTest(st=st, spdx=spdx):
+                    e = copy.deepcopy(APPROVED)
+                    e["status"] = st
+                    e["license"]["spdx_detected"] = spdx
+                    self.assertIn(f"{st} needs a flat SPDX expression with -only/-or-later for GNU licences",
+                                  up.validate_entry(e))
+                    self.assertFalse(up.may_integrate(e))
+        e = copy.deepcopy(APPROVED)                       # discovered keeps the raw API detection
+        e.update(status="discovered", pinned_version=None, evidence=[])
+        e["license"].update(spdx_detected="GPL-3.0", verified=False, gpl3_compatible="unassessed")
+        self.assertEqual(up.validate_entry(e), [])
+
+    def test_gpl2_only_cannot_be_marked_compatible(self):
+        for spdx in ("GPL-2.0-only", "MIT AND GPL-2.0-only", "gpl-2.0-only", "GPL-1.0-only",
+                     "GPL-2.0-only OR GPL-1.0-only"):
+            with self.subTest(spdx=spdx):
+                e = copy.deepcopy(APPROVED)
+                e["license"]["spdx_detected"] = spdx
+                self.assertTrue(any("cannot be combined with GPL-3.0-or-later" in m
+                                    for m in up.validate_entry(e)))
+                self.assertFalse(up.may_integrate(e))
+                e["license"]["gpl3_compatible"] = "process-boundary-only"
+                self.assertEqual(up.validate_entry(e), [])
+                e["license"]["gpl3_compatible"] = "incompatible"
+                e["status"] = "evaluated"
+                self.assertEqual(up.validate_entry(e), [])
+        e = copy.deepcopy(APPROVED)                       # a compatible OR alternative suffices
+        e["license"]["spdx_detected"] = "GPL-2.0-only OR GPL-3.0-or-later"
+        self.assertEqual(up.validate_entry(e), [])
+
+    def test_id_must_match_completely(self):
+        for bad in ("example-lib\n", "Example", "-lib", ""):
+            with self.subTest(bad=bad):
+                e = copy.deepcopy(APPROVED)
+                e["id"] = bad
+                self.assertIn("id must be lower-case [a-z0-9._-]", up.validate_entry(e))
+
     def test_registry_level_errors(self):
         reg = up.load()
         self.assertTrue(up.validate({}))
