@@ -15,7 +15,9 @@ One lease table per station core. Resources are named `radio:…`, `rfpath:…`,
   safe STOP (e.g. from the local guard: PTT released, motor stopped).
 * A callsign lease carries a site. A second live lease on the same callsign is
   refused, and from a different site with an explicit reason (AfuV §11(6) as a
-  reference only, no interpretation).
+  reference only, no interpretation). The callsign part is canonicalised to the
+  upper-case base callsign, so `callsign:q0test` and `callsign:Q0TEST/T` name
+  the same resource as `callsign:Q0TEST`; a suffix cannot open a second lease.
 
 A lease is no TX or motion permission: the local guard (#5) and the release
 gates (#17) decide independently (ADR-0007). `now` is monotonic seconds.
@@ -25,6 +27,8 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 from typing import Callable
+
+from .model import CALLSIGN
 
 PREFIXES = ("radio:", "rfpath:", "rotor:", "callsign:")
 MODES = ("control", "rx")
@@ -48,10 +52,25 @@ class Lease:
     site: str | None = None
 
 
+def base_callsign(text: str) -> str:
+    """Upper-case base callsign of `text`, e.g. 'q0test/T' -> 'Q0TEST'.
+
+    Splits on '/' and needs exactly one part with a callsign shape; anything
+    else (no part, or two parts that could each be a callsign) is refused.
+    """
+    parts = [p for p in str(text).upper().split("/") if CALLSIGN.match(p)]
+    if len(parts) != 1:
+        raise LeaseError(f"no unambiguous base callsign in {text!r}")
+    return parts[0]
+
+
 def _check_resource(resource: str) -> str:
+    """Validate a resource name; callsign resources come back canonical."""
     if not isinstance(resource, str) or not resource.startswith(PREFIXES) \
             or resource.split(":", 1)[1] == "":
         raise LeaseError(f"unknown resource {resource!r}")
+    if resource.startswith("callsign:"):
+        return "callsign:" + base_callsign(resource.split(":", 1)[1])
     return resource
 
 
@@ -93,7 +112,7 @@ class LeaseManager:
     # -- API -----------------------------------------------------------------
     def acquire(self, holder_id: str, resource: str, mode: str, now: float, ttl: float,
                 site: str | None = None) -> Lease:
-        _check_resource(resource)
+        resource = _check_resource(resource)
         if mode not in MODES:
             raise LeaseError(f"mode must be one of {MODES}")
         is_call = resource.startswith("callsign:")
@@ -125,6 +144,10 @@ class LeaseManager:
         return self.acquire(user.user_id, resource, mode, now, ttl, site)
 
     def current(self, resource: str, now: float) -> Lease | None:
+        try:
+            resource = _check_resource(resource)
+        except LeaseError:
+            return None
         with self._lock:
             if not self._clock(now):
                 return None
@@ -132,6 +155,10 @@ class LeaseManager:
 
     def validate(self, resource: str, token: int, now: float) -> bool:
         """True only for the current control token of a live lease."""
+        try:
+            resource = _check_resource(resource)
+        except LeaseError:
+            return False
         with self._lock:
             if not self._clock(now):
                 return False
@@ -164,7 +191,7 @@ class LeaseManager:
     def takeover(self, holder_id: str, resource: str, now: float, ttl: float,
                  stop_confirmed: Callable[[], bool], site: str | None = None) -> Lease:
         """Atomically replace the control lease, only after a confirmed safe STOP."""
-        _check_resource(resource)
+        resource = _check_resource(resource)
         if resource.startswith("callsign:") and not site:
             raise LeaseError("callsign leases need a site")
         with self._lock:

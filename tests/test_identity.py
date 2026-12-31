@@ -76,6 +76,26 @@ class ModelTests(unittest.TestCase):
         self.assertTrue(a.valid_on(dt.date(2028, 12, 31)))
         self.assertFalse(a.valid_on(dt.date(2029, 1, 1)))
 
+    def test_assignment_validity_window(self):
+        # entered end date before the DN sunset wins; no end date is capped at the sunset
+        early = CallsignAssignment("DN3TST", "training", OP, dt.date(2026, 1, 1),
+                                   dt.date(2027, 6, 30), True)
+        self.assertEqual(early.effective_until, dt.date(2027, 6, 30))
+        self.assertTrue(early.valid_on(dt.date(2027, 6, 30)))
+        self.assertFalse(early.valid_on(dt.date(2027, 7, 1)))
+        open_end = CallsignAssignment("DN8ZZZ", "training", OP, dt.date(2026, 1, 1), None, True)
+        self.assertEqual(open_end.effective_until, dt.date(2028, 12, 31))
+        self.assertFalse(open_end.valid_on(dt.date(2029, 1, 1)))
+        self.assertFalse(open_end.valid_on(dt.date(2025, 12, 31)))        # before valid_from
+        # the cap applies only to DN0AAA-DN8ZZZ; other assignments keep their own dates
+        other = CallsignAssignment("Q0TEST", "personal", OP, dt.date(2020, 1, 1),
+                                   dt.date(2030, 6, 30), True)
+        self.assertTrue(other.valid_on(dt.date(2030, 6, 30)))
+        self.assertFalse(other.valid_on(dt.date(2030, 7, 1)))
+        self.assertTrue(CallsignAssignment("Q0TEST", "personal", OP, dt.date(2020, 1, 1), None,
+                                           True).valid_on(dt.date(2040, 1, 1)))
+        self.assertFalse(other.valid_on("2027-03-01"))                    # not a date: deny
+
     def test_dn_never_assumed(self):
         self.assertIsNone(IdentityStore().callsign("DN1ABC"))
         unverified = CallsignAssignment("DN2ABC", "training", OP, dt.date(2026, 1, 1))
@@ -179,6 +199,45 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(S.suffix_for("digital"), "/T")
         self.assertTrue(s.precondition(1.0, DAY)[0])
         self.assertEqual(s.record()["instructor_id"], OP)
+
+    def test_transmission_identity_per_emission(self):
+        for emission, expected in (("voice", "Q0TEST/Trainee"), ("cw", "Q0TEST/T"),
+                                   ("digital", "Q0TEST/T")):
+            with self.subTest(emission):
+                s = start(station(), scope=S.Scope("test-hf", emission))
+                self.assertEqual(s.transmission_identity(emission, 1.0, DAY), expected)
+                ok, why = s.check_identity(expected, emission, 1.0, DAY)
+                self.assertTrue(ok, why)
+                self.assertIn("not a TX permission", why)
+
+    def test_transmission_identity_refuses_wrong_suffix(self):
+        s = start(station())                                     # voice session
+        for bad in ("Q0TEST", "Q0TEST/T", "Q0TEST/TRAINEE", "q0test/Trainee", "Q0TEST/Trainee/P",
+                    "Q0TEST /Trainee", "DN0TST/Trainee", "", None):
+            with self.subTest(bad):
+                self.assertFalse(s.check_identity(bad, "voice", 1.0, DAY)[0])
+        cw = start(station(), scope=S.Scope("test-hf", "cw"))
+        for bad in ("Q0TEST", "Q0TEST/Trainee", "Q0TEST/t"):
+            with self.subTest(bad):
+                self.assertFalse(cw.check_identity(bad, "cw", 1.0, DAY)[0])
+        self.assertEqual(s.state, S.SessionState.ACTIVE)         # a refusal does not lock
+        self.assertEqual(cw.state, S.SessionState.ACTIVE)
+
+    def test_transmission_identity_outside_scope_or_locked(self):
+        s = start(station())                                     # voice session
+        for emission in ("cw", "digital", "phone", ""):
+            with self.subTest(emission), self.assertRaises(S.SessionRefused):
+                s.transmission_identity(emission, 1.0, DAY)
+        self.assertFalse(s.check_identity("Q0TEST/T", "cw", 1.0, DAY)[0])
+        s.stop(T1, 2.0)
+        with self.assertRaises(S.SessionRefused):
+            s.transmission_identity("voice", 2.5, DAY)
+        self.assertFalse(s.check_identity("Q0TEST/Trainee", "voice", 2.5, DAY)[0])
+        dn = start(station(), callsign="DN0TST", day=dt.date(2028, 12, 31))
+        self.assertEqual(dn.transmission_identity("voice", 1.0, dt.date(2028, 12, 31)),
+                         "DN0TST/Trainee")
+        self.assertFalse(dn.check_identity("DN0TST/Trainee", "voice", 2.0, dt.date(2029, 1, 1))[0])
+        self.assertEqual(dn.state, S.SessionState.LOCKED)        # callsign expired
 
     def test_refusals(self):
         cases = [
@@ -335,6 +394,69 @@ class LeaseTests(unittest.TestCase):
             self.lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 60)  # no site
         with self.assertRaises(LeaseError):
             self.lm.acquire(OP, "callsign:Q0TEST", "rx", 1.0, 60, site="site-a")
+
+    def test_callsign_lease_canonical_no_suffix_bypass(self):
+        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        self.assertEqual(a.resource, "callsign:Q0TEST")
+        for alias in ("callsign:q0test", "callsign:Q0TEST/T", "callsign:Q0TEST/Trainee",
+                      "callsign:Q0TEST/P"):
+            with self.subTest(alias):
+                with self.assertRaisesRegex(LeaseConflict, "another site"):
+                    self.lm.acquire(OP, alias, "control", 1.0, 60, site="site-b")
+                self.assertTrue(self.lm.validate(alias, a.token, 1.0))
+                self.assertEqual(self.lm.current(alias, 1.0), a)
+        for bad in ("callsign:Q0TEST/Q1TEST", "callsign:TRAINEE", "callsign:/T"):
+            with self.subTest(bad), self.assertRaises(LeaseError):
+                self.lm.acquire(OP, bad, "control", 1.0, 60, site="site-b")
+            self.assertIsNone(self.lm.current(bad, 1.0))
+            self.assertFalse(self.lm.validate(bad, a.token, 1.0))
+
+    def test_callsign_same_site_second_lease_refused(self):
+        self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        with self.assertRaisesRegex(LeaseConflict, "controlled by"):
+            self.lm.acquire("u-other", "callsign:Q0TEST", "control", 1.0, 60, site="site-a")
+
+    def test_callsign_release_and_expiry_free_other_site(self):
+        a = self.lm.acquire(OP, "callsign:Q0TEST", "control", 0.0, 60, site="site-a")
+        self.lm.release(a, 1.0)
+        self.assertIsNone(self.lm.current("callsign:Q0TEST", 1.0))
+        b = self.lm.acquire(OP, "callsign:Q0TEST", "control", 2.0, 10, site="site-b")
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", a.token, 2.0))     # stale
+        with self.assertRaisesRegex(LeaseConflict, "another site"):
+            self.lm.acquire(OP, "callsign:Q0TEST", "control", 3.0, 60, site="site-a")
+        c = self.lm.acquire(OP, "callsign:Q0TEST", "control", 12.0, 60, site="site-a")  # b expired
+        self.assertGreater(c.token, b.token)
+        self.assertFalse(self.lm.validate("callsign:Q0TEST", b.token, 12.0))
+        with self.assertRaises(LeaseError):
+            self.lm.renew(b, 12.0, 10)
+
+    def test_race_callsign_two_sites(self):
+        for _ in range(20):
+            lm = LeaseManager()
+            barrier = threading.Barrier(16)
+            won, lost = [], []
+
+            def worker(i):
+                barrier.wait()
+                name = ("callsign:Q0TEST", "callsign:q0test/T")[i % 2]
+                try:
+                    won.append(lm.acquire(OP, name, "control", 0.0, 30, site=f"site-{i % 4}"))
+                except LeaseConflict:
+                    lost.append(i)
+
+            ts = [threading.Thread(target=worker, args=(i,)) for i in range(16)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(5)
+            self.assertEqual(len(won), 1)
+            self.assertEqual(len(lost), 15)
+            live = lm._leases["callsign:Q0TEST"]
+            self.assertEqual([l.site for l in live], [won[0].site])
+            lm.release(won[0], 1.0)
+            other = next(f"site-{k}" for k in range(4) if f"site-{k}" != won[0].site)
+            self.assertEqual(lm.acquire(OP, "callsign:Q0TEST", "control", 1.0, 30,
+                                        site=other).site, other)
 
     def test_clock_backwards_drops_leases(self):
         a = self.lm.acquire(OP, "radio:r9", "control", 100.0, 60)
