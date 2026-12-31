@@ -582,12 +582,36 @@ class CallsignAssignmentLeaseTests(unittest.TestCase):
             self.lm.takeover(T1, "callsign:Q0TEST", 3.0, 60, lambda: True, site="site-a", day=DAY)
         self.assertTrue(self.lm.validate("callsign:Q0TEST", b.token, 3.0, DAY))
 
-    def test_club_operator_allowed(self):
+    def test_club_operator_refused_holder_allowed(self):
+        # operator decision 2026-12-31: listed club operators get no callsign: lease
         self.st.add_callsign(CallsignAssignment("Q2CLUB", "club", OP, dt.date(2020, 1, 1), None,
                                                 True, frozenset({T2})))
-        self.assertEqual(self.acq(T2, "callsign:Q2CLUB").holder_id, T2)
-        with self.assertRaises(LeaseDenied):
-            self.acq(T1, "callsign:Q2CLUB", site="site-b")
+        for holder in (T2, T1):
+            with self.subTest(holder), self.assertRaisesRegex(LeaseDenied, "may not use"):
+                self.acq(holder, "callsign:Q2CLUB")
+        self.assertIsNone(self.lm.current("callsign:Q2CLUB", 1.0))
+        a = self.acq(OP, "callsign:Q2CLUB", now=1.0)          # the holder still gets it
+        self.assertEqual(a.holder_id, OP)
+        self.assertTrue(self.lm.validate("callsign:Q2CLUB", a.token, 2.0, DAY))
+
+    def test_trainee_under_club_operator_instructor_refused(self):
+        st = station()
+        st.add_user(User("u-club-inst", {Role.INSTRUCTOR}))
+        st.set_licence(LicenceRecord("u-club-inst", LicenceClass.A, dt.date(2020, 1, 1), None, True))
+        st.set_training(TrainingAuthorization("u-club-inst", dt.date(2020, 1, 1), None, True))
+        st.add_callsign(CallsignAssignment("Q2CLUB", "club", OP, dt.date(2020, 1, 1), None,
+                                           True, frozenset({"u-club-inst"})))
+        s = start(st, instructor_id="u-club-inst", callsign="Q2CLUB")
+        self.assertTrue(s.precondition(1.0, DAY)[0])          # session itself is unchanged
+        check = AssignmentCheck(st, [s])
+        lm = LeaseManager(assignments=check)
+        with self.assertRaisesRegex(LeaseDenied, "may not use"):
+            lm.acquire(T1, "callsign:Q2CLUB", "control", 1.0, 60, site="site-a", day=DAY)
+        with self.assertRaisesRegex(LeaseDenied, "may not use"):
+            lm.acquire("u-club-inst", "callsign:Q2CLUB", "control", 1.0, 60, site="site-a", day=DAY)
+        check.add_session(start(st, trainee_id=T2, callsign="Q2CLUB"))   # holder OP supervises
+        self.assertEqual(lm.acquire(T2, "callsign:Q2CLUB", "control", 2.0, 60, site="site-a",
+                                    day=DAY).holder_id, T2)
 
     def test_trainee_under_instructor_assignment(self):
         with self.assertRaises(LeaseDenied):                  # no session yet

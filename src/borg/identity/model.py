@@ -103,7 +103,7 @@ class CallsignAssignment:
     valid_from: _dt.date
     valid_until: _dt.date | None = None
     verified_by_operator: bool = False
-    operators: frozenset = frozenset()  # club callsigns: who may use it
+    operators: frozenset = frozenset()  # club callsigns: listed operators; no callsign: lease (#51)
 
     def __post_init__(self):
         cs = self.callsign.upper() if isinstance(self.callsign, str) else ""
@@ -125,6 +125,9 @@ class CallsignAssignment:
         return self.verified_by_operator and _in_window(day, self.valid_from, self.effective_until)
 
     def usable_by(self, user_id: str) -> bool:
+        """Holder or listed club operator. Not used for `callsign:` leases:
+        `assignment.AssignmentCheck` grants those to the holder only (#51,
+        operator decision 2026-12-31)."""
         return user_id == self.holder_id or (self.kind is CallsignKind.CLUB and user_id in self.operators)
 
 
