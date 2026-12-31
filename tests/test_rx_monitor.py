@@ -378,7 +378,7 @@ class WebTests(unittest.TestCase):
         threading.Thread(target=hub.run, daemon=True).start()
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(hub))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         base = f"http://127.0.0.1:{srv.server_address[1]}"
         try:
             page = urllib.request.urlopen(base + "/", timeout=5).read().decode()
@@ -397,7 +397,7 @@ class WebTests(unittest.TestCase):
     def _serve(self, hub):
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(hub))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         return srv
@@ -420,7 +420,7 @@ class WebTests(unittest.TestCase):
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), None,
                                                                  ("station.tail0.ts.net", "op@example.org")))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
@@ -496,7 +496,7 @@ class WebTests(unittest.TestCase):
         name, login = "station.tail0.ts.net", "op@example.org"
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, (name, login), True))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
@@ -552,7 +552,7 @@ class WebTests(unittest.TestCase):
         name, login = "station.tail0.ts.net", "op@example.org"
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, (name, login), True))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]

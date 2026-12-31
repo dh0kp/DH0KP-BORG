@@ -454,6 +454,9 @@ IMAGE_DIR = pathlib.Path.home() / ".local/share/borg/radio-images"   # private, 
 IMAGE_NAME = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.img")   # what radio_clone.save_image writes
 IMAGE_LIST_MAX = 10
 VERIFY_PAUSE_S = 3.0   # between the upload session and the verify download; an assumption, not measured
+# passed to radio_clone at call time, so a test can set 0; the defaults are radio_clone's own (#302)
+CLONE_SETTLE_S = radio_clone.SETTLE_S
+CLONE_RETRY_S = radio_clone.RETRY_S
 
 
 def _image_list() -> list:
@@ -509,14 +512,14 @@ def _upload(link, image: bytes) -> dict:
     res = {"ok": False, "written_blocks": None, "sha256": hashlib.sha256(image).hexdigest(),
            "verify_sha256": None, "verify_ok": None, "verify_file": None, "error": None}
     try:
-        up = radio_clone.upload_unchanged(link, image, log=log)
+        up = radio_clone.upload_unchanged(link, image, log=log, settle=CLONE_SETTLE_S, retry_s=CLONE_RETRY_S)
     except (OSError, radio_clone.CloneError) as e:
         res["error"] = str(e)
         return res
     res["written_blocks"] = up["written_blocks"]
     time.sleep(VERIFY_PAUSE_S)
     try:
-        v = radio_clone.download(link, log=log)
+        v = radio_clone.download(link, log=log, settle=CLONE_SETTLE_S, retry_s=CLONE_RETRY_S)
     except (OSError, radio_clone.CloneError) as e:
         res["error"] = f"verify: {e}"
         return res
@@ -647,7 +650,8 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                 if tx.status.get("mode") or not _clone_lock.acquire(blocking=False):
                     return self._send(b"busy\n", "text/plain", 409)
                 try:
-                    res = radio_clone.download(link, log=lambda m: link.finder.note("HOST CLONE " + m))
+                    res = radio_clone.download(link, log=lambda m: link.finder.note("HOST CLONE " + m),
+                                              settle=CLONE_SETTLE_S, retry_s=CLONE_RETRY_S)
                     path_ = radio_clone.save_image(res, IMAGE_DIR)
                     res = {k: v for k, v in res.items() if k not in ("image", "steps")} | {"ok": True, "file": path_.name}
                 except (OSError, radio_clone.CloneError) as e:
@@ -683,7 +687,8 @@ def handler(hub, tx=None, tailnet=None, tailnet_tx=False, link=None, clone=False
                     _clone_lock.release()
                     return self._send(b"unknown magic\n", "text/plain", 400)
                 try:
-                    res = radio_clone.ident(link, log=lambda m: link.finder.note("HOST CLONE " + m), only=only)
+                    res = radio_clone.ident(link, log=lambda m: link.finder.note("HOST CLONE " + m), only=only,
+                                           settle=CLONE_SETTLE_S, retry_s=CLONE_RETRY_S)
                 except OSError as e:
                     res = {"ok": False, "error": str(e)}
                 finally:

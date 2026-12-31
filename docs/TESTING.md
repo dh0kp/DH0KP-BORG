@@ -21,6 +21,24 @@ python3 -m unittest discover -s tests -v
 python3 tools/validate_manifest.py contracts/examples/*.json
 ```
 
+## Test run time
+Lane and reviewer stop the full suite after 290 s (#302). It should stay under 180 s on the 2-core lane host,
+and a single test under 8 s. Check before a PR that adds slow tests (note `uptime`, other runs share the cores):
+
+```sh
+python3 -B -I tools/test_timing.py                  # total, slowest tests and modules
+python3 -B -I tools/test_timing.py --max-seconds 8  # exit 1 if one test takes longer
+```
+
+The limit is a guard for lanes, not a test in the suite: timing depends on host and load.
+To keep tests fast without weakening them:
+- Pauses, settle times and timeouts are parameters with the production value as default; tests pass 0 or a
+  short value (`radio_clone` `settle`/`retry_s`, `rx_monitor.CLONE_SETTLE_S`/`CLONE_RETRY_S`, `VERIFY_PAUSE_S`).
+- Test HTTP servers stop within their poll interval: `CoreServer.start(poll_interval_s=0.02)`,
+  `serve_forever(poll_interval=0.02)`.
+- Fixtures that only need content are built in memory (a SQLite logbook written with one backup, not one
+  commit per entry); identical synthetic signals and decodes are cached with `functools.lru_cache`.
+
 ## Issue workflow
 1. GitHub Issues are the work queue. Priority labels in titles: P0 bootstrap/safety, P1 MVP, P2 expansion, P3 research.
 2. Claim an issue in a comment before starting. Then work in one small branch `<type>/<issue>-<slug>` per coherent change.

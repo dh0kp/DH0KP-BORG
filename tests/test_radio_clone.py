@@ -304,6 +304,7 @@ class Image(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("rx_monitor_clone", ROOT / "tools" / "rx_monitor.py")
         M = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(M)
+        M.CLONE_SETTLE_S = M.CLONE_RETRY_S = 0            # this module object only (#302)
         from borg import radio_tx as T
 
         class Finder:
@@ -331,7 +332,7 @@ class Image(unittest.TestCase):
             srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, link=radio,
                                                                       clone=clone))
             srv.daemon_threads = True
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
             self.addCleanup(srv.server_close)
             self.addCleanup(srv.shutdown)
             return srv.server_address[1]
@@ -394,6 +395,7 @@ class OnlyMagicTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("rx_monitor_magic", ROOT / "tools" / "rx_monitor.py")
         M = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(M)
+        M.CLONE_SETTLE_S = M.CLONE_RETRY_S = 0            # this module object only (#302)
         from borg import radio_tx as T
         for n, _ in radio_clone.MAGICS:
             self.assertIn(f'<option value="{n}">', M.MAGIC_OPTIONS)
@@ -415,7 +417,7 @@ class OnlyMagicTests(unittest.TestCase):
         tx = T.Transmitter(PttLink(), lambda: None)
         srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), tx, link=radio, clone=True))
         srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
 
@@ -562,6 +564,14 @@ class SettleTests(unittest.TestCase):
         self.assertLess(radio_clone.SETTLE_S, 5.0)          # well inside the node's 10 s idle limit
         for f in (radio_clone.ident, radio_clone.download):
             self.assertEqual(inspect.signature(f).parameters["settle"].default, radio_clone.SETTLE_S)
+
+    def test_monitor_uses_the_radio_clone_defaults(self):
+        # #302: the monitor passes its own names, so tests can set 0; their values are radio_clone's
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rx_monitor_settle", ROOT / "tools" / "rx_monitor.py")
+        M = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(M)
+        self.assertEqual((M.CLONE_SETTLE_S, M.CLONE_RETRY_S), (radio_clone.SETTLE_S, radio_clone.RETRY_S))
 
 
 class AttemptTests(unittest.TestCase):
@@ -742,7 +752,7 @@ class MonitorUpload(unittest.TestCase):
             srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), self.tx, link=r,
                                                                       clone=clone))
             srv.daemon_threads = True
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
             self.addCleanup(srv.server_close)
             self.addCleanup(srv.shutdown)
             self.ports[clone] = srv.server_address[1]

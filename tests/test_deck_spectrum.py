@@ -288,7 +288,7 @@ class _Server(unittest.TestCase):
         SimulatedNodes(self.reg, load_manifests(ROOT / "contracts" / "examples"), self.clock, self.lock)
 
     def server(self, **kw):
-        srv = CoreServer(self.reg, host="127.0.0.1", clock=self.clock, lock=self.lock, **kw).start()
+        srv = CoreServer(self.reg, host="127.0.0.1", clock=self.clock, lock=self.lock, **kw).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         self.assertEqual(srv.address[0], "127.0.0.1")
         return srv

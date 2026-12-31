@@ -217,7 +217,7 @@ class ServerCase(TmpDirCase):
         self.reg = Registry(heartbeat_ttl_s=5)
         self.keyring = NodeKeyring.load(write_keyring(self.dir))
         self.srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, keyring=self.keyring,
-                              wall_clock=self.wall).start()
+                              wall_clock=self.wall).start(poll_interval_s=0.02)
         self.addCleanup(self.srv.stop)
         host, port = self.srv.address
         self.base = f"http://{host}:{port}"
@@ -381,7 +381,7 @@ class ServerTests(ServerCase):
 
 class NoKeyringTests(unittest.TestCase):
     def test_post_is_405_without_keyring(self):
-        srv = CoreServer(Registry(heartbeat_ttl_s=5)).start()
+        srv = CoreServer(Registry(heartbeat_ttl_s=5)).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         h, port = srv.address
         raw = canonical(sign(NODE, TEST_KEY, 1, {"type": "heartbeat", "module_ids": [NODE]}, T0))

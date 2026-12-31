@@ -104,7 +104,7 @@ class BridgeAgainstCore(unittest.TestCase):
         self.clock = Clock(100.0)
         self.reg = Registry(heartbeat_ttl_s=30)
         self.srv = CoreServer(self.reg, clock=self.clock, lock=threading.Lock(),
-                              keyring=NodeKeyring.load(p)).start()
+                              keyring=NodeKeyring.load(p)).start(poll_interval_s=0.02)
         self.addCleanup(self.srv.stop)
         host, port = self.srv.address
         self.client = NodeClient("BORG-01", KEY, f"http://{host}:{port}")
@@ -125,7 +125,7 @@ class BridgeAgainstCore(unittest.TestCase):
         p.write_text(json.dumps({"format": "borg.core.node-keys", "version": "0.1",
                                  "nodes": {"BORG-01": {"key_hex": KEY.hex(), "modules": ["BORG-01-WIFI"]}}}))
         os.chmod(p, 0o600)
-        srv = CoreServer(reg, clock=clk, lock=threading.Lock(), keyring=NodeKeyring.load(p)).start()
+        srv = CoreServer(reg, clock=clk, lock=threading.Lock(), keyring=NodeKeyring.load(p)).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         host, port = srv.address
         b = Bridge(NodeClient("BORG-01", KEY, f"http://{host}:{port}"), NODE, WIFI, clk)   # default interval
