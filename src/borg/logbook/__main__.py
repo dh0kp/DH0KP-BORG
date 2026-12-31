@@ -7,6 +7,7 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH add-heard --utc ... [--freq-mhz ...] [--mode ...] (--text TEXT | --stdin) [--dry-run]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list [--kind rx_event|swl|qso_candidate|qso] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH confirm-swl --id ID --operator NAME
+    PYTHONPATH=src python3 -m borg.logbook --db PATH correct ID --set FIELD=VALUE [...] [--reason TEXT] [--by NAME] [--dry-run]
     PYTHONPATH=src python3 -m borg.logbook --db PATH backup --out NEWFILE
     PYTHONPATH=src python3 -m borg.logbook --db NEWFILE restore --from BACKUP
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr] [FILTER]
@@ -19,8 +20,9 @@ FILTER (search.Filter): [--call CALL|PATTERN] [--band BAND] [--mode MODE] [--pat
 [--since UTC] [--until UTC]; every given criterion must hold.
 
 Exit codes: 0 done; 1 other error (logbook cannot be opened, entry refused,
-duplicate in add-rx/add-swl, backup/restore failed); 2 usage error
-(argparse) or a bad --cty file. import-adif also: 3 the input is not a readable
+duplicate in add-rx/add-swl, backup/restore failed, correction refused or no such
+logbook file for correct); 2 usage error (argparse, also a bad or not correctable
+--set in correct) or a bad --cty file. import-adif also: 3 the input is not a readable
 ADI file (missing, symlink, not a regular file, larger than MAX_ADIF_BYTES, not
 ASCII, parse error, no records); 4 done, but one or more records were rejected
 and skipped (operator decision 31.12.2026: valid records are imported).
@@ -41,7 +43,8 @@ import stat
 import sys
 from datetime import datetime, timezone
 
-from . import Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, heard, search, stats
+from . import (Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, correction, heard,
+               search, stats)
 from .model import is_valid_owner
 
 MAX_TRANSCRIPT = 10_000
@@ -95,6 +98,34 @@ def _heard(lb: Logbook, args) -> int:
 def _confirm_swl(lb: Logbook, args) -> int:
     e = lb.confirm_swl(args.id, args.operator)
     print(f"{e.id}\tconfirmed by {e.call_checked_by}")
+    return 0
+
+
+CORRECT_HEADER = ("field", "old", "new")
+
+
+def _correct(lb: Logbook, args) -> int:
+    """Correction through Logbook.correct(): the previous state stays in the
+    revision history. A dry run works on the read-only snapshot from main()."""
+    old, new, rows = correction.apply(lb, args.id, args.changes, by=args.by,
+                                      reason=args.reason)
+    print("\t".join(CORRECT_HEADER))
+    for row in rows:
+        print("\t".join(row))
+    if not rows:
+        print(f"# no change: {args.id} already has these values; nothing written")
+        return 0
+    if old.call_checked_by and not new.call_checked_by:
+        print(f"# the callsign check by {old.call_checked_by} is removed; "
+              f"confirm-swl again after checking the new callsign")
+    if adif.unconfirmed_machine(new):
+        print(f"# source {new.source}: still unconfirmed, left out of export-adif "
+              f"until confirm-swl")
+    if args.dry_run:
+        print("# dry run: nothing written")
+    else:
+        rev = lb.history(args.id)[-1]["rev"]
+        print(f"# corrected {args.id}: revision {rev}, previous state kept")
     return 0
 
 
@@ -392,6 +423,18 @@ def main(argv=None) -> int:
                                            "entry (it stays an swl entry, never a QSO)")
     p.add_argument("--id", required=True)
     p.add_argument("--operator", required=True)
+    p = sub.add_parser("correct", help="correct fields of an entry; the previous state is "
+                                       "kept in the revision history")
+    p.add_argument("id", metavar="ENTRY_ID")
+    p.add_argument("--set", dest="sets", action="append", required=True,
+                   metavar="FIELD=VALUE",
+                   help=f"repeatable; FIELD one of {', '.join(correction.CORRECTABLE)}; "
+                        f"an empty VALUE clears the field; times ISO 8601 with offset")
+    p.add_argument("--reason", default="manual correction (cli)",
+                   help="why; stored in the revision history")
+    p.add_argument("--by", default="operator", help="who corrects; stored in the history")
+    p.add_argument("--dry-run", action="store_true",
+                   help="show the changes, store nothing and create no file")
     p = sub.add_parser("backup", help="copy the logbook to a new file and verify the copy")
     p.add_argument("--out", required=True, help="new file; an existing one is never overwritten")
     p = sub.add_parser("restore", help="restore a verified backup into --db, which must not exist")
@@ -442,6 +485,13 @@ def main(argv=None) -> int:
             args.filter = _filter(args)  # before the logbook opens: a bad filter changes nothing
         except ValueError as exc:
             ap.error(str(exc))
+    if args.cmd == "correct":
+        try:
+            args.changes = correction.parse_sets(args.sets)  # before the logbook opens
+        except ValueError as exc:
+            ap.error(str(exc))
+        if not args.reason.strip() or not args.by.strip():
+            ap.error("--reason and --by must not be empty")
     if args.cmd == "restore":                 # before --db is opened: it must not exist
         try:
             n = Logbook.restore(args.source, args.db)
@@ -450,6 +500,9 @@ def main(argv=None) -> int:
             return 1
         print(f"restored {n} entries into {args.db}")
         return 0
+    if args.cmd == "correct" and not os.path.isfile(args.db):
+        print(f"error: cannot correct: {args.db} is not a file", file=sys.stderr)
+        return 1
     if args.cmd == "backup" and not os.path.isfile(args.db):
         print(f"error: cannot back up: {args.db} is not a file", file=sys.stderr)
         return 1
@@ -483,6 +536,8 @@ def main(argv=None) -> int:
             return _heard(lb, args)
         if args.cmd == "confirm-swl":
             return _confirm_swl(lb, args)
+        if args.cmd == "correct":
+            return _correct(lb, args)
         if args.cmd == "list":
             return _list(lb, args)
         if args.cmd == "backup":
