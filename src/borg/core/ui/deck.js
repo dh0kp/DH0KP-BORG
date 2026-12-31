@@ -463,9 +463,11 @@
   }
 
   function demoText(dm) {
-    if (!dm || dm.available !== true) return text(dm && dm.reason ? dm.reason : "no demo run");
-    return "SIMULATION: " + text(dm.earned) + " / " + text(dm.total) + " points, score " + text(dm.score) +
-      (dm.passed === true ? ", passed" : ", not passed") + " (not recorded)";
+    if (!dm || dm.available !== true || dm.status !== "ok") {
+      return (dm && dm.status === "stale" ? "STALE: " : "") + text(dm && dm.reason ? dm.reason : "no demo run");
+    }
+    return "reference run: " + text(dm.earned) + "/" + text(dm.total) +
+      (dm.passed === true ? ", passed" : ", not passed") + " (SIMULATION, not recorded)";
   }
 
   function renderAcademy(d) {

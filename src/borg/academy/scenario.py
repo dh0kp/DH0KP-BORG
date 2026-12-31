@@ -324,22 +324,38 @@ def _no_constant(c):
     raise ScenarioError(f"{c} is not allowed")
 
 
-def load(path) -> TrainingScenario:
-    """Strict JSON (no duplicate keys, no NaN/Infinity, at most MAX_FILE bytes), then check()."""
+def read_limited(path, what="scenario") -> bytes:
+    """The bytes of `path`, at most MAX_FILE; ScenarioError when unreadable or larger."""
     p = pathlib.Path(path)
     try:
         with p.open("rb") as f:
             data = f.read(MAX_FILE + 1)
     except OSError as e:
-        raise ScenarioError(f"cannot read scenario: {e}") from None
+        raise ScenarioError(f"cannot read {what}: {e}") from None
+    if len(data) > MAX_FILE:
+        raise ScenarioError(f"{what} larger than {MAX_FILE} bytes")
+    return data
+
+
+def parse_strict(data: bytes, what="scenario"):
+    """Strict JSON: UTF-8, no duplicate keys, no NaN/Infinity."""
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=_no_dupes,
+                          parse_constant=_no_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise ScenarioError(f"cannot parse {what}: {e}") from None
+
+
+def loads(data: bytes) -> TrainingScenario:
+    """A scenario from the bytes of its file: parse_strict(), then check()."""
     if len(data) > MAX_FILE:
         raise ScenarioError(f"scenario larger than {MAX_FILE} bytes")
-    try:
-        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_no_dupes,
-                         parse_constant=_no_constant)
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise ScenarioError(f"cannot parse scenario: {e}") from None
-    return check(doc)
+    return check(parse_strict(data))
+
+
+def load(path) -> TrainingScenario:
+    """Strict JSON (no duplicate keys, no NaN/Infinity, at most MAX_FILE bytes), then check()."""
+    return loads(read_limited(path))
 
 
 def load_all(directory=SCENARIO_DIR) -> dict:

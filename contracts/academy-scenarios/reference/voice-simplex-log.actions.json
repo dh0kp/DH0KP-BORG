@@ -1,0 +1,17 @@
+{
+ "contract": "borg.academy.reference",
+ "version": 1,
+ "scenario": "voice-simplex-log",
+ "scenario_sha256": "fd324e0fac99eb941c459d7841937bb7a65ae528e18fcf8fad7cdb8296dd2894",
+ "actions": [
+  {"action": "tune", "freq_hz": 145500000},
+  {"action": "mode", "mode": "FM"},
+  {"action": "ptt", "target": "sim", "state": true},
+  {"action": "say", "text": "Q1TEST this is Q0TEST/Trainee, over"},
+  {"action": "ptt", "target": "sim", "state": false},
+  {"action": "ptt", "target": "sim", "state": true},
+  {"action": "say", "text": "Q1TEST, you are 59 as well, 73, Q0TEST/Trainee"},
+  {"action": "ptt", "target": "sim", "state": false},
+  {"action": "log", "call": "Q1TEST", "mode": "FM", "rst_sent": "59", "rst_rcvd": "59"}
+ ]
+}

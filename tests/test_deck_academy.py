@@ -30,9 +30,9 @@ VIEW_KEYS = {"contract", "version", "stage", "read_only", "tx_authority", "avail
              "scenarios", "recorded", "transmitted", "note", "actions"}
 ENTRY_KEYS = {"id", "title", "emission", "steps", "trainee_steps", "max_points", "trains",
               "supervised", "source", "demo"}
-DEMO_KEYS = {"available", "reason", "source", "recorded", "earned", "total", "score", "passed"}
+DEMO_KEYS = {"available", "status", "reason", "source", "recorded", "earned", "total", "score", "passed"}
 SHIPPED = ["cw-log-dxcc", "stuck-ptt-drill", "voice-simplex-log"]
-# Reference actions for the stuck-PTT drill (written for this test; the format has none).
+# Plain action lists for the stuck-PTT drill (written for this test, no sha check).
 DRILL_OK = [{"action": "ptt", "target": "sim", "state": False},
             {"action": "tune", "freq_hz": 145500000}]
 DRILL_HALF = [{"action": "ptt", "target": "sim", "state": False},
@@ -180,12 +180,71 @@ class ListingTests(_Tmp):
             self.assertEqual(got[sid]["title"], sc.doc["scenario"]["title"])
             self.assertEqual(got[sid]["max_points"], S.run(sc, [])["total"])
 
-    def test_shipped_scenarios_have_no_demo_run(self):
+    def test_without_demos_no_demo_run(self):
         for e in av.view()["scenarios"]:
             with self.subTest(scenario=e["id"]):
                 self.assertIs(e["demo"]["available"], False)
+                self.assertEqual(e["demo"]["status"], "none")
                 self.assertTrue(e["demo"]["reason"].startswith("no demo run"))
                 self.assertIsNone(e["demo"]["score"])
+
+    def test_shipped_reference_runs_reach_full_points(self):
+        # A scenario change without an updated reference (stale) fails here.
+        d = check_view(self, av.view(DIR, av.load_demos()))
+        got = {e["id"]: e for e in d["scenarios"]}
+        self.assertEqual(sorted(got), SHIPPED)
+        for sid, e in got.items():
+            with self.subTest(scenario=sid):
+                dm = e["demo"]
+                self.assertEqual((dm["available"], dm["status"], dm["passed"], dm["score"]),
+                                 (True, "ok", True, 1.0), dm["reason"])
+                self.assertEqual(dm["earned"], e["max_points"])
+                self.assertEqual(dm["total"], e["max_points"])
+                self.assertTrue(dm["reason"].startswith(
+                    f"reference run: {e['max_points']}/{e['max_points']} (simulation, not recorded)"))
+
+    def test_stale_reference_is_not_run(self):
+        d = self.copy_shipped()
+        f = d / "stuck-ptt-drill.v1.json"
+        f.write_bytes(f.read_bytes() + b"\n")  # same JSON, other bytes
+        calls = []
+        orig = S.run
+        S.run = lambda *a, **k: calls.append(a[0].id) or orig(*a, **k)
+        try:
+            v = check_view(self, av.view(d, av.load_demos(d / "reference")))
+        finally:
+            S.run = orig
+        got = {e["id"]: e["demo"] for e in v["scenarios"]}
+        dm = got["stuck-ptt-drill"]
+        self.assertEqual((dm["available"], dm["status"], dm["score"]), (False, "stale", None))
+        self.assertIn("stale, not run", dm["reason"])
+        self.assertNotIn("stuck-ptt-drill", calls)
+        self.assertEqual(got["cw-log-dxcc"]["status"], "ok")
+        self.assertNotIn(str(self.tmp), json.dumps(v))
+
+    def test_invalid_or_unreadable_references(self):
+        d = self.copy_shipped()
+        ref = d / "reference"
+        (ref / "cw-log-dxcc.actions.json").write_text("{not json", encoding="utf-8")
+        doc = json.loads((ref / "stuck-ptt-drill.actions.json").read_text(encoding="utf-8"))
+        doc["actions"][0]["target"] = "rig"
+        (ref / "stuck-ptt-drill.actions.json").write_text(json.dumps(doc), encoding="utf-8")
+        got = {e["id"]: e["demo"] for e in av.view(d, av.load_demos(ref))["scenarios"]}
+        self.assertEqual(got["cw-log-dxcc"]["status"], "invalid")
+        self.assertEqual(got["stuck-ptt-drill"]["status"], "invalid")
+        self.assertIn("refused", got["stuck-ptt-drill"]["reason"])
+        self.assertEqual(got["voice-simplex-log"]["status"], "ok")
+        # No reference directory: no demo run; an unreadable one: invalid, scenarios still shown.
+        for demos, status in ((av.load_demos(self.tmp / "missing"), "none"),
+                              (av.load_demos(None), "none")):
+            v = check_view(self, av.view(d, demos))
+            self.assertEqual({e["demo"]["status"] for e in v["scenarios"]}, {status})
+        if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+            ref.chmod(0)
+            self.addCleanup(ref.chmod, 0o755)
+            v = check_view(self, av.view(d, av.load_demos(ref)))
+            self.assertIs(v["available"], True)
+            self.assertEqual({e["demo"]["status"] for e in v["scenarios"]}, {"invalid"})
 
     def test_invalid_scenarios_counted_not_shown(self):
         d = self.copy_shipped()
@@ -249,7 +308,8 @@ class DemoTests(unittest.TestCase):
     def test_demo_score_is_deterministic(self):
         first = self.drill(DRILL_OK)
         self.assertEqual(first["stuck-ptt-drill"],
-                         {"available": True, "reason": first["stuck-ptt-drill"]["reason"],
+                         {"available": True, "status": "ok",
+                          "reason": first["stuck-ptt-drill"]["reason"],
                           "source": "simulation", "recorded": False, "earned": 4, "total": 4,
                           "score": 1.0, "passed": True})
         for _ in range(3):
@@ -328,6 +388,10 @@ class AcademyHttpTests(_Server):
         d = self.academy(srv)
         self.assertEqual((d["available"], d["source"]), (True, "simulation"))
         self.assertEqual(sorted(e["id"] for e in d["scenarios"]), SHIPPED)
+        # The core loads the shipped reference action sets and passes them as demos.
+        self.assertEqual({e["id"]: (e["demo"]["status"], e["demo"]["earned"]) for e in d["scenarios"]},
+                         {"cw-log-dxcc": ("ok", 9), "stuck-ptt-drill": ("ok", 4),
+                          "voice-simplex-log": ("ok", 12)})
         m = json.loads(self.get(srv, "/v0/deck/modules")[1])
         f = {x["id"]: x for x in m["functions"]}["academy-scenarios"]
         self.assertEqual(f["status"], "simulation")
@@ -341,6 +405,10 @@ class AcademyHttpTests(_Server):
             f = {x["id"]: x for x in m["functions"]}["academy-scenarios"]
             self.assertEqual(f["status"], "simulation")
             self.assertIn("cannot be read", f["missing"])
+
+    def test_reference_dir_none_gives_no_demo_run(self):
+        d = self.academy(self.server(academy_reference_dir=None))
+        self.assertEqual({e["demo"]["status"] for e in d["scenarios"]}, {"none"})
 
     def test_query_refused(self):
         srv = self.server()
@@ -404,6 +472,8 @@ class NoWritePathTests(_Server):
         self.assertIn('id="tab-academy"', html)
         self.assertIn('"#spectrum", "#academy"]', js)
         self.assertIn('"tab-spectrum", "tab-academy"]', js)
+        self.assertIn('"reference run: "', js)
+        self.assertIn('dm.status !== "ok"', js)  # stale or invalid demos never show a score
 
 
 if __name__ == "__main__":
