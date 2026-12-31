@@ -14,10 +14,13 @@ Every source and every output file then goes through the public gate
 (``borg.publicgate``); on any finding the output is deleted.
 After the gate, every generated page is checked offline (``check_site``):
 internal links and fragments must resolve, external links must be https and
-are never fetched, plus a basic accessibility subset.
+are never fetched, plus a basic accessibility subset. Before that, every
+output file is checked for control elements and for references to the
+private station network (``check_no_controls``).
 Exit 0: built. 1: gate findings, nothing left at DIR. 2: invalid manifest,
 missing source or an unusable DIR. 3: an approved source changed since its
 release, nothing left at DIR. 4: link or accessibility findings, nothing
+left at DIR. 5: a control element or a station network reference, nothing
 left at DIR. Publishes nothing, deploys nothing; ``--hash``
 only prints and never edits the manifest.
 """
@@ -25,6 +28,7 @@ import argparse
 import datetime
 import hashlib
 import html
+import ipaddress
 import json
 import os
 import posixpath
@@ -841,6 +845,111 @@ def check_site(dest):
     return problems
 
 
+# ---------------------------------------------------------------- no controls
+
+# Output files allowed on the public site, by suffix (lower case). SVG is not
+# an image here: it can carry script. Anything else fails (exit 5).
+ALLOWED_SUFFIXES = (".html", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif")
+ALLOWED_NAMES = (MARKER,)  # the build marker, plain text
+TEXT_SUFFIXES = (".html", ".css")
+
+_CONTROL_PATH = r"(?:radio|tx|rx|api)(?![\w.-])"
+_JS = "[\\t\\n\\r]*".join("javascript")  # browsers drop tabs and newlines inside a URL
+# One rule set for the public site: (rule, pattern). Every pattern is matched
+# case-insensitively against the raw text of each .html/.css output file and
+# against that text decoded with html.unescape and urllib.parse.unquote until
+# it no longer changes. So entity and percent-encoded variants are caught, and
+# markup that a page only shows as escaped text fails as well (fail closed).
+# The monitor, PTT and node control stay on the tailnet (docs/SITE.md).
+NO_CONTROL_RULES = tuple((rule, re.compile(rx, re.I)) for rule, rx in (
+    # Active content and controls.
+    ("script", r"<\s*/?\s*script(?![\w-])"),
+    ("event-handler", r"<[a-z][^>]*?[\s\"'/]on[a-z]+\s*="),
+    ("javascript-url", r"(?<![\w+.-])" + _JS + r"\s*:"),
+    ("control-element", r"<\s*/?\s*(?:form|input|button|textarea|select|iframe|object|embed)(?![\w-])"),
+    ("meta-refresh", r"<\s*meta(?![\w-])[^>]*?http-equiv\s*=\s*[\"']?\s*refresh(?![\w-])"),
+    # Monitor and control paths: root-absolute, or the path right after a URL host.
+    # Relative site paths such as docs/radio/x.html do not match.
+    ("control-path", r"(?:(?<![\w.~-])|//[^/\s\"'<>()]*)/" + _CONTROL_PATH),
+    # The private station network.
+    ("tailnet-host", r"\.ts\.net(?![\w-])"),
+    ("localhost", r"(?<![\w.-])localhost(?![\w-])"),
+    ("loopback", r"(?<![\w.])127\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?(?![\w.]*\d)"),
+    ("websocket", r"(?<![\w+.-])wss?://"),
+))
+# Dotted quads are tested against these networks (built from integers, so this
+# file does not carry the literals): RFC 1918 and RFC 6598 shared/CGNAT, which
+# tailnets use.
+_DOTTED_QUAD = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\d)")
+NO_CONTROL_NETWORKS = (
+    ("private-address", ipaddress.IPv4Network((10 << 24, 8))),
+    ("private-address", ipaddress.IPv4Network((172 << 24 | 16 << 16, 12))),
+    ("private-address", ipaddress.IPv4Network((192 << 24 | 168 << 16, 16))),
+    ("cgnat-address", ipaddress.IPv4Network((100 << 24 | 64 << 16, 10))),
+)
+
+
+def decode_fully(text, limit=16):
+    """html.unescape and urllib.parse.unquote, repeated until the text is stable."""
+    for _ in range(limit):
+        new = urllib.parse.unquote(html.unescape(text))
+        if new == text:
+            return text
+        text = new
+    return text
+
+
+def _control_findings(text):
+    """Yield (rule, line) for one text view."""
+    for rule, rx in NO_CONTROL_RULES:
+        for m in rx.finditer(text):
+            yield rule, text.count("\n", 0, m.start()) + 1
+    for m in _DOTTED_QUAD.finditer(text):
+        try:
+            addr = ipaddress.IPv4Address(m.group(0))
+        except ValueError:
+            continue
+        for rule, net in NO_CONTROL_NETWORKS:
+            if addr in net:
+                yield rule, text.count("\n", 0, m.start()) + 1
+
+
+def check_no_controls(dest):
+    """Reject control elements and references to the private station network in
+    every output file of ``dest``. Returns ``PATH[:LINE]: rule`` strings (empty:
+    all pass). The matched text is never quoted, so nothing private is printed."""
+    dest = Path(dest)
+    problems = []
+    for dirpath, dirs, names in os.walk(dest):
+        dirs.sort()
+        for name in sorted(dirs + names):
+            full = Path(dirpath, name)
+            rel = full.relative_to(dest).as_posix()
+            if full.is_symlink():
+                problems.append(f"{rel}: symlink not allowed")
+                continue
+            if name in dirs:
+                continue
+            suffix = full.suffix.lower()
+            if rel not in ALLOWED_NAMES and suffix not in ALLOWED_SUFFIXES:
+                problems.append(f"{rel}: file type not allowed (only {', '.join(ALLOWED_SUFFIXES)})")
+                continue
+            if suffix not in TEXT_SUFFIXES and rel not in ALLOWED_NAMES:
+                continue  # images: binary; their metadata goes through the public gate
+            try:
+                text = full.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                problems.append(f"{rel}: not UTF-8")
+                continue
+            seen = set()
+            for view in (text, decode_fully(text)):
+                for rule, line in _control_findings(view):
+                    if (rule, line) not in seen:
+                        seen.add((rule, line))
+                        problems.append(f"{rel}:{line}: {rule}")
+    return problems
+
+
 def prepare_out(out):
     """Refuse a non-empty DIR that is not an earlier build; remove an earlier build."""
     out = Path(out)
@@ -854,7 +963,7 @@ def prepare_out(out):
 
 
 def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
-    """Return the exit code (0, 1, 2, 3 or 4)."""
+    """Return the exit code (0, 1, 2, 3, 4 or 5)."""
     stream = stream or sys.stderr
     root = Path(root).resolve()
     try:
@@ -886,6 +995,13 @@ def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
                 print(f.format(), file=stream)
             print(f"build_site: {len(findings)} gate finding(s); output deleted", file=stream)
             return 1
+        # Before check_site: its messages quote hrefs, these only name the rule.
+        problems = check_no_controls(stage)
+        if problems:
+            for msg in problems:
+                print(f"build_site: controls: {msg}", file=stream)
+            print(f"build_site: {len(problems)} control/station network finding(s); output deleted", file=stream)
+            return 5
         problems = check_site(stage)
         if problems:
             for msg in problems:

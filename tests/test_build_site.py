@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Static site build (#25): manifest, Markdown converter, release rule, gate, links,
-offline link and accessibility checks.
+offline link and accessibility checks, no controls on the public site.
 
-The private address used in the negative test is assembled at run time, so
-that this file itself passes the public gate.
+The private addresses and the tailnet host name used in the negative tests are
+assembled at run time, so that this file itself passes the public gate.
 """
 import contextlib
 import hashlib
@@ -741,6 +741,231 @@ class BuildCheckTest(unittest.TestCase):
         self.assertFalse(repo.out.exists())
 
 
+def _quad(*parts):
+    return ".".join(str(x) for x in parts)
+
+
+TAILNET_HOST = "example" + "." + "ts" + "." + "net"   # made up; assembled so the gate passes this file
+
+
+class NoControlsTest(unittest.TestCase):
+    """check_no_controls on hand-written output trees: one test per rule."""
+
+    def site(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        for rel, data in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(data, bytes):
+                p.write_bytes(data)
+            else:
+                p.write_text(data, encoding="utf-8")
+        return root
+
+    def found(self, body, css=""):
+        return B.check_no_controls(self.site({"index.html": frame(body), "style.css": css}))
+
+    def assertRule(self, body, rule, css=""):
+        found = self.found(body, css)
+        self.assertTrue(any(p.endswith(": " + rule) for p in found), found)
+
+    def assertClean(self, body, css=""):
+        self.assertEqual(self.found(body, css), [])
+
+    def test_clean_page(self):
+        self.assertClean('<h1 id="t">T</h1><p><a href="docs/radio/x.html">x</a> '
+                         '<a href="../radio/y.html">y</a> TX/RX and RX/TX, 145.500 MHz, '
+                         'version 1.127.3, one = 1, <a href="https://example.org/docs/api/x">ext</a></p>')
+
+    def test_script(self):
+        for body in ("<script>x()</script>", "<ScRiPt src=a.js></ScRiPt>", "<SCRIPT/>",
+                     "< script>", "&lt;script&gt;", "&#60;script&#62;", "%3Cscript%3E", "%253Cscript%253E"):
+            with self.subTest(body=body):
+                self.assertRule(body, "script")
+
+    def test_event_handler(self):
+        for body in ('<p onclick="x()">a</p>', '<img src=a.png OnError=x>', '<a href="#"onMouseOver = x>a</a>',
+                     "<body\nonload=x>", "&lt;b onfocus=x&gt;"):
+            with self.subTest(body=body):
+                self.assertRule(body, "event-handler")
+
+    def test_javascript_url(self):
+        for body in ('<a href="javascript:x()">a</a>', '<a href="JavaScript:x">a</a>',
+                     '<a href="java\tscript:x">a</a>', '<a href="javascript&#58;x">a</a>',
+                     '<a href="&#106;avascript:x">a</a>', '<a href="javascript%3Ax">a</a>'):
+            with self.subTest(body=body):
+                self.assertRule(body, "javascript-url")
+
+    def test_control_elements(self):
+        for tag in ("form", "input", "button", "textarea", "select", "iframe", "object", "embed"):
+            for body in (f"<{tag}>", f"<{tag.upper()} name=x>", f"</{tag.capitalize()}>", f"&lt;{tag}&gt;"):
+                with self.subTest(body=body):
+                    self.assertRule(body, "control-element")
+
+    def test_control_element_names_need_a_boundary(self):
+        self.assertClean("<p>formal input, a button and a selection</p><section>s</section>")
+
+    def test_meta_refresh(self):
+        for body in ('<meta http-equiv="refresh" content="0; url=x">', "<META HTTP-EQUIV=Refresh content=0>",
+                     "<meta content=0 http-equiv='REFRESH'>", "&lt;meta http-equiv=&quot;refresh&quot;&gt;"):
+            with self.subTest(body=body):
+                self.assertRule(body, "meta-refresh")
+        self.assertClean("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\">")
+
+    def test_control_paths(self):
+        for path in ("radio", "tx", "rx", "api"):
+            for body in (f'<a href="/{path}/ident">a</a>', f'<a href="/{path.upper()}/x">a</a>',
+                         f'<img src="/{path}/x.png" alt="x">', f'<img srcset="a.png 1x, /{path}/b.png 2x" alt="x">',
+                         f'<a href="https://example.org/{path}/x">a</a>', f"<p>open /{path}/stop now</p>",
+                         f'<a href="%2F{path}%2Fx">a</a>', f'<a href="&#47;{path}&#x2F;x">a</a>',
+                         f'<a href="&sol;{path}&sol;">a</a>', f'<a href="%252F{path}%252F">a</a>',
+                         f'<a href="/{path}?press=1">a</a>'):
+                with self.subTest(body=body):
+                    self.assertRule(body, "control-path")
+
+    def test_control_path_in_css(self):
+        self.assertRule("<p>x</p>", "control-path", css="a { background: url(/api/x.png); }")
+        self.assertRule("<p>x</p>", "control-path", css="a { background: url('%2Ftx%2Fx'); }")
+
+    def test_tailnet_host(self):
+        for body in (f'<a href="https://{TAILNET_HOST}/">a</a>', f"<p>{TAILNET_HOST.upper()}</p>",
+                     "<p>example%2Ets%2Enet</p>", "<p>example&#46;ts&period;net</p>"):
+            with self.subTest(body=body):
+                self.assertRule(body, "tailnet-host")
+
+    def test_localhost_and_loopback(self):
+        for body in ('<a href="https://localhost/">a</a>', "<p>LocalHost:8080</p>", "<p>local%68ost</p>"):
+            with self.subTest(body=body):
+                self.assertRule(body, "localhost")
+        for body in (f'<a href="https://{_quad(127, 0, 0, 1)}:8080/">a</a>', f"<p>{_quad(127, 0, 1)}</p>",
+                     "<p>127&#46;0&#46;0&#46;1</p>", "<p>127%2E0%2E0%2E1</p>"):
+            with self.subTest(body=body):
+                self.assertRule(body, "loopback")
+
+    def test_private_and_cgnat_addresses(self):
+        for addr in (_quad(10, 1, 2, 3), _quad(172, 16, 0, 9), _quad(172, 31, 255, 1), _quad(192, 168, 7, 23)):
+            for body in (f'<a href="https://{addr}/">a</a>', f"<p>{addr}</p>", f"<p>{addr.replace('.', '&#46;')}</p>"):
+                with self.subTest(body=body):
+                    self.assertRule(body, "private-address")
+        for addr in (_quad(100, 64, 0, 1), _quad(100, 127, 255, 254)):
+            for body in (f"<p>{addr}</p>", f"<p>{addr.replace('.', '%2E')}</p>"):
+                with self.subTest(body=body):
+                    self.assertRule(body, "cgnat-address")
+        self.assertClean(f"<p>{_quad(172, 32, 0, 1)} {_quad(100, 128, 0, 1)} {_quad(192, 0, 2, 1)}</p>")
+
+    def test_websocket(self):
+        for body in ("<p>ws://example.org/x</p>", "<p>WSS://example.org/x</p>", "<p>ws%3A%2F%2Fexample.org</p>"):
+            with self.subTest(body=body):
+                self.assertRule(body, "websocket")
+
+    def test_file_types(self):
+        root = self.site({"index.html": frame("<p>x</p>"), "style.css": "", B.MARKER: "generated\n",
+                          "img/a.png": b"\x89PNG", "img/b.JPG": b"\xff\xd8", "app.js": "x()", "logo.svg": "<svg/>",
+                          "data.json": "{}", "README": "x", "docs/page.htm": "x"})
+        found = B.check_no_controls(root)
+        self.assertEqual(sorted(p.split(":")[0] for p in found),
+                         ["README", "app.js", "data.json", "docs/page.htm", "logo.svg"], found)
+        self.assertTrue(all("file type not allowed" in p for p in found))
+        self.assertEqual(B.ALLOWED_SUFFIXES, (".html", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"))
+
+    def test_marker_only_at_root(self):
+        found = B.check_no_controls(self.site({"docs/" + B.MARKER: "x"}))
+        self.assertEqual(len(found), 1, found)
+
+    def test_symlink_and_non_utf8(self):
+        root = self.site({"index.html": frame("<p>x</p>"), "bad.html": b"\xff\xfe<p>"})
+        (root / "link.html").symlink_to(root / "index.html")
+        found = B.check_no_controls(root)
+        self.assertIn("bad.html: not UTF-8", found)
+        self.assertIn("link.html: symlink not allowed", found)
+
+    def test_finding_names_rule_and_line_not_the_match(self):
+        found = self.found(f'<p>a</p>\n<p><a href="https://{TAILNET_HOST}/api/x">a</a></p>')
+        self.assertIn("index.html:9: tailnet-host", found)
+        self.assertIn("index.html:9: control-path", found)
+        self.assertFalse(any("example" in p for p in found), found)
+
+    def test_decode_until_stable(self):
+        self.assertEqual(B.decode_fully("%25252Fapi"), "/api")
+        self.assertEqual(B.decode_fully("&amp;#47;tx&amp;sol;"), "/tx/")
+
+    def test_rendered_page_and_preview_banner_pass(self):
+        pages = [page("README.md", "Home"), page("docs/radio/x.md", "Radio page", "pending")]
+        body = B.Converter().convert("# Radio\n\nText.\n")
+        files = {"style.css": B.CSS, B.MARKER: "generated\n"}
+        for p in pages:
+            files[B.output_path(p["source"])] = B.render_page(p, body, pages, preview=True, changed=True)
+        self.assertIn('class="preview-banner"', files["index.html"])
+        self.assertIn(".preview-banner", B.CSS)
+        self.assertEqual(B.check_no_controls(self.site(files)), [])
+        final = {"style.css": B.CSS, "index.html": B.render_page(pages[0], body, pages[:1], preview=False)}
+        self.assertEqual(B.check_no_controls(self.site(final)), [])
+
+
+class BuildNoControlsTest(unittest.TestCase):
+    """check_no_controls inside build(): exit 5, output removed, the same in a preview."""
+
+    def make(self, readme):
+        repo = Repo({"README.md": readme}, [page("README.md", "Home")])
+        self.addCleanup(repo.cleanup)
+        return repo
+
+    def assertFails(self, repo, needle, include_pending=False):
+        code, err = repo.build(include_pending)
+        self.assertEqual(code, 5, err)
+        self.assertIn(needle, err)
+        self.assertIn("control/station network finding(s); output deleted", err)
+        self.assertNotIn("check:", err)
+        self.assertFalse(repo.out.exists())
+        self.assertEqual(sorted(p.name for p in repo.out.parent.iterdir()), ["repo"])  # no staging left
+
+    def test_control_path_link_fails(self):
+        repo = self.make("# Home\n\n[tx](https://example.org/tx/stop)\n")
+        self.assertFails(repo, "index.html:")
+        self.assertFails(repo, "control-path", include_pending=True)
+
+    def test_plain_text_path_fails(self):
+        self.assertFails(self.make("# Home\n\nThe monitor serves `/radio/ident`.\n"), "control-path")
+
+    def test_localhost_link_fails(self):
+        # The converter keeps http links; the gate does not flag localhost, this check does.
+        self.assertFails(self.make("# Home\n\n[m](http://localhost:8080/)\n"), "localhost")
+
+    def test_escaped_markup_fails(self):
+        self.assertFails(self.make("# Home\n\nRaw <script>x()</script> shows as text.\n"), "script")
+
+    def test_failed_build_removes_earlier_output(self):
+        repo = self.make("# Home\n\nok\n")
+        self.assertEqual(repo.build()[0], 0)
+        text = "# Home\n\nsee /api/v1\n"
+        (repo.root / "README.md").write_text(text, encoding="utf-8")
+        doc = json.loads((repo.root / B.MANIFEST).read_text(encoding="utf-8"))
+        doc["pages"][0]["sha256"] = sha(text)
+        repo.write_manifest(doc)
+        self.assertFails(repo, "control-path")
+
+    def test_gate_finding_wins(self):
+        repo = self.make(f"# Home\n\n[x](https://{TAILNET_HOST}/api/)\n")
+        code, err = repo.build()
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("controls:", err)
+        self.assertNotIn(TAILNET_HOST, err)
+
+    def test_controls_before_link_check(self):
+        # An http link (exit 4) to a control path: exit 5, and the href is not quoted.
+        repo = self.make("# Home\n\n[x](http://example.org/api/x)\n")
+        self.assertFails(repo, "control-path")
+
+    def test_cli_exit_5(self):
+        repo = self.make("# Home\n\n[x](https://example.org/rx/)\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = B.main(["--root", str(repo.root), "--out", str(repo.out)])
+        self.assertEqual(code, 5)
+        self.assertFalse(repo.out.exists())
+
+
 class RepositorySiteTest(unittest.TestCase):
     def test_preview_of_repository_passes_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -751,6 +976,7 @@ class RepositorySiteTest(unittest.TestCase):
             for p in B.load_manifest(ROOT):
                 self.assertTrue((out / B.output_path(p["source"])).is_file())
             self.assertEqual(B.check_site(out), [])  # links and accessibility subset of the real sources
+            self.assertEqual(B.check_no_controls(out), [])  # no controls, no station network reference
 
     def test_no_deploy_workflow(self):
         workflows = ROOT / ".github" / "workflows"
