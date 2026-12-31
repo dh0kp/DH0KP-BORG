@@ -397,7 +397,7 @@
    "listed_as": "https://github.com/Hamlib/Hamlib",
    "license": {
     "spdx_detected": "LGPL-2.1-or-later AND GPL-2.0-or-later",
-    "source": "LICENSE, COPYING and COPYING.LIB at tag 4.7.2 (commit f4fe0e5feab233cf45606f63d7f2fdcb7d5579dc), read via the GitHub API; LICENSE sha256 5d126027f62cc1fe3b167aab65cbad384360e56d1163e0ab9fd9e64f6aa4abad",
+    "source": "LICENSE, COPYING and COPYING.LIB at the pinned upstream tag 4.5.5 (tag object 413be5a4cfd32455eefe6a6ad2a2b150e6926e9f, commit 6eecd3d0160278373875e16b77299881ff656068) and at tag 4.7.2 (tag object f4fe0e5feab233cf45606f63d7f2fdcb7d5579dc, commit 40f63488fe0bd751b147f48d62fd217bf53713a0), read via the GitHub API and raw.githubusercontent.com; byte-identical at both tags: LICENSE sha256 5d126027f62cc1fe3b167aab65cbad384360e56d1163e0ab9fd9e64f6aa4abad, COPYING (GPL-2.0 text) 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643, COPYING.LIB (LGPL-2.1 text) dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
     "verified": true,
     "gpl3_compatible": "compatible"
    },
@@ -413,9 +413,13 @@
     {
      "kind": "licence",
      "ref": "Hamlib LICENSE at 4.7.2: the frontend and backend library under LGPL-2.1-or-later, the supplied programs (rigctld, rotctld) under GPL-2.0-or-later. Both are compatible with GPL-3.0-or-later. BORG does not link or copy Hamlib: it talks to rigctld/rotctld over TCP, a process boundary."
+    },
+    {
+     "kind": "licence",
+     "ref": "Pinned upstream 4.5.5 (the version in libhamlib-utils=4.5.5-3.2build2): https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/LICENSE (tag 4.5.5) states the same split as at 4.7.2, library LGPL-2.1-or-later, supplied programs GPL-2.0-or-later. https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/tests/rigctld.c and https://github.com/Hamlib/Hamlib/blob/6eecd3d0160278373875e16b77299881ff656068/tests/rotctld.c, plus tests/rigctl_parse.c and tests/rotctl_parse.c, carry 'either version 2 of the License, or (at your option) any later version' of the GNU GPL, so the binaries BORG runs are GPL-2.0-or-later. Cross-check, Ubuntu noble copyright file of the source package: https://changelogs.ubuntu.com/changelogs/pool/universe/h/hamlib/hamlib_4.5.5-3.2build2/copyright (read 2026-12-31, sha256 2133c5df9bfe2121faaf3c78dac459e589202838e0e2154d472a6b0ff9bc3895) says 'LGPL-2.1+ and GPL-2+', libraries LGPL 2.1 or later, utilities GPL 2 or later; its GPL-2+ stanza quotes 'version 3 of the License' by mistake, a Debian packaging slip that does not change the upstream notices. No licence difference between 4.5.5 and 4.7.2."
     }
    ],
-   "notes": "PoC 1: the adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly libhamlib-utils=4.5.5-3.2build2 (upstream 4.5.5, Ubuntu packaging; see ci_package), older than the licence-checked tag 4.7.2. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
+   "notes": "PoC 1: the adapter speaks the rigctld TCP protocol over a process boundary; no Hamlib code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly libhamlib-utils=4.5.5-3.2build2 (upstream 4.5.5, Ubuntu packaging; see ci_package), older than tag 4.7.2; the licence was checked at both 4.5.5 and 4.7.2 and is the same. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
    "ci_package": {
     "runner": "ubuntu-24.04",
     "package": "libhamlib-utils",
@@ -1046,7 +1050,7 @@
    "listed_as": "https://github.com/wb2osz/direwolf",
    "license": {
     "spdx_detected": "GPL-2.0-or-later",
-    "source": "LICENSE (GPL-2.0 text, sha256 c1dd2970ee89f6e55b1b6513129abd703cd7f58175cd61720414061b20279bff) and the notices in src/direwolf.c and src/atest.c (\"either version 2 of the License, or (at your option) any later version\") at tag 1.8.1, read via the GitHub API",
+    "source": "LICENSE (GPL-2.0 text, sha256 c1dd2970ee89f6e55b1b6513129abd703cd7f58175cd61720414061b20279bff) and the notices in src/direwolf.c and src/atest.c (\"either version 2 of the License, or (at your option) any later version\") at the pinned upstream tag 1.7 (lightweight tag, commit de293a1f2526ec6639fe31fa411bd4f2319ecdf4) and at tag 1.8.1, read via the GitHub API and raw.githubusercontent.com; the LICENSE file is byte-identical at both tags",
     "verified": true,
     "gpl3_compatible": "compatible"
    },
@@ -1062,9 +1066,13 @@
     {
      "kind": "licence",
      "ref": "direwolf 1.8.1: the LICENSE file is the GPL-2.0 text; the source notices grant version 2 or any later version, so GPL-2.0-or-later, compatible with GPL-3.0-or-later. BORG only runs the atest program on WAV files in the hosted CI; nothing is linked or copied."
+    },
+    {
+     "kind": "licence",
+     "ref": "Pinned upstream 1.7 (the version in direwolf=1.7+dfsg-2build2): https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/LICENSE (tag 1.7) is the GPL-2.0 text, byte-identical to 1.8.1; https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/src/direwolf.c and https://github.com/wb2osz/direwolf/blob/de293a1f2526ec6639fe31fa411bd4f2319ecdf4/src/atest.c say 'either version 2 of the License, or (at your option) any later version', so GPL-2.0-or-later as at 1.8.1. Cross-check, Ubuntu noble copyright file: https://changelogs.ubuntu.com/changelogs/pool/universe/d/direwolf/direwolf_1.7+dfsg-2build2/copyright (read 2026-12-31, sha256 5f9368900b036d1c831127bb6e9a3f0b377c255bf4a0e8a0c5800c09eae73c59) gives GPL-2+ for Files: *, and lists bundled code under external/ with its own terms: geotranz 'Permissive-NGA', regex LGPL-2.1+, misc 'BSD-3-clause or GPL-2+' and 'BSD-4-clause or GPL-2+' (external/hidapi is not listed there; its own LICENSE.txt at the tag offers GPL-3.0, a BSD-style or the original HIDAPI licence). spdx_detected names the project licence only; BORG neither links nor redistributes any of it."
     }
    ],
-   "notes": "PoC 3: atest from the distribution package, on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly direwolf=1.7+dfsg-2build2 (upstream 1.7, Ubuntu packaging; see ci_package), older than the licence-checked tag 1.8.1. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
+   "notes": "PoC 3: atest from the distribution package, on the hosted CI runner only, decodes WAV files written by borg.packet.ax25; no Dire Wolf code is imported (#46). The hosted CI (ubuntu-24.04) installs exactly direwolf=1.7+dfsg-2build2 (upstream 1.7, Ubuntu packaging; see ci_package), older than tag 1.8.1; the licence was checked at both 1.7 and 1.8.1 and is the same. The entry stays evaluated: moving it to approved-for-simulation needs a simulation evidence entry and is a separate step.",
    "ci_package": {
     "runner": "ubuntu-24.04",
     "package": "direwolf",
