@@ -285,7 +285,7 @@
    "vendored_paths": [
     "firmware/borg-node/components/usb_host_uac"
    ],
-   "integration": "plugin-library",
+   "integration": "fork",
    "evidence": [
     {
      "kind": "licence",
@@ -296,7 +296,7 @@
      "ref": "hardware-free build of firmware/borg-node for the ESP32-S3 in the pinned ESP-IDF image (--network=none), #23"
     }
    ],
-   "notes": "Sources unchanged except CMakeLists.txt (no cmake_utilities offline; version macros set directly) and uac_host.c (modified by BORG from firmware 0.6.5, #23: diagnostic counters for IN transfers, BORG UACDIAG; notice in the file), see components/usb_host_uac/README.BORG.md. Used only by audio.c of the S3 build (ADR-0019). Bench evidence still missing. Vendored copy: firmware/borg-node/components/usb_host_uac (LICENSE there: Apache License 2.0, sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30; version 1.5.1 per README.BORG.md and the USB_HOST_UAC_VER_* macros in its CMakeLists.txt); borg.upstream.check_vendored() checks it against this entry."
+   "notes": "Sources unchanged except CMakeLists.txt (no cmake_utilities offline; version macros set directly) and uac_host.c (modified by BORG from firmware 0.6.5, #23: diagnostic counters for IN transfers, BORG UACDIAG; notice in the file), see components/usb_host_uac/README.BORG.md. Used only by audio.c of the S3 build (ADR-0019). Bench evidence still missing. Vendored copy: firmware/borg-node/components/usb_host_uac (LICENSE there: Apache License 2.0, sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30; version 1.5.1 per README.BORG.md and the USB_HOST_UAC_VER_* macros in its CMakeLists.txt); borg.upstream.check_vendored() checks it against this entry. Fork justification (ADR-0005 rank 4): the vendored copy carries a BORG patch to uac_host.c, so it is a modified copy, not an unmodified library. The patch only adds diagnostic counters and does not change driver behaviour. Update plan: on a new upstream release, vendor it again from the pinned registry archive (new sha256 in pinned_version), re-apply the changes marked BORG in uac_host.c, review the diff against the previous vendored copy, rebuild and repeat the #23 bench check. Drop the patch when upstream offers equivalent transfer statistics."
   },
   {
    "id": "f4exb-sdrangel",
