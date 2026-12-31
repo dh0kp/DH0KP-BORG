@@ -3,16 +3,20 @@
 """Who may hold a `callsign:` lease (#51). Simulation only.
 
 `AssignmentCheck(store)` is the assignment lookup a `LeaseManager` takes for
-`callsign:` resources. It adds no policy of its own; it only combines what the
-identity layer already decides:
+`callsign:` resources. It combines what the identity layer already decides
+with the operator decision of 2026-12-31:
 
 * `CallsignAssignment.valid_on(day)`: verified, within `valid_from` and the
   entered end date, and for DN0AAA-DN8ZZZ not after 2028-12-31 (AfuV §19(3)
   reference);
-* `CallsignAssignment.usable_by(user_id)`: the holder, or a listed operator of
-  a club callsign;
+* the holder: only `CallsignAssignment.holder_id` itself. Listed club
+  operators (`operators`) get no lease (operator decision 2026-12-31);
 * `TrainingSession.precondition(now, day)`: a trainee may use the callsign of
-  the instructor who supervises an active session for exactly this callsign.
+  the instructor who supervises an active session for exactly this callsign,
+  and only if that instructor is the holder of the assignment.
+
+The holder's own licence record is not asked for (operator decision
+2026-12-31); only the assignment is checked.
 
 Everything else is refused (deny by default). A positive answer is no TX
 permission (ADR-0007).
@@ -45,11 +49,12 @@ class AssignmentCheck:
             return False, f"callsign {callsign} not assigned in the identity store"
         if not a.valid_on(day):
             return False, f"callsign {a.callsign} not valid on {day.isoformat()}"
-        if a.usable_by(holder_id):
-            return True, f"assignment of {a.callsign} usable by {holder_id}"
+        if holder_id == a.holder_id:
+            return True, f"{holder_id} holds the assignment of {a.callsign}"
         with self._lock:
             sessions = [s for s in self._sessions
-                        if s.trainee_id == holder_id and s.callsign == a.callsign]
+                        if s.trainee_id == holder_id and s.callsign == a.callsign
+                        and s.instructor_id == a.holder_id]
         for s in sessions:
             ok, _why = s.precondition(now, day)
             if ok:
