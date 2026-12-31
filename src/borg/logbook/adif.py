@@ -11,9 +11,10 @@ ADI is ASCII; non-ASCII values are rejected on export instead of being mangled.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 
-from .model import ADIF_ATTRIBUTE_FIELDS, Entry, Kind, Path, band_for_mhz
+from .model import ADIF_ATTRIBUTE_FIELDS, Entry, Kind, Path, band_for_mhz, is_valid_owner
 
 ADIF_VERSION = "3.1.4"
 PROGRAM_ID = "BORG"
@@ -279,20 +280,42 @@ def record_to_entry(r: dict) -> Entry:
     ).validated()
 
 
-def import_into(logbook, text: str, by: str = "adif-import") -> dict:
-    """Import ADI text atomically: any invalid record aborts the whole import
-    before anything is written. Duplicates (also within the file) are skipped."""
-    new, dup, seen = [], 0, set()
+def plan(logbook, text: str, owner_id: str | None = None) -> list[tuple]:
+    """What an import of `text` would do, record by record, without writing:
+    (record number from 1, status, entry or None, reason or None) with status
+    "new", "duplicate" (same call, band, mode and start minute as an entry in
+    the log or an earlier record of the file) or "rejected" (reason given).
+    `owner_id` ('station' or u-…) is set on every entry; None leaves it unset,
+    which counts as the station. A file that cannot be parsed raises ValueError."""
+    if owner_id is not None and not is_valid_owner(owner_id):
+        raise ValueError("owner_id must be 'station' or a pseudonymous user id u-…")
+    out, seen = [], set()
     for i, r in enumerate(parse(text)):
         try:
             e = record_to_entry(r)
+            if owner_id is not None:
+                e = replace(e, owner_id=owner_id).validated()
         except (ValueError, KeyError) as exc:
-            raise ValueError(f"ADIF record {i + 1}: {exc}") from exc
+            out.append((i + 1, "rejected", None, str(exc)))
+            continue
         key = (e.call, e.start_utc.isoformat()[:16], e.band, (e.mode or "").upper())
         if key in seen or logbook.find_duplicate(e):
-            dup += 1
+            out.append((i + 1, "duplicate", e, None))
             continue
         seen.add(key)
-        new.append(e)
+        out.append((i + 1, "new", e, None))
+    return out
+
+
+def import_into(logbook, text: str, by: str = "adif-import",
+               owner_id: str | None = None) -> dict:
+    """Import ADI text atomically: any invalid record aborts the whole import
+    before anything is written. Duplicates (also within the file) are skipped.
+    `owner_id` as in `plan`."""
+    steps = plan(logbook, text, owner_id)
+    for n, status, _e, reason in steps:
+        if status == "rejected":
+            raise ValueError(f"ADIF record {n}: {reason}")
+    new = [e for _n, status, e, _r in steps if status == "new"]
     logbook.add_many(new, by=by, reason="ADIF import")
-    return {"added": len(new), "duplicates": dup}
+    return {"added": len(new), "duplicates": len(steps) - len(new)}

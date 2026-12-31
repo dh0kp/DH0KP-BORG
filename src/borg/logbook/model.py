@@ -34,6 +34,12 @@ ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 _OWNER = re.compile(r"station|u-[a-z0-9-]{1,64}")
 STATION_OWNER = "station"
 
+
+def is_valid_owner(value) -> bool:
+    """'station' or a pseudonymous user id u-… (the rule of Entry.owner_id)."""
+    return isinstance(value, str) and _OWNER.fullmatch(value) is not None
+
+
 class Kind(str, Enum):
     RX_EVENT = "rx_event"
     SWL = "swl"
@@ -179,8 +185,7 @@ class Entry:
                                      if self.call_checked_at is not None else None))
         if e.end_utc is not None and e.end_utc < e.start_utc:
             raise ValueError("end_utc before start_utc")
-        if e.owner_id is not None and not (isinstance(e.owner_id, str)
-                                           and _OWNER.fullmatch(e.owner_id)):
+        if e.owner_id is not None and not is_valid_owner(e.owner_id):
             raise ValueError("owner_id must be 'station' or a pseudonymous user id u-…")
         if kind in (Kind.SWL, Kind.QSO_CANDIDATE, Kind.QSO) and not e.call_raw:
             raise ValueError(f"{kind.value} needs a callsign")

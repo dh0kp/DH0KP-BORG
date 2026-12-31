@@ -26,17 +26,27 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - The path is always exported (`APP_BORG_PATH`, plus `PROP_MODE`), so a network-linked contact is never passed off as direct RF. `APP_BORG_REPEATER_ID` carries the repeater.
 - On import, conflicting path signals resolve to the most conservative claim (network-linked > repeater > unknown > direct). `PROP_MODE` `INTERNET`, `ECH` (EchoLink) and `IRL` (IRLP) mean network-linked, `RPT` repeater. The original `PROP_MODE` value (e.g. `SAT`) is kept and re-exported if consistent with the stored path.
 - Only this log's own `QSL_RCVD` is exported. Foreign confirmation claims (`LOTW_QSL_RCVD`, `EQSL_QSL_RCVD`, `QSLRDATE`, `CREDIT_GRANTED`, ...) stay in the database but are not re-exported. Routing fields such as `QSL_VIA` and `QSLMSG` are kept.
-- Import: every record becomes a `qso_candidate` (or `swl`). Fields that are not mapped are kept verbatim and written back. Duplicates (same call, band, mode and start minute, also within one file) are skipped. The import is atomic: one invalid record aborts it before anything is written.
+- Import: every record becomes a `qso_candidate` (or `swl`). Fields that are not mapped are kept verbatim and written back. Duplicates (same call, band, mode and start minute, also within one file) are skipped. The import is atomic: one invalid record aborts it before anything is written. `adif.plan(logbook, text, owner_id=None)` gives the same decision per record (`new`, `duplicate`, `rejected` with the reason) without writing; `import_into(..., owner_id=)` uses it and sets the owner on every imported entry. CLI: `import-adif`, see below.
 - ADI is ASCII-only (lengths are byte counts). Non-ASCII input and output, invalid field names and the reserved names `EOR`/`EOH` are rejected.
 
 ## Manual CLI
-`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|add-heard|confirm-swl|list|backup|restore|export-adif|stats|aggregate|backfill-dxcc|list-dxcc` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
+`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|add-heard|confirm-swl|list|backup|restore|export-adif|import-adif|stats|aggregate|backfill-dxcc|list-dxcc` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30) and imports ADI files as `qso_candidate`/`swl` entries. It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
 
 Owner (`--owner`):
-- `add-rx` and `add-swl` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
+- `add-rx`, `add-swl`, `add-heard` and `import-adif` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
 - `list` shows the owner in its last column.
 - `list --owner` and `export-adif --owner` filter by owner. `station` also matches entries without an owner.
 - The owner never appears in ADIF.
+
+ADIF import (`import-adif FILE [--owner …] [--cty FILE] [--dry-run]`):
+- **What it does:** reads a local ADI file and imports it with `adif.import_into`: every record becomes a `qso_candidate` (or `swl` with `SWL:Y`), with `source` `adif-import` and one revision (`by` `adif-import`, reason `ADIF import`). Dedup, the band check and the other import rules are those of the API above. It never creates or confirms a QSO.
+- **Output (stdout):** TSV header `record`, `status`, `kind`, `call`, `reason`, then one line per record with status `new`, `duplicate` or `rejected` (with the reason), then `# new: N  duplicate: N  rejected: N`, then `# imported N entries` or `# dry run: nothing written`. Errors go to stderr.
+- **All or nothing:** if any record is rejected, nothing is written and the exit code is 4; the lines show which records and why. A file with only duplicates imports nothing and exits 0.
+- **`--dry-run`:** the same decisions and output on a read-only in-memory snapshot of the logbook; the file is never created, migrated or changed.
+- **`--owner`:** sets the owner on every imported entry; it is checked before the logbook is opened (an invalid value is a usage error). Duplicates are found whatever the owner, as with `add-swl`.
+- **`--cty FILE`:** stores the DXCC hint with every imported entry (as `add-swl --cty`). After the import the command prints the `list-dxcc` header and one row per new entry with a callsign, the same note as `list-dxcc` and `# DXCC hints stored: N; ADIF DXCC/COUNTRY vs hint mismatch: N; CTY.DAT …`. With `--dry-run` the hints are computed on the snapshot, the line says `computed` and the id column is empty. With rejected records no hint section is printed, since nothing is imported.
+- **Input file limits:** at most 5 000 000 bytes (`MAX_ADIF_BYTES`, about 20 000 records of a typical log), ASCII only (ADX is not supported), a regular file (no FIFO or device), and the file itself must not be a symlink (it is opened with `O_NOFOLLOW`). It must parse as ADI and hold at least one record. The CTY file and the ADI file are both checked before the logbook is opened, so a bad file changes nothing and creates no logbook file.
+- **Exit codes:** 0 done (also a dry run without rejects); 1 the logbook cannot be opened or refuses an entry (as for the other commands); 2 usage error (argparse) or a bad `--cty` file (as for `add-swl`, `add-heard`, `backfill-dxcc`, `stats`); 3 the input is not a readable ADI file (missing, symlink, not a regular file, too large, not ASCII, parse error, no records); 4 one or more records rejected, nothing written (also reported by a dry run).
 
 Statistics (`stats`):
 - **Output:** counts as TSV by kind, band, mode and path. With `--by-month` they are also split by UTC month. `--kind` and `--owner` filter as with `list`.
@@ -60,7 +70,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 ### Stored hint (schema 2)
 - **Table `dxcc_hints`**, one row per entry, apart from the entry: the hint is derived data, not part of what the operator logged or confirmed, so it has no revision and `correct()` cannot set it. Columns: callsign looked up, entity name, DXCC number, `is_dxcc` (0 for a `*` record), matched prefix, `exact`, continent, CQ/ITU zone, CTY version (`=VERyyyymmdd`) and sha256, the file's `DXCC`/`COUNTRY` as given, the comparison result `adif_check`, `basis` ("callsign prefix (CTY.DAT); a hint, not a verified country") and the time it was computed.
 - **DXCC number:** CTY.DAT carries none, so it stays empty for every hint from that format.
-- **When it is stored:** `Logbook(path, cty=table)`: every `add()`/`add_many()` of an entry with a callsign, so also `adif.import_into()`, `add-heard` and the RX captures. CLI: `add-swl --cty FILE` and `add-heard --cty FILE`. Without a table nothing is stored. A callsign that matches nothing gets a row with an empty entity (looked up against that file, no hint), never an error. Entries without a callsign (`rx_event`) get no row.
+- **When it is stored:** `Logbook(path, cty=table)`: every `add()`/`add_many()` of an entry with a callsign, so also `adif.import_into()`, `add-heard` and the RX captures. CLI: `add-swl --cty FILE`, `add-heard --cty FILE` and `import-adif --cty FILE`. Without a table nothing is stored. A callsign that matches nothing gets a row with an empty entity (looked up against that file, no hint), never an error. Entries without a callsign (`rx_event`) get no row.
 - **Correction:** when `correct()` changes the callsign or the `DXCC`/`COUNTRY` in `extra`, the old row is deleted; with a table set it is computed again, otherwise the next backfill does it.
 - **Old entries** (from schema 1 or added without a table) have no hint until `Logbook.backfill_dxcc_hints(table)` / `backfill-dxcc --cty FILE` runs. It fills only entries with a callsign and no row, in one transaction, so running it again adds nothing.
 - **Refresh:** `backfill_dxcc_hints(table, refresh=True)` / `backfill-dxcc --cty FILE --refresh` also recomputes rows whose `cty_sha256` differs from the given file's. A second run with the same file changes nothing. Only `dxcc_hints` rows are written; the entry and its revisions stay untouched.
@@ -74,7 +84,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - The aggregate is unchanged: `countries` stays `unknown`.
 
 ## Not yet included
-A CLI command for ADIF import (import is API only, `adif.import_into`); DXCC numbers (CTY.DAT has none); a run with the real AD1C file; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+DXCC numbers (CTY.DAT has none); a run with the real AD1C file; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 
