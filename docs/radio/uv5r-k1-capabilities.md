@@ -1,10 +1,10 @@
 # UV-5R family: what the K1 serial interface can do (#207, section B)
 
-Status: **research, stage A** (ADR-0016). Nothing here is bench-verified. No radio, serial port or RF was used for this page.
+Status: **research, stage A** (ADR-0016), with stage B bench results on the operator's unit (dummy load). Bench-verified are only the read-only ident, the version block and the full image read (30.12.2026, #246) and the upload of an unchanged image (31.12.2026, #6). A write with changed content, channel edits, live control and RF are not bench-verified. Writing this page used no radio, serial port or RF.
 Data: `contracts/radio/uv5r-k1-capabilities.v1.json` (checked by `tests/test_radio_capabilities.py`).
 
 ## Scope
-- **Device:** Baofeng UV-5R family as covered by CHIRP's `uv5r.py` (`BaofengUV5R`, a `CloneModeRadio`, 9600 baud). The operator's unit is a **UV-5R++**. Its exact firmware is unknown until the read-only ident (#6, #207). "UV-5R++" is a seller name, not a CHIRP model. The model name alone does not prove protocol or level compatibility.
+- **Device:** Baofeng UV-5R family as covered by CHIRP's `uv5r.py` (`BaofengUV5R`, a `CloneModeRadio`, 9600 baud). The operator's unit is a **UV-5R++**. The read-only ident on the bench gave the version `HN5RV011` (30.12.2026, #246). "UV-5R++" is a seller name, not a CHIRP model. The model name alone does not prove protocol or level compatibility.
 - **Firmware variants named in CHIRP** (at the pinned commit, `BASETYPE_*` lists): UV-5R prefixes `BFS`, `BFB`, `N5R-2`/`N5R2`, `N5RV`, `BTS`, `D5R2` and more; BF-F8HP `BFP3V3 F`, `N5R-3`/`N5R3`, `F5R3`, `BFT`; UV-82X3 `HN5RV01`. CHIRP's driver warns that the maker keeps changing firmware in ways that are hard to track.
 - **Out of scope:** opening the radio, internal keypad/display/RF-chip access, firmware flashing. The one public "full control" UV-5R project found removed the MCU and drove the RF chip over I²C (hackaday-2013: [Hackaday 2013](https://hackaday.com/2013/02/28/hacking-a-ham-radio/)). That is an internal modification.
 
@@ -21,15 +21,16 @@ Data: `contracts/radio/uv5r-k1-capabilities.v1.json` (checked by `tests/test_rad
 Also seen, no new capability: [bogde/uv5rtool](https://github.com/bogde/uv5rtool) (dump/upload only, tested on BFB297/BFB298), [casebeer/baoclone](https://github.com/casebeer/baoclone) (clone tool). No Hamlib backend for any Baofeng handheld was found. No CHIRP issue asking for or describing UV-5R live/CAT control was found.
 
 ## Matrix
-Statuses: `documented`, `implemented-simulated` (in BORG, tested against a fake radio), `bench-verified` (not used: nothing is), `not-supported-per-sources`, `not-evidenced` (no source either way).
+Statuses: `documented`, `implemented-simulated` (in BORG, tested against a fake radio), `bench-verified` (a recorded bench run on the operator's unit exists and is linked in the row; it covers only what that run did), `not-supported-per-sources`, `not-evidenced` (no source either way).
 
 | Function | Class | Status | Sources | Notes |
 |---|---|---|---|---|
-| Ident (magic, 8/12-byte ident) | clone read | implemented-simulated | chirp-uv5r `_do_ident`, `src/borg/radio_clone.py` | Read only. |
-| Firmware version block | clone read | implemented-simulated | chirp-uv5r `_get_radio_firmware_version`, `radio_clone.py` | Block 0x1EC0. |
-| Full image read | clone read | implemented-simulated | chirp-uv5r `_do_download`, `radio_clone.py` | Main 0x0000–0x17FF, aux 0x1EC0–0x1FFF. |
+| Ident (magic, 8/12-byte ident) | clone read | bench-verified | chirp-uv5r `_do_ident`, `src/borg/radio_clone.py` | Read only. Bench 30.12.2026, two separate runs over BORG: [#246](https://github.com/dh0kp/DH0KP-BORG/issues/246#issuecomment-8234964670). |
+| Firmware version block | clone read | bench-verified | chirp-uv5r `_get_radio_firmware_version`, `radio_clone.py` | Block 0x1EC0. Bench 30.12.2026, `HN5RV011`, read twice: [#246](https://github.com/dh0kp/DH0KP-BORG/issues/246#issuecomment-8234964670). |
+| Full image read | clone read | bench-verified | chirp-uv5r `_do_download`, `radio_clone.py` | Main 0x0000–0x17FF, aux 0x1EC0–0x1FFF. Bench 30.12.2026, 104 blocks: [#246](https://github.com/dh0kp/DH0KP-BORG/issues/246#issuecomment-8235812759); a second unchanged read gave the same sha256: [#252](https://github.com/dh0kp/DH0KP-BORG/issues/252#issuecomment-8236661045). |
 | Image decode to channel list | clone read | implemented-simulated | `src/borg/radio_image.py` | Offline, `live: false`. |
-| Image write (upload) | configuration write | documented | chirp-uv5r `_do_upload`, chirp-issue-5193 | Not in BORG. Separate operator release only. |
+| Unchanged image upload | configuration write | bench-verified | chirp-uv5r `_do_upload`, `radio_clone.py` `upload_unchanged` (#273), monitor path (#282) | Only an image byte-identical to the radio's memory. Bench 31.12.2026, dummy load: 382 blocks written and acknowledged, verify read byte-identical: [#6](https://github.com/dh0kp/DH0KP-BORG/issues/6#issuecomment-8250632103). Changes nothing in the radio. |
+| Image write with changed content | configuration write | documented | chirp-uv5r `_do_upload`, chirp-issue-5193 | Not in BORG, not bench-tested. Separate operator release only. |
 | Channel memories (RX/TX, offset, tones, bandwidth, power, name, skip) | configuration write | documented | chirp-uv5r | Via clone write. |
 | Stored VFO/MR mode, MR A/B channel, VFO A/B frequency | configuration write | documented | chirp-uv5r (work mode settings) | Stored values. Whether the radio applies them without a power cycle: not evidenced. |
 | Squelch level setting | configuration write | documented | chirp-uv5r (`squelch`) | Stored value. |
@@ -42,7 +43,7 @@ Statuses: `documented`, `implemented-simulated` (in BORG, tested against a fake 
 | TX state read-only | live read | not-evidenced | – | |
 | PTT over UART | tx | not-supported-per-sources | chirp-uv5r, chirp-list-2014, miklor-technical | No PTT command anywhere. The data input shares the contact with PTT, so line activity can key the radio electrically (see `radio_clone.py`, ADR-0019 amendment 1). Never to be tried. |
 
-**Separation.** *Live control* (normal operation, independent readback, no clone): nothing evidenced for any variant found. *Configuration change*: clone write of the whole image, documented in CHIRP, not implemented in BORG. *Not supported / not evidenced*: everything in the live rows. The negative finding rests on CHIRP's driver design and one 2014 maintainer statement. It does not cover every firmware sold since, so it is not a proof of "impossible" for the UV-5R++.
+**Separation.** *Live control* (normal operation, independent readback, no clone): nothing evidenced for any variant found. *Configuration change*: clone write of the whole image, documented in CHIRP. BORG implements only the write of an unchanged image (bench-verified, it changes nothing); a write with changed content is not implemented in BORG. *Not supported / not evidenced*: everything in the live rows. The negative finding rests on CHIRP's driver design and one 2014 maintainer statement. It does not cover every firmware sold since, so it is not a proof of "impossible" for the UV-5R++.
 
 ## Model identification is ambiguous (#252)
 For a raw 0x1948 image, CHIRP's `model_match` (chirp-uv5r at the pinned commit) checks the firmware field for a **substring** from each class's `_basetype`. `chirp.directory.get_radio_by_image` then takes the first class that matches, in registration order.
@@ -90,7 +91,7 @@ Each change, once undone, gave the original sha256 again.
 CHIRP channel plan (read, decode, diff and, after a separate release, write) + manual channel selection on the radio + the existing K1 audio and guarded PTT path (#23, #5). BORG shows the radio's state as configuration only, never as live telemetry, and offers no fake CAT (#207 C).
 
 ## Open bench questions (stage C, need a recorded bench GO)
-1. Exact ident and firmware string of the UV-5R++ (read-only ident, #6).
+1. Exact ident and firmware string of the UV-5R++ (read-only ident, #6). Answered: version `HN5RV011` (bench 30.12.2026, #246).
 2. During and after a read-only download: does the radio keep receiving, is RX audio present on K1, does the display change, does it return to normal by itself or need a power cycle? Duration.
 3. Does the downloaded image reflect the channel or VFO frequency set on the keypad just before (that is, does the radio store its current state)? This would be a configuration snapshot, still not live control.
 4. After a controlled write (separate release, diff, backup, readback): which settings take effect without a power cycle?
@@ -105,7 +106,7 @@ The operator released one upload test: the unchanged image written back over K1,
 - Each block must be answered with 0x06; the first missing ack stops the upload. Every byte written equals the byte already in the radio, so an abort leaves the memory as it was.
 - Verify afterwards with a fresh download: its sha256 must equal the image's.
 
-This is stage A code with a simulated radio in `tests/test_radio_clone.py`. Nothing here changes the radio's settings or frequencies.
+This is stage A code with a simulated radio in `tests/test_radio_clone.py`. Nothing here changes the radio's settings or frequencies. The bench run of 31.12.2026 is below.
 
 ### From the monitor
 
@@ -123,5 +124,7 @@ This is stage A code with a simulated radio in `tests/test_radio_clone.py`. Noth
 2. Press "Speicher sichern" and wait for the `HOST CLONE Abbild` line with `"ok": true`.
 3. Choose that image (newest first) in the selector and press "Unverändert zurückschreiben (nur bytegleich, Dummy-Load!)". Confirm the dialog.
 4. Expect `verify_ok` true, `written_blocks` 382 and the same sha256 for image and verify image. Record the hardware revision, the result line and the node log in #6.
+
+**Result 31.12.2026** (operator at the radio, dummy load, [#6](https://github.com/dh0kp/DH0KP-BORG/issues/6#issuecomment-8250632103)): `ok` true, `written_blocks` 382, the node's UART counters show `frame_err` 0. The verify read took 104 blocks in 19.0 s with none requested again, and its sha256 equals the image's. Nothing changed on the radio. A second press right after got 409 busy, the clone lock. This verifies only the unchanged upload; it says nothing about a write with changed content, channel edits, live control or RF.
 
 If the radio was changed on the keypad between steps 2 and 3, the upload writes nothing and reports the number of differing bytes. If the verify read gets no answer (for example, the radio is still busy after the write), press "Speicher sichern" again and compare its sha256 with the image.
