@@ -70,7 +70,7 @@ Status: proposed (#25). Stage A (ADR-0016): documentation and one registry entry
 - Rollback is a reviewed PR that switches the build step in `pages.yml` back to `python3 -I tools/build_site.py --out _site`. There is no automatic fallback: a failed Astro build publishes nothing and the previous deployment stays online, so a broken Astro pipeline cannot go unnoticed behind a silent switch.
 
 ### Migration (small PRs, each with its own review)
-- [ ] 1. This ADR and the registry entry `withastro-astro` (`discovered`).
+- [x] 1. This ADR and the registry entry `withastro-astro` (`discovered`).
 - [x] 2. `build_site.py --check DIR`: run the output gate, `check_no_controls` and `check_site` on an existing directory, with the existing exit codes. Tests. No change to the published site.
 - [x] 3. `build_site.py --stage DIR`: write the approved fragments and the page data. The existing `--out` build uses the same code path, so the live site stays byte identical. Tests.
 - [ ] 4. Astro project (directory, exact `astro` version, `package-lock.json`, Node pin, `astro.config.mjs`, one layout reproducing today's page). Registry entry to `evaluated`: licence verified at the pinned tag, compatibility decided, integration `package`. Local build only, no workflow change.
