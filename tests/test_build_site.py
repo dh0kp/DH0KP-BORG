@@ -187,7 +187,8 @@ class ManifestTest(unittest.TestCase):
             self.assertIn(p["release"], ("pending", "approved"), p["source"])
             if p["release"] == "approved":
                 self.assertRegex(p["sha256"], r"\A[0-9a-f]{64}\Z")
-                self.assertEqual(p["approved_by"], "dh0kp (operator)")
+                # the operator, or the lane under the operator's mandate of 2026-12-31 (#25)
+                self.assertIn(p["approved_by"], ("dh0kp (operator)", "lane (operator mandate 2026-12-31)"))
 
 
 class ConverterTest(unittest.TestCase):
