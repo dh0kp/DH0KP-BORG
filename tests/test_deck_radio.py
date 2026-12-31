@@ -90,7 +90,8 @@ class DescriptorSchemaTests(unittest.TestCase):
     def test_radio_descriptor_is_valid(self):
         self.assertEqual(deck.validate_workspace(deck.RADIO_WORKSPACE), [])
         self.assertEqual(deck.WORKSPACES, {"radio": deck.RADIO_WORKSPACE, "log": deck.LOG_WORKSPACE,
-                                           "spectrum": deck.SPECTRUM_WORKSPACE})
+                                           "spectrum": deck.SPECTRUM_WORKSPACE,
+                                       "academy": deck.ACADEMY_WORKSPACE})
         d = deck.RADIO_WORKSPACE
         self.assertEqual(d["fail_safe"], {"display_state": radio_view.UNKNOWN_RX, "tx_authority": False})
         self.assertEqual([s["contract"] for s in d["sources"]], [radio_view.CONTRACT])
@@ -291,8 +292,8 @@ class NoWritePathTests(_Server):
 
     def test_page_has_no_controls_besides_tabs(self):
         html, js = self.served["index.html"], self.served["deck.js"]
-        self.assertEqual(html.count("<button"), 7)
-        self.assertEqual(html.count('role="tab"'), 7)
+        self.assertEqual(html.count("<button"), 8)
+        self.assertEqual(html.count('role="tab"'), 8)
         for tag in ("<form", "<input", "<select", "<textarea", " onclick", "contenteditable"):
             self.assertNotIn(tag, html)
         for sink in ('createElement("button")', 'createElement("input")', 'createElement("form")',

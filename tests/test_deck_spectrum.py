@@ -420,8 +420,8 @@ class NoWritePathTests(_Server):
         self.assertIn("const MAX_BINS = 4096;", js)
         self.assertIn('st.textContent = "SIMULATION (not live)";', js)
         self.assertIn('id="tab-spectrum"', html)
-        self.assertIn('"#radio", "#log", "#spectrum"]', js)
-        self.assertIn('["1", "2", "3", "4", "5", "6", "7"]', js)
+        self.assertIn('"#radio", "#log", "#spectrum", "#academy"]', js)
+        self.assertIn('["1", "2", "3", "4", "5", "6", "7", "8"]', js)
 
 
 if __name__ == "__main__":

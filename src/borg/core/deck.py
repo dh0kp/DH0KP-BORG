@@ -224,6 +224,20 @@ def _k1_missing(k1) -> str:
             "read-only (sha256 only)")
 
 
+_ACADEMY_OPEN = "a supervisor console (#52) and trainee sessions with a login (#51)"
+
+
+def _academy_missing(academy) -> str:
+    """``missing`` of the academy-scenarios function from the ACADEMY view."""
+    if not isinstance(academy, dict):
+        return f"{_ACADEMY_OPEN}; the ACADEMY view was not observed"
+    if academy.get("available") is not True:
+        return (f"{_ACADEMY_OPEN}; the scenario directory cannot be read "
+                f"(error: {(academy.get('backend') or {}).get('error') or 'unknown'})")
+    return (f"{_ACADEMY_OPEN}; ACADEMY lists {len(academy.get('scenarios') or [])} scenarios "
+            f"read-only ({academy.get('invalid')} invalid not shown)")
+
+
 _FUNCTIONS = (
     _fn("rx-monitor", "RX Monitor", "external", "application",
         "receive audio, level and waterfall in the browser; K1 clone panel; its own "
@@ -245,8 +259,8 @@ _FUNCTIONS = (
         None, (("pr", 288), ("pr", 290)), (31,), "log"),
     _fn("academy-scenarios", "Academy scenarios", "simulation", "library",
         "synthetic training scenarios replayed against a simulated rig and logbook in memory; "
-        "TX/PTT on real hardware is refused",
-        (("doc", "docs/ACADEMY.md"),), "a supervisor view in the deck (#52, #49)",
+        "TX/PTT on real hardware is refused; listed read-only in the ACADEMY tab",
+        (("view", "ui/#academy"), ("doc", "docs/ACADEMY.md")), _academy_missing(None),
         (("pr", 265), ("pr", 296)), (52,)),
     _fn("rf-meter-design", "RF meter design", "planned", "design",
         "design basis only: block diagram, band matrix, BOM status, risk and power budget; "
@@ -298,13 +312,16 @@ def check_link_url(url) -> str:
 
 
 def manifest(offline: frozenset | set = frozenset(), observations: dict | None = None,
-             rx_monitor_url: str | None = None, k1_image: dict | None = None) -> dict:
+             rx_monitor_url: str | None = None, k1_image: dict | None = None,
+             academy: dict | None = None) -> dict:
     """The manifest. ids in ``offline`` get ``state`` offline (only implemented
     modules can be offline); ``observations`` maps module id -> observation (see
     the *_observation functions). An implemented module without one is reported
     with data offline. ``rx_monitor_url`` is checked with check_link_url.
     ``k1_image`` (the RADIO view's, borg.core.k1_images) only sets ``missing``
-    of the k1-clone function; its status stays ``tool``."""
+    of the k1-clone function; its status stays ``tool``. ``academy`` (the ACADEMY
+    view, borg.core.academy-view) only sets ``missing`` of the academy-scenarios
+    function; its status stays ``simulation``."""
     observations = observations or {}
     url = check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
     modules = []
@@ -338,6 +355,8 @@ def manifest(offline: frozenset | set = frozenset(), observations: dict | None =
                 f["pointers"].append({"kind": "link", "ref": url})
         elif f["id"] == "k1-clone":
             f["missing"] = _k1_missing(k1_image)
+        elif f["id"] == "academy-scenarios":
+            f["missing"] = _academy_missing(academy)
     # read_only: nothing in this build of the deck can trigger an action.
     return {"contract": CONTRACT, "version": VERSION, "relative_to": "core-root",
             "read_only": True, "modules": modules, "functions": functions,
@@ -449,7 +468,7 @@ def _evidence_errors(ev) -> list:
 # polls, which panels and fields it shows (a JSON pointer into the source), the
 # fail-safe state and the actions it lists, all disabled. Schema:
 # contracts/deck-workspace.v1.schema.json; validate_workspace() enforces it.
-# RADIO, LOG and SPECTRUM have one.
+# RADIO, LOG, SPECTRUM and ACADEMY have one.
 WORKSPACE_CONTRACT = "borg.deck-workspace"
 WORKSPACE_VERSION = 1
 WORKSPACE_KEYS = ("contract", "version", "id", "title", "stage", "read_only", "route", "issues",
@@ -564,7 +583,42 @@ SPECTRUM_WORKSPACE = {
     "actions": [{"id": "tune-to-peak", "label": "Tune to peak", "kind": "tune", "enabled": False},
                 {"id": "record", "label": "Record IQ", "kind": "write", "enabled": False}],
 }
-WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE, "spectrum": SPECTRUM_WORKSPACE}
+
+
+def _afield(fid, label, pointer, fmt="text"):
+    return _field(fid, label, pointer, fmt, source="academy")
+
+
+# ACADEMY (#52, #49): the shipped training scenarios and their demo runs, all
+# simulation; no session, supervisor or record path.
+ACADEMY_WORKSPACE = {
+    "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "academy",
+    "title": "ACADEMY", "stage": "A", "read_only": True, "route": "ui/#academy",
+    "issues": [52, 51, 49],
+    "sources": [{"id": "academy", "path": "v0/academy", "contract": "borg.core.academy-view",
+                 "contract_version": "0.1", "every_ms": 30000}],
+    "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
+    "layout": {"kind": "stack", "panels": [
+        {"id": "academy-status", "title": "Scenario directory", "fields": [
+            _afield("state", "State", "/display_state"),
+            _afield("source", "Source kind", "/source"),
+            _afield("backend", "Backend", "/backend", "object"),
+            _afield("contract", "Scenario format", "/scenario_contract"),
+            _afield("files", "Files", "/files"),
+            _afield("invalid", "Invalid (not shown)", "/invalid"),
+        ]},
+        {"id": "academy-scenarios", "title": "Scenarios and demo runs (simulation)", "fields": [
+            _afield("scenarios", "Scenarios", "/scenarios", "table")]},
+        {"id": "academy-actions", "title": "Actions (all disabled)", "fields": [
+            _afield("actions", "Actions", "/actions", "table")]},
+    ]},
+    "actions": [{"id": "start-session", "label": "Start trainee session", "kind": "write",
+                 "enabled": False},
+                {"id": "supervise", "label": "Supervise a session", "kind": "write",
+                 "enabled": False}],
+}
+WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE, "spectrum": SPECTRUM_WORKSPACE,
+              "academy": ACADEMY_WORKSPACE}
 
 
 def _rel_ok(ref) -> bool:
