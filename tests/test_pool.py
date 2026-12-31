@@ -89,6 +89,24 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("arrived-unverified=1", scope)
 
 
+    def test_announced_adapter_set_is_not_available(self):
+        # Operator statement 2026-12-29 (#144): announced arrival, receipt not confirmed.
+        ids = [x["id"] for x in POOL["lots"]]
+        self.assertEqual(ids.count("RF-ADAPTER-SET-SMA-20"), 1)
+        s = lot(POOL, "RF-ADAPTER-SET-SMA-20")
+        self.assertEqual((s["quantity"], s["states"]), (1, {"ordered": 1}))
+        self.assertEqual(s.get("claims", []), [])     # no automatic reservation
+        out = io.StringIO()
+        with redirect_stdout(out):
+            check_pool.main([str(ROOT / "hardware/pool.json")])
+        line = next(x for x in out.getvalue().splitlines() if x.startswith("RF-ADAPTER-SET-SMA-20"))
+        self.assertIn("free=0", line)
+        self.assertIn("F adapters", s["notes"])
+        self.assertIn("75 ohm", s["notes"])
+        self.assertIn("never treat them as 50 ohm measurement adapters", s["notes"])
+        self.assertIn("unverified", s["notes"])
+
+
 class RuleTests(unittest.TestCase):
     def broken(self, change):
         d = copy.deepcopy(POOL)

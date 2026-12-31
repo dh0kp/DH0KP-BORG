@@ -1,7 +1,7 @@
 {
   "format": "borg.hardware-pool",
   "version": "0.1",
-  "updated": "2026-12-28",
+  "updated": "2026-12-31",
   "entry_point": "dh0kp/DH0KP-BORG#144",
   "note": "Public register: no MAC, serial numbers, device paths, private locations or keys. Ordered material is plannable, not usable. A request is not a reservation.",
   "lots": [
@@ -341,6 +341,16 @@
       },
       "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
       "notes": "Straight, nominal 50 ohm."
+    },
+    {
+      "id": "RF-ADAPTER-SET-SMA-20",
+      "name": "YILIANDUO RF coax adapter set, SMA to SMA/BNC/N/F/UHF, 20 adapter types per product title",
+      "quantity": 1,
+      "states": {
+        "ordered": 1
+      },
+      "source": "#144 (operator statement 2026-12-29: announced arrival; physical receipt not confirmed, not a delivery record)",
+      "notes": "Quantity unit: set. Announced arrival, booked as ordered: plannable for antenna, adapter and RF measurement setups, not available and not bookable as usable; no automatic reservation, no RF release. All properties unverified: actual parts list and piece count, connector genders, SMA vs RP-SMA, impedance (50 or 75 ohm), frequency and power limits. F adapters are 75 ohm style connectors: never treat them as 50 ohm measurement adapters. Qualification at receipt: (1) count parts against the delivery; (2) record gender and SMA/RP-SMA per adapter; (3) record nominal impedance per adapter, F types as 75 ohm unless proven otherwise; (4) record frequency and power limits from the marking or data sheet, otherwise unknown; (5) then move to arrived-unverified, qualified only after this check. Separate from the single adapters RF-UHF-FF and RF-UHF-M-N-F; not a duplicate of them."
     },
     {
       "id": "BREAKOUT-CLASSIC-38P-255",
