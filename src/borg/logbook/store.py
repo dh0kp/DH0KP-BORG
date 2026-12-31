@@ -11,9 +11,12 @@ import uuid
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 
+from . import dxcc
 from .model import ADIF_CORE_FIELDS, Entry, Kind, Path, parse_utc
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+# Oldest schema verify() and restore() accept; restore migrates it to SCHEMA_VERSION.
+MIN_VERIFY_VERSION = 1
 _MIGRATIONS = {
     1: """
     CREATE TABLE entries (
@@ -39,7 +42,34 @@ _MIGRATIONS = {
         after TEXT NOT NULL
     );
     """,
+    # 2 (#31): DXCC entity hint from the callsign prefix (CTY.DAT), derived data kept
+    # apart from the entry and its revisions. Old entries get a row only by
+    # backfill_dxcc_hints(). No semicolons inside: the script is split on them.
+    2: """
+    CREATE TABLE dxcc_hints (
+        entry_id TEXT PRIMARY KEY REFERENCES entries(id),
+        call TEXT NOT NULL,
+        entity TEXT,
+        dxcc_number INTEGER,
+        is_dxcc INTEGER CHECK (is_dxcc IN (0, 1)),
+        prefix TEXT,
+        exact INTEGER CHECK (exact IN (0, 1)),
+        continent TEXT,
+        cq_zone INTEGER,
+        itu_zone INTEGER,
+        cty_version TEXT,
+        cty_sha256 TEXT,
+        adif_dxcc TEXT,
+        adif_country TEXT,
+        adif_check TEXT CHECK (adif_check IN ('match', 'mismatch', 'unchecked')),
+        basis TEXT NOT NULL,
+        computed_utc TEXT NOT NULL
+    );
+    CREATE INDEX dxcc_hints_check ON dxcc_hints(adif_check);
+    """,
 }
+
+_HINT_COLUMNS = tuple(dxcc.StoredHint.__dataclass_fields__)
 
 
 # Fields the operator confirmed; changing them invalidates the confirmation.
@@ -87,8 +117,10 @@ def _load(s: str) -> Entry:
 
 
 def verify(path: str) -> int:
-    """Check a logbook file without changing it: SQLite integrity, exactly the
-    current schema version, every entry loads and validates under its own id, and
+    """Check a logbook file without changing it: SQLite integrity, a schema
+    version from MIN_VERIFY_VERSION to the current one (an older file, e.g. a
+    schema-1 backup, is checked as that schema: no DXCC hint table before schema
+    2), every entry loads and validates under its own id, and
     every revision holds readable JSON, and `before` is empty exactly on the first
     revision of each entry; every revision belongs to an entry and every entry has
     a history. Returns the entry count; raises
@@ -108,17 +140,18 @@ def verify(path: str) -> int:
             raise LogbookError(f"{path} is not a readable SQLite logbook: {exc}") from None
         if check != "ok":
             raise LogbookError(f"{path} failed the integrity check: {check}")
-        if version != SCHEMA_VERSION:
-            raise LogbookError(f"{path} has schema {version}, expected {SCHEMA_VERSION}")
+        if not MIN_VERIFY_VERSION <= version <= SCHEMA_VERSION:
+            raise LogbookError(f"{path} has schema {version}, expected "
+                               f"{MIN_VERIFY_VERSION} to {SCHEMA_VERSION}")
         try:
-            return _verify_rows(con, path)
+            return _verify_rows(con, path, version)
         except sqlite3.Error as exc:     # e.g. a missing table or column, a locked file
             raise LogbookError(f"{path}: cannot read the logbook tables: {exc}") from None
     finally:
         con.close()
 
 
-def _verify_rows(con, path: str) -> int:
+def _verify_rows(con, path: str, version: int = SCHEMA_VERSION) -> int:
     n, ids = 0, set()
     for eid, data in con.execute("SELECT id, data FROM entries"):
         try:
@@ -150,11 +183,32 @@ def _verify_rows(con, path: str) -> int:
     missing = ids - seen
     if missing:
         raise LogbookError(f"{path}: entry {min(missing)} has no revision history")
+    if version < 2:                      # schema 1 has no dxcc_hints table yet
+        return n
+    calls = {eid: _load(data).call for eid, data in con.execute("SELECT id, data FROM entries")}
+    for eid, call in con.execute("SELECT entry_id, call FROM dxcc_hints"):
+        if eid not in calls:
+            raise LogbookError(f"{path}: DXCC hint belongs to no entry ({eid})")
+        if calls[eid] != call:
+            raise LogbookError(f"{path}: DXCC hint of entry {eid} is for {call}, "
+                               f"not {calls[eid]}")
     return n
 
 
+def _hint_from_row(row) -> dxcc.StoredHint:
+    d = dict(zip(_HINT_COLUMNS, row))
+    for k in ("is_dxcc", "exact"):
+        if d[k] is not None:
+            d[k] = bool(d[k])
+    return dxcc.StoredHint(**d)
+
+
 class Logbook:
-    def __init__(self, path: str = ":memory:"):
+    """`cty`: an optional borg.logbook.cty.CtyTable. When set, every entry with a
+    callsign that is added or imported gets a stored DXCC hint (#31)."""
+
+    def __init__(self, path: str = ":memory:", cty=None):
+        self.cty = cty
         self.db = sqlite3.connect(path)
         try:
             self.db.execute("PRAGMA foreign_keys = ON")
@@ -180,6 +234,7 @@ class Logbook:
             elif not os.path.isdir(os.path.dirname(p)):
                 raise LogbookError(f"directory of {path} does not exist")
             lb = cls.__new__(cls)
+            lb.cty = None
             lb.db = mem
             lb.db.execute("PRAGMA foreign_keys = ON")
             lb._migrate()
@@ -219,6 +274,18 @@ class Logbook:
         self.db.execute("INSERT INTO revisions (entry_id, at_utc, by, reason, before, after)"
                         " VALUES (?,?,?,?,?,?)", (e.id, now, by, reason, before, data))
 
+    def _store_hint(self, e: Entry, table) -> bool:
+        """Write the DXCC hint row of `e` (replacing an older one); inside the
+        caller's transaction. False if the entry has no callsign."""
+        h = dxcc.build(e, table, _now())
+        if h is None:
+            return False
+        vals = [int(v) if isinstance(v, bool) else v
+                for v in (getattr(h, c) for c in _HINT_COLUMNS)]
+        self.db.execute(f"INSERT OR REPLACE INTO dxcc_hints ({', '.join(_HINT_COLUMNS)})"
+                        f" VALUES ({', '.join('?' * len(_HINT_COLUMNS))})", vals)
+        return True
+
     @staticmethod
     def _no_direct_qso(e: Entry) -> None:
         if e.kind is Kind.QSO or e.operator_confirmed_by or e.operator_confirmed_at:
@@ -238,6 +305,8 @@ class Logbook:
         e = self._prepare_new(entry)
         with self.db:
             self._write(e, by, reason, None)
+            if self.cty is not None:
+                self._store_hint(e, self.cty)
         return e.id
 
     def add_many(self, entries, by: str, reason: str) -> list[str]:
@@ -248,6 +317,8 @@ class Logbook:
         with self.db:
             for e in prepared:
                 self._write(e, by, reason, None)
+                if self.cty is not None:
+                    self._store_hint(e, self.cty)
         return [e.id for e in prepared]
 
     def correct(self, entry_id: str, by: str, reason: str, **changes) -> Entry:
@@ -296,9 +367,17 @@ class Logbook:
                                 operator_confirmed_at=None, qsl_rcvd=False))
 
     def _apply(self, entry_id, before: str, by: str, reason: str, changes: dict) -> Entry:
-        new = replace(_load(before), **changes).validated()
+        old = _load(before)
+        new = replace(old, **changes).validated()
         with self.db:
             self._write(new, by, reason, before)
+            if (new.call != old.call
+                    or dxcc.adif_values(new.extra) != dxcc.adif_values(old.extra)):
+                # The stored hint no longer describes this entry: drop it, and
+                # recompute it if a CTY table is set (else backfill does it).
+                self.db.execute("DELETE FROM dxcc_hints WHERE entry_id=?", (entry_id,))
+                if self.cty is not None:
+                    self._store_hint(new, self.cty)
         return new
 
     def confirm_qso(self, entry_id: str, operator: str, own_call: str, at=None) -> Entry:
@@ -330,6 +409,48 @@ class Logbook:
         return self._apply(entry_id, row[0], operator, "operator confirmed heard callsign",
                            dict(call_checked_by=operator,
                                 call_checked_at=at or datetime.now(timezone.utc)))
+
+    def backfill_dxcc_hints(self, table, refresh: bool = False) -> dict:
+        """Store a DXCC hint for every entry with a callsign that has none yet.
+        With `refresh`, also recompute the rows whose `cty_sha256` differs from
+        the table's (another CTY file or version). Idempotent: a second run with
+        the same table changes nothing. Only `dxcc_hints` rows are written, never
+        an entry or its history. One transaction."""
+        added = refreshed = no_match = 0
+        cond = "h.entry_id IS NULL"
+        if refresh:
+            cond = "(h.entry_id IS NULL OR h.cty_sha256 IS NOT ?)"
+        with self.db:
+            rows = self.db.execute(
+                "SELECT e.data, h.entry_id IS NOT NULL FROM entries e"
+                " LEFT JOIN dxcc_hints h ON h.entry_id = e.id"
+                f" WHERE {cond} AND e.call IS NOT NULL ORDER BY e.start_utc, e.id",
+                (table.sha256,) if refresh else ()).fetchall()
+            for data, had_row in rows:
+                e = _load(data)
+                if self._store_hint(e, table):
+                    if had_row:
+                        refreshed += 1
+                    else:
+                        added += 1
+                    no_match += self.dxcc_hint(e.id).entity is None
+        return {"added": added, "refreshed": refreshed, "no_match": no_match}
+
+    def dxcc_hint(self, entry_id: str) -> dxcc.StoredHint | None:
+        """Stored hint of an entry; None if none was stored (no lookup made yet,
+        or no callsign). A row with `entity` None: looked up, nothing matched."""
+        row = self.db.execute(f"SELECT {', '.join(_HINT_COLUMNS)} FROM dxcc_hints"
+                              " WHERE entry_id=?", (entry_id,)).fetchone()
+        return _hint_from_row(row) if row else None
+
+    def dxcc_hints(self, check: str | None = None) -> dict:
+        """All stored hints by entry id; `check` filters by ADIF comparison result."""
+        q, args = f"SELECT {', '.join(_HINT_COLUMNS)} FROM dxcc_hints", ()
+        if check is not None:
+            if check not in dxcc.CHECKS:
+                raise LogbookError(f"unknown check {check!r}")
+            q, args = q + " WHERE adif_check=?", (check,)
+        return {h.entry_id: h for h in map(_hint_from_row, self.db.execute(q, args))}
 
     # -- read -----------------------------------------------------------------
     def get(self, entry_id: str) -> Entry:
@@ -386,7 +507,9 @@ class Logbook:
     @classmethod
     def restore(cls, source: str, path: str) -> int:
         """Restore the backup `source` into a new logbook file at `path`; `source`
-        is verified first and only read. Returns the entry count. An existing
+        is verified first and only read. A backup with an older schema (from
+        MIN_VERIFY_VERSION on) is migrated in memory, so the restored file has the
+        current schema right after restore; `source` keeps its schema. Returns the entry count. An existing
         logbook is never overwritten."""
         if os.path.lexists(path):
             raise LogbookError(f"{path} exists; restore only into a new file")

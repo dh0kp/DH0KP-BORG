@@ -109,9 +109,32 @@ def unconfirmed_machine(e) -> bool:
     return e.kind is Kind.SWL and e.source in MACHINE_SOURCES and not e.call_checked_by
 
 
-def export(entries, include_unconfirmed_machine: bool = False) -> str:
+# Written from a stored DXCC hint (#31), never from `extra`: a copy that came in
+# with an imported file is kept in the database but not re-exported.
+HINT_FIELDS = frozenset({"APP_BORG_DXCC_HINT", "APP_BORG_DXCC_HINT_PREFIX",
+                         "APP_BORG_DXCC_HINT_SOURCE", "APP_BORG_DXCC_CHECK"})
+
+
+def _hint_fields(h) -> list[str]:
+    """APP fields for a stored hint. The hint is left out if its entity name or
+    prefix is not ASCII (ADI); the comparison result is a closed list and always
+    written when the entry has DXCC/COUNTRY."""
+    f = []
+    if h.entity is not None and h.entity.isascii() and (h.prefix or "").isascii():
+        f.append(_field("APP_BORG_DXCC_HINT", h.entity))
+        f.append(_field("APP_BORG_DXCC_HINT_PREFIX", h.prefix))
+        f.append(_field("APP_BORG_DXCC_HINT_SOURCE",
+                        f"CTY.DAT {h.cty_version or 'unknown'}"))
+    if h.adif_check is not None:
+        f.append(_field("APP_BORG_DXCC_CHECK", h.adif_check))
+    return f
+
+
+def export(entries, include_unconfirmed_machine: bool = False, hints=None) -> str:
     """ADIF text for QSO and SWL entries. Unconfirmed machine-derived SWL entries
-    are left out unless `include_unconfirmed_machine` is set."""
+    are left out unless `include_unconfirmed_machine` is set. `hints` (entry id ->
+    stored DXCC hint, `Logbook.dxcc_hints()`) adds the APP_BORG_DXCC_* fields; the
+    file's own DXCC/COUNTRY are exported unchanged from `extra`."""
     out = [f"BORG logbook export\n{_field('ADIF_VER', ADIF_VERSION)} "
            f"{_field('PROGRAMID', PROGRAM_ID)} <EOH>\n"]
     for e in entries:
@@ -151,11 +174,14 @@ def export(entries, include_unconfirmed_machine: bool = False) -> str:
             f.append(_field("SWL", "Y"))
         else:
             f.append(_field("QSL_RCVD", "Y" if e.qsl_rcvd else "N"))
+        if hints and e.id in hints:
+            f += _hint_fields(hints[e.id])
         emitted = {x[1:x.index(":")] for x in f}
         for k, v in sorted(e.extra.items()):
             # Foreign QSL claims stay in the database but are not re-exported:
             # only this log's own qsl_rcvd is written.
-            if k.upper() not in emitted and k.upper() not in ADIF_ATTRIBUTE_FIELDS and not _is_qsl_claim(k):
+            if (k.upper() not in emitted and k.upper() not in ADIF_ATTRIBUTE_FIELDS
+                    and k.upper() not in HINT_FIELDS and not _is_qsl_claim(k)):
                 f.append(_field(k.upper(), v))
         out.append(" ".join(f) + " <EOR>\n")
     return "".join(out)

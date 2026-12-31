@@ -15,7 +15,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - `qsl_rcvd` is separate and only allowed on a `qso`. A QSL flag in an imported file does not confirm anything in this log.
 - All times are UTC. Naive timestamps are rejected.
 - Corrections (`Logbook.correct`) need `by` and `reason`. The previous state is kept in `revisions`.
-- Schema version in `PRAGMA user_version` with forward migrations, one transaction per step. A newer database is refused, never downgraded. `Logbook.backup()` uses the SQLite online backup into a new file (an existing one is never overwritten) and verifies the copy. `verify(path)` checks a file read-only: `integrity_check`, the current schema version, every entry loads and validates, stored id matches, every revision holds readable JSON and belongs to an entry, every entry has a history; a missing table or column is a `LogbookError` too. `Logbook.restore(backup, path)` verifies the backup first and restores only into a new file. CLI: `backup --out NEWFILE` (reads the logbook through a read-only snapshot) and `--db NEWFILE restore --from BACKUP`.
+- Schema version in `PRAGMA user_version` with forward migrations, one transaction per step (current: 2; step 2 adds the table `dxcc_hints`, see below). A newer database is refused, never downgraded. `Logbook.backup()` uses the SQLite online backup into a new file (an existing one is never overwritten) and verifies the copy. `verify(path)` checks a file read-only: `integrity_check`, a schema version from 1 to the current one (a schema-1 file has no hint table, so the hint checks are skipped), every entry loads and validates, stored id matches, every revision holds readable JSON and belongs to an entry, every entry has a history; a missing table or column is a `LogbookError` too. `Logbook.restore(backup, path)` verifies the backup first and restores only into a new file; a schema-1 backup is migrated during restore, so the restored file has schema 2 right away and the backup keeps its schema. A newer schema is refused. CLI: `backup --out NEWFILE` (reads the logbook through a read-only snapshot) and `--db NEWFILE restore --from BACKUP`.
 - `band` follows ADIF: the transmit band, else the receive band (SWL), else an imported `BAND` field. The band table is the complete ADIF 3.1.4 Band enumeration (2190m … submm).
 - Fields the exporter writes from the entry's attributes (`CALL`, times, `FREQ`, `BAND`, `MODE`, `SWL`, `PROP_MODE`, `QSL_RCVD`, …) are never exported from `extra`. `SUBMODE`, `OPERATOR` and `BAND_RX` have no attribute and are exported from `extra`. On a confirmed QSO all of these, including `SUBMODE`, `OPERATOR` and `BAND_RX`, are locked against `correct()`. Unknown correction fields raise `LogbookError`.
 - The worked station's callsign is stored as typed (`call_raw`) and normalized (`call`); the own callsign only normalized. The shape check says nothing about licence, country or location.
@@ -30,7 +30,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - ADI is ASCII-only (lengths are byte counts). Non-ASCII input and output, invalid field names and the reserved names `EOR`/`EOH` are rejected.
 
 ## Manual CLI
-`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|add-heard|confirm-swl|list|backup|restore|export-adif|stats|aggregate` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
+`PYTHONPATH=src python3 -m borg.logbook --db PATH add-rx|add-swl|add-heard|confirm-swl|list|backup|restore|export-adif|stats|aggregate|backfill-dxcc|list-dxcc` adds `rx_event` and `swl` entries by hand (fallback from the first RX, #30). It has no QSO command. Details and rules in docs/FIRST_CONTACT_RX.md.
 
 Owner (`--owner`):
 - `add-rx` and `add-swl` take `--owner u-…` or `--owner station`. Without the option the entry belongs to the station.
@@ -54,11 +54,27 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - Portable forms: `/P`, `/M`, `/QRP` and similar are ignored; with `DL/G4ABC` or `G4ABC/DL` the shorter part decides. Two parts of equal length are ambiguous and give no hint.
 - `/MM` and `/AM` (maritime and aeronautical mobile) belong to no DXCC entity and give no hint. Records with `*` (e.g. WAE-only) are marked as not a DXCC entity.
 - Each hint names its source: the file's version (`=VERyyyymmdd`) and sha256.
-- `stats --cty FILE` adds counts by entity hint, per kind (receptions and contacts stay apart), with distinct callsigns; entries with no match and entries without a callsign are counted as `unknown` and `no-call`. The hint is computed at report time and not stored.
+- `stats --cty FILE` adds counts by entity hint, per kind (receptions and contacts stay apart), with distinct callsigns; entries with no match and entries without a callsign are counted as `unknown` and `no-call`. This view computes the hint at report time from the given file; it does not read or write the stored hints.
 - A prefix says which administration issued the callsign, not where the station is. Without a file or a match the entity stays unknown.
 
+### Stored hint (schema 2)
+- **Table `dxcc_hints`**, one row per entry, apart from the entry: the hint is derived data, not part of what the operator logged or confirmed, so it has no revision and `correct()` cannot set it. Columns: callsign looked up, entity name, DXCC number, `is_dxcc` (0 for a `*` record), matched prefix, `exact`, continent, CQ/ITU zone, CTY version (`=VERyyyymmdd`) and sha256, the file's `DXCC`/`COUNTRY` as given, the comparison result `adif_check`, `basis` ("callsign prefix (CTY.DAT); a hint, not a verified country") and the time it was computed.
+- **DXCC number:** CTY.DAT carries none, so it stays empty for every hint from that format.
+- **When it is stored:** `Logbook(path, cty=table)`: every `add()`/`add_many()` of an entry with a callsign, so also `adif.import_into()`, `add-heard` and the RX captures. CLI: `add-swl --cty FILE` and `add-heard --cty FILE`. Without a table nothing is stored. A callsign that matches nothing gets a row with an empty entity (looked up against that file, no hint), never an error. Entries without a callsign (`rx_event`) get no row.
+- **Correction:** when `correct()` changes the callsign or the `DXCC`/`COUNTRY` in `extra`, the old row is deleted; with a table set it is computed again, otherwise the next backfill does it.
+- **Old entries** (from schema 1 or added without a table) have no hint until `Logbook.backfill_dxcc_hints(table)` / `backfill-dxcc --cty FILE` runs. It fills only entries with a callsign and no row, in one transaction, so running it again adds nothing.
+- **Refresh:** `backfill_dxcc_hints(table, refresh=True)` / `backfill-dxcc --cty FILE --refresh` also recomputes rows whose `cty_sha256` differs from the given file's. A second run with the same file changes nothing. Only `dxcc_hints` rows are written; the entry and its revisions stay untouched.
+- `verify()` also checks (from schema 2) that every hint row belongs to an entry and was made for its current callsign.
+
+### Comparison with ADIF `DXCC`/`COUNTRY`
+- The file's `DXCC` and `COUNTRY` stay in `extra` as given and are exported unchanged. The hint is kept beside them; neither replaces the other.
+- `adif_check` (also for any entry whose `extra` has these fields): empty if the file has neither; per field `unchecked` when there is nothing to compare (no hint, no DXCC number in the CTY data, or a non-numeric `DXCC`), else `match`/`mismatch`. Overall `mismatch` if any field differs, else `match` if one matched, else `unchecked`. With CTY.DAT a `DXCC` number is therefore always `unchecked`.
+- `COUNTRY` is compared with the entity name ignoring case and runs of whitespace only. ADIF uses the ARRL entity names and CTY.DAT its own short names, so a `mismatch` means "they differ, have a look", not "one is wrong".
+- **Where the flag shows:** `list-dxcc [--check match|mismatch|unchecked] [--kind] [--owner]` (TSV: id, kind, call, hint entity, prefix, hint DXCC number, file `DXCC`, file `COUNTRY`, check, CTY version); `stats` adds a line with stored hints and the counts per result when at least one hint is stored; `export-adif` writes `APP_BORG_DXCC_HINT`, `APP_BORG_DXCC_HINT_PREFIX`, `APP_BORG_DXCC_HINT_SOURCE` (`CTY.DAT <version>`) and `APP_BORG_DXCC_CHECK` for entries with a stored hint (the hint fields only if entity and prefix are ASCII). These four fields are never exported from `extra`, so a copy from an imported file is kept but not passed on. `adif.export()` writes them only when given `hints=`.
+- The aggregate is unchanged: `countries` stays `unknown`.
+
 ## Not yet included
-Storing the DXCC hint in the logbook; comparing it with ADIF `DXCC`/`COUNTRY`; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+A CLI command for ADIF import (import is API only, `adif.import_into`); DXCC numbers (CTY.DAT has none); a run with the real AD1C file; UI and search; ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 

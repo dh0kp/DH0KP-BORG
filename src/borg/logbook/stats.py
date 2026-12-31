@@ -110,3 +110,16 @@ def entity_rows(entries, table) -> list[EntityRow]:
     last = {UNKNOWN: 1, NO_CALL: 2}
     return [EntityRow(k[0], k[1], *meta[k], count[k], len(calls.get(k, ())))
             for k in sorted(count, key=lambda k: (order[k[0]], last.get(k[1], 0), k[1]))]
+
+
+def hint_summary(entries, hints) -> dict:
+    """Stored DXCC hints (#31) among `entries`: how many entries with a callsign
+    have one, how many lookups found nothing, and the ADIF DXCC/COUNTRY
+    comparison results (`mismatch` is the flag to review)."""
+    es = [e for e in entries if e.call]
+    stored = [hints[e.id] for e in es if e.id in hints]
+    checks = Counter(h.adif_check for h in stored if h.adif_check is not None)
+    return {"with_call": len(es), "stored": len(stored),
+            "no_match": sum(1 for h in stored if h.entity is None),
+            "match": checks["match"], "mismatch": checks["mismatch"],
+            "unchecked": checks["unchecked"]}

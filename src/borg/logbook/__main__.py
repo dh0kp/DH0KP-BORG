@@ -10,6 +10,8 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH backup --out NEWFILE
     PYTHONPATH=src python3 -m borg.logbook --db NEWFILE restore --from BACKUP
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE [--refresh]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked]
 
 Only `rx_event` and `swl` can be added here; `add-heard` makes them from the
 callsign candidates of a transcript (#20), see docs/FIRST_CONTACT_RX.md. There is no command that creates
@@ -84,6 +86,45 @@ def _owner_filter(entries, owner):
     return [e for e in entries if (e.owner_id or "station") == owner]
 
 
+def _load_cty(path):
+    """CtyTable from a local CTY.DAT, or None after printing the error."""
+    from .cty import CtyError, CtyTable
+    try:
+        return CtyTable.load(path)
+    except (OSError, CtyError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return None
+
+
+def _backfill(lb: Logbook, table, refresh: bool) -> int:
+    r = lb.backfill_dxcc_hints(table, refresh=refresh)
+    print(f"stored DXCC hints: {r['added']}, refreshed: {r['refreshed']} "
+          f"(no match: {r['no_match']}); {table.source}")
+    return 0
+
+
+LIST_DXCC_HEADER = ("id", "kind", "call", "hint_entity", "hint_prefix", "hint_dxcc",
+                    "adif_dxcc", "adif_country", "check", "cty_version")
+
+
+def _list_dxcc(lb: Logbook, args) -> int:
+    """Stored DXCC hints next to the file's DXCC/COUNTRY. Empty cells: no value."""
+    hints = lb.dxcc_hints(args.check)
+    print("\t".join(LIST_DXCC_HEADER))
+    for e in _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner):
+        h = hints.get(e.id)
+        if h is None:
+            continue
+        cells = (e.id, e.kind.value, h.call, h.entity, h.prefix,
+                 None if h.dxcc_number is None else str(h.dxcc_number),
+                 h.adif_dxcc, h.adif_country, h.adif_check, h.cty_version)
+        # File values are free text: no tab or newline in a TSV cell.
+        print("\t".join(" ".join((c or "").split()) for c in cells))
+    print("# hint from the callsign prefix (CTY.DAT), not a verified country; "
+          "the file's DXCC/COUNTRY are shown as given")
+    return 0
+
+
 def _list(lb: Logbook, args) -> int:
     for e in _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner):
         conf = "" if e.confidence is None else f"{e.confidence:.3f}"
@@ -96,7 +137,8 @@ def _list(lb: Logbook, args) -> int:
 
 def _export(lb: Logbook, args) -> int:
     es = _owner_filter(lb.entries(), args.owner)
-    text = adif.export(es, include_unconfirmed_machine=args.include_unconfirmed_asr)
+    text = adif.export(es, include_unconfirmed_machine=args.include_unconfirmed_asr,
+                       hints=lb.dxcc_hints())
     skipped = sum(1 for e in es if adif.unconfirmed_machine(e))
     if skipped and not args.include_unconfirmed_asr:
         print(f"note: {skipped} unconfirmed asr swl entries left out; confirm-swl to confirm, "
@@ -113,11 +155,8 @@ def _stats(lb: Logbook, args) -> int:
     """Local statistics for the operator; not an export (see ADR-0009)."""
     table = None
     if args.cty:                      # load first: a bad file prints nothing but the error
-        from .cty import CtyError, CtyTable
-        try:
-            table = CtyTable.load(args.cty)
-        except (OSError, CtyError) as e:
-            print(f"error: {e}", file=sys.stderr)
+        table = _load_cty(args.cty)
+        if table is None:
             return 2
     es = _owner_filter(lb.entries(Kind(args.kind) if args.kind else None), args.owner)
     print("\t".join(stats.HEADER))
@@ -133,6 +172,11 @@ def _stats(lb: Logbook, args) -> int:
         for r in stats.entity_rows(es, table):
             print(r.tsv())
         print(f"# entity from callsign prefix: a hint, not proof of location; {table.source}")
+    h = stats.hint_summary(es, lb.dxcc_hints())
+    if h["stored"]:
+        print(f"# stored DXCC hints: {h['stored']} of {h['with_call']} entries with a callsign "
+              f"(no match: {h['no_match']}); ADIF DXCC/COUNTRY vs hint: {h['mismatch']} "
+              f"mismatch, {h['match']} match, {h['unchecked']} unchecked")
     return 0
 
 
@@ -172,6 +216,8 @@ def main(argv=None) -> int:
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")
         p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
+        if name == "add-swl":
+            p.add_argument("--cty", help="local CTY.DAT (AD1C) file: store the DXCC hint")
     p = sub.add_parser("add-heard", help="SWL / RX event entries from the callsign candidates "
                                          "of a transcript (never a QSO)")
     p.add_argument("--utc", required=True, help="when it was heard, ISO 8601 with offset")
@@ -184,6 +230,7 @@ def main(argv=None) -> int:
     src.add_argument("--stdin", action="store_true", help="read the transcript from stdin")
     p.add_argument("--dry-run", action="store_true",
                    help="show the entries with new/duplicate, store nothing and create no file")
+    p.add_argument("--cty", help="local CTY.DAT (AD1C) file: store the DXCC hint")
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
@@ -206,6 +253,16 @@ def main(argv=None) -> int:
     p.add_argument("--by-month", action="store_true", help="group by UTC month as well")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p.add_argument("--cty", help="local CTY.DAT (AD1C) file: also count by DXCC entity hint")
+    p = sub.add_parser("backfill-dxcc", help="store the DXCC hint for entries that have none "
+                                             "(idempotent)")
+    p.add_argument("--cty", required=True, help="local CTY.DAT (AD1C) file")
+    p.add_argument("--refresh", action="store_true",
+                   help="also recompute hints made from a CTY file with another sha256")
+    p = sub.add_parser("list-dxcc", help="stored DXCC hints next to the file's DXCC/COUNTRY")
+    p.add_argument("--check", choices=["match", "mismatch", "unchecked"],
+                   help="only entries with this ADIF comparison result")
+    p.add_argument("--kind", choices=[k.value for k in Kind])
+    p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p = sub.add_parser("aggregate", help="counts-only JSON for the #25 privacy gate; "
                                          "never approved for publication by itself")
     p.add_argument("--out")
@@ -223,6 +280,11 @@ def main(argv=None) -> int:
     if args.cmd == "backup" and not os.path.isfile(args.db):
         print(f"error: cannot back up: {args.db} is not a file", file=sys.stderr)
         return 1
+    table = None
+    if args.cmd in ("add-swl", "add-heard", "backfill-dxcc") and args.cty:
+        table = _load_cty(args.cty)  # before the logbook is opened: a bad file changes nothing
+        if table is None:
+            return 2
     try:
         # A dry run works on a read-only snapshot: it never creates, migrates or
         # changes the logbook file.
@@ -232,6 +294,8 @@ def main(argv=None) -> int:
     except Exception as exc:  # LogbookError, OSError, sqlite3 errors
         print(f"error: cannot open logbook: {exc}", file=sys.stderr)
         return 1
+    if args.cmd != "backfill-dxcc":
+        lb.cty = table               # add-swl / add-heard store the hint with the entry
     try:
         if args.cmd == "add-rx":
             return _add(lb, args, Kind.RX_EVENT)
@@ -253,6 +317,10 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "aggregate":
             return _aggregate(lb, args)
+        if args.cmd == "backfill-dxcc":
+            return _backfill(lb, table, args.refresh)
+        if args.cmd == "list-dxcc":
+            return _list_dxcc(lb, args)
         if args.cmd == "stats":
             return _stats(lb, args)
         return _export(lb, args)
