@@ -181,7 +181,13 @@ class ManifestTest(unittest.TestCase):
         pages = B.load_manifest(ROOT)
         self.assertTrue(pages)
         for p in pages:
-            self.assertEqual(p["release"], "pending", p["source"])  # no page released yet (#25)
+            # released by the operator on 2026-12-31 (#25); load_manifest has validated the record.
+            # The hash is deliberately not compared here: a changed source must fail the final
+            # build (exit 3), not every unrelated test run.
+            self.assertIn(p["release"], ("pending", "approved"), p["source"])
+            if p["release"] == "approved":
+                self.assertRegex(p["sha256"], r"\A[0-9a-f]{64}\Z")
+                self.assertEqual(p["approved_by"], "dh0kp (operator)")
 
 
 class ConverterTest(unittest.TestCase):

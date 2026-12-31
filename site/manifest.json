@@ -1,14 +1,14 @@
 {
   "version": 1,
   "pages": [
-    {"source": "README.md", "title": "Home", "release": "pending"},
-    {"source": "docs/ROADMAP.md", "title": "Roadmap", "release": "pending"},
-    {"source": "docs/ARCHITECTURE.md", "title": "Architecture", "release": "pending"},
-    {"source": "docs/RF_METER.md", "title": "RF meter", "release": "pending"},
-    {"source": "docs/ROTOR.md", "title": "Rotor", "release": "pending"},
-    {"source": "docs/radio/uv5r-k1-capabilities.md", "title": "UV-5R K1 capabilities", "release": "pending"},
-    {"source": "docs/radio/CLONE_TRACE.md", "title": "UV-5R clone trace", "release": "pending"},
-    {"source": "docs/radio/ts700g-vox-plan.md", "title": "TS-700G VOX plan", "release": "pending"},
-    {"source": "LICENSING.md", "title": "Licensing", "release": "pending"}
+    {"source": "README.md", "title": "Home", "release": "approved", "sha256": "79a863833a66bf62da357ca592d46a4f936ff61263cb6b9d082f46fc140c43b5", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/ROADMAP.md", "title": "Roadmap", "release": "approved", "sha256": "03a4561864e38d7c5a00342b8c5e4176349b62cbbbf52fcf69626f5bcd181183", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/ARCHITECTURE.md", "title": "Architecture", "release": "approved", "sha256": "dfd192b6e3ad938ef8d9a1433489f720c75c1657773f4d8d27ea0f3f163ef7d5", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/RF_METER.md", "title": "RF meter", "release": "approved", "sha256": "082b7e937e2208aa8cc832fe0d744abf9f387571e856a2524ac47c9de25d94ff", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/ROTOR.md", "title": "Rotor", "release": "approved", "sha256": "8f668a10d4746d2f7e2f9e6c6e935b296d379be9e00a7635cb44e2772b335730", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/radio/uv5r-k1-capabilities.md", "title": "UV-5R K1 capabilities", "release": "approved", "sha256": "2c9f403b48afca7de472f4dc971b87cab54159be833b6860a6e5082f0614ac13", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/radio/CLONE_TRACE.md", "title": "UV-5R clone trace", "release": "approved", "sha256": "5f76328fa7f313846f5b127c6253b65d40f7b50346c5a6322556b9e2cff217e3", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "docs/radio/ts700g-vox-plan.md", "title": "TS-700G VOX plan", "release": "approved", "sha256": "4bc751828772f2168315f7187cda8aeaa44c48c85e858195c22e7a3c0396afc9", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"},
+    {"source": "LICENSING.md", "title": "Licensing", "release": "approved", "sha256": "9258cb8da63750a314bf8b53c1380d4262f148060c53d9f4d1b97b8568d612f8", "approved_on": "2026-12-31", "approved_by": "dh0kp (operator)"}
   ]
 }
