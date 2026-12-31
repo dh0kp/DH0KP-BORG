@@ -1,0 +1,449 @@
+{
+  "format": "borg.rfmeter.rating",
+  "version": "1",
+  "module": "borg-rfmeter-hf-design",
+  "status": "design",
+  "note": "Design assumptions (DA) from docs/RF_METER_DESIGN.md, not measurements, verified false. HF module, transformer coupler 30 dB assumed flat, 10 dB pad, detector window about -60 to 0 dBm: 10 W gives 0 dBm at the detector, the top of the window. Design range 0.1-10 W. Band edges are the ADIF limits in src/borg/logbook/model.py _BANDS for the #191 bands 160 m to 10 m. Duty, temperature and derating are taken over from the VHF example as DA. No bench evidence exists; a measured rating needs its own file with status measured and evidence.",
+  "entries": [
+    {
+      "f_min_hz": 1800000,
+      "f_max_hz": 2000000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 1800000,
+      "f_max_hz": 2000000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 3500000,
+      "f_max_hz": 4000000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 3500000,
+      "f_max_hz": 4000000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 5060000,
+      "f_max_hz": 5450000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 5060000,
+      "f_max_hz": 5450000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 7000000,
+      "f_max_hz": 7300000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 7000000,
+      "f_max_hz": 7300000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 10100000,
+      "f_max_hz": 10150000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 10100000,
+      "f_max_hz": 10150000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 14000000,
+      "f_max_hz": 14350000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 14000000,
+      "f_max_hz": 14350000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 18068000,
+      "f_max_hz": 18168000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 18068000,
+      "f_max_hz": 18168000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 21000000,
+      "f_max_hz": 21450000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 21000000,
+      "f_max_hz": 21450000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 24890000,
+      "f_max_hz": 24990000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 24890000,
+      "f_max_hz": 24990000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    },
+    {
+      "f_min_hz": 28000000,
+      "f_max_hz": 29700000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 10,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.2
+      }
+    },
+    {
+      "f_min_hz": 28000000,
+      "f_max_hz": 29700000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 5,
+      "max_pep_w": 10,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.1
+      }
+    }
+  ]
+}

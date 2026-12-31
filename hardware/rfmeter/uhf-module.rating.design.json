@@ -1,0 +1,53 @@
+{
+  "format": "borg.rfmeter.rating",
+  "version": "1",
+  "module": "borg-rfmeter-uhf-design",
+  "status": "design",
+  "note": "Design assumptions (DA) from docs/RF_METER_DESIGN.md, not measurements, verified false. UHF module, coupled line 30 dB at 435 MHz changing by 20*log10(f/435 MHz) dB, so 29.7 dB at 450 MHz; 10 dB pad; detector window about -60 to 0 dBm. 10 W would give +0.3 dBm at 450 MHz, above the window, so the 70 cm limit is 9 W (-0.2 dBm). Design range 0.1-10 W. Band edges are the ADIF limits of 70 cm in src/borg/logbook/model.py _BANDS. Duty, temperature and derating are taken over from the VHF example as DA. No bench evidence exists; a measured rating needs its own file with status measured and evidence.",
+  "entries": [
+    {
+      "f_min_hz": 420000000,
+      "f_max_hz": 450000000,
+      "modes": [
+        "CW",
+        "FM",
+        "DATA"
+      ],
+      "max_w": 9,
+      "duty": {
+        "max": 0.5,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.18
+      }
+    },
+    {
+      "f_min_hz": 420000000,
+      "f_max_hz": 450000000,
+      "modes": [
+        "SSB",
+        "AM"
+      ],
+      "max_w": 4.5,
+      "max_pep_w": 9,
+      "duty": {
+        "max": 1,
+        "period_s": 600
+      },
+      "temp_c": {
+        "min": -10,
+        "max": 50
+      },
+      "derating": {
+        "knee_c": 35,
+        "w_per_c": 0.09
+      }
+    }
+  ]
+}
