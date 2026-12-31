@@ -6,14 +6,16 @@ permissions:
   contents: read
 jobs:
   bootstrap:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Public content and privacy gate (fail closed, docs/PUBLIC_GATE.md)
         run: python3 tools/public_gate.py
+      # Exact Ubuntu 24.04 package versions, recorded as ci_package in
+      # contracts/upstream-registry.v1.json (#46); tests/test_upstream.py checks both match.
       - name: Install PoC counterparts (Hamlib rigctld/rotctld dummies, Dire Wolf atest; ADR-0005)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils direwolf
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils=4.5.5-3.2build2 direwolf=1.7+dfsg-2build2
       - name: Validate registry and required docs
         run: python3 -m unittest discover -s tests -v
       - name: Validate capability manifest examples

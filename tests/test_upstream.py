@@ -3,6 +3,7 @@
 """Upstream registry (#46): shipped data valid, reuse gates enforced."""
 import copy
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,9 +46,10 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertTrue(up.may_integrate(e))
                     self.assertNotIn("ci", {x["kind"] for x in e["evidence"]})
                     continue
-                if e["id"] in ("hamlib-hamlib", "wb2osz-direwolf"):   # #46: licence checked, CI unpinned
+                if e["id"] in ("hamlib-hamlib", "wb2osz-direwolf"):   # #46: licence checked, CI pinned
                     self.assertEqual(e["status"], "evaluated")
-                    self.assertFalse(up.may_integrate(e))           # no pinned version: not a reuse release
+                    self.assertFalse(up.may_integrate(e))           # a pin alone is no reuse release
+                    self.assertEqual(e["ci_package"]["version"], e["pinned_version"])
                     self.assertIs(e["license"]["verified"], True)
                     self.assertEqual(e["integration"], "api-cli")
                     continue
@@ -181,6 +183,77 @@ def _walk_files(root):
         if p.is_file() and not skip.intersection(rel.parts):
             out.append(rel.as_posix())
     return out
+
+
+CI_PACKAGE = {"runner": "ubuntu-24.04", "package": "libexample-utils", "version": "1.2.3-1build2",
+              "source": "Ubuntu archive"}
+
+
+class CiPackageTests(unittest.TestCase):
+    """#46: optional ci_package records the exact distribution package the hosted CI installs."""
+
+    def _entry(self, **change):
+        e = copy.deepcopy(APPROVED)
+        e.update(pinned_version="1.2.3-1build2", ci_package=dict(CI_PACKAGE, **change))
+        return e
+
+    def test_valid_and_optional(self):
+        self.assertEqual(up.validate_entry(self._entry()), [])
+        epoch = self._entry(version="2:1.7+dfsg-2~bpo1")
+        epoch["pinned_version"] = "2:1.7+dfsg-2~bpo1"
+        self.assertEqual(up.validate_entry(epoch), [])
+        self.assertNotIn("ci_package", APPROVED)
+        self.assertEqual(up.validate_entry(APPROVED), [])
+
+    def test_bad_values_refused(self):
+        cases = {
+            "latest runner": dict(runner="ubuntu-latest"),
+            "other runner": dict(runner="windows-2022"),
+            "upper-case package": dict(package="LibHamlib"),
+            "version range": dict(version=">=4.5"),
+            "wildcard version": dict(version="4.5.*"),
+            "blank source": dict(source=" "),
+            "pin mismatch": dict(version="1.2.4-1"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.assertTrue(up.validate_entry(self._entry(**change)))
+        for name, value in {"not an object": "ubuntu-24.04", "missing key": {"runner": "ubuntu-24.04"},
+                            "extra key": dict(CI_PACKAGE, arch="amd64")}.items():
+            with self.subTest(name):
+                e = self._entry()
+                e["ci_package"] = value
+                self.assertTrue(up.validate_entry(e))
+
+
+class CiWorkflowMatchesRegistry(unittest.TestCase):
+    """#46: .github/workflows/ci.yml installs exactly the registry's ci_package pins (parsed as text)."""
+
+    def setUp(self):
+        self.ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.pins = [e["ci_package"] for e in up.load()["entries"] if "ci_package" in e]
+
+    def test_hamlib_and_direwolf_pinned(self):
+        self.assertEqual({c["package"] for c in self.pins}, {"libhamlib-utils", "direwolf"})
+
+    def test_runner_matches_registry(self):
+        runners = re.findall(r"^\s*runs-on:\s*(\S+)\s*$", self.ci, re.MULTILINE)
+        self.assertTrue(runners)
+        self.assertEqual(set(runners), {c["runner"] for c in self.pins})
+
+    def test_apt_install_uses_exact_registry_versions(self):
+        installs = [line for line in self.ci.splitlines() if "apt-get install" in line]
+        self.assertEqual(len(installs), 1)
+        args = installs[0].split("apt-get install", 1)[1].split()
+        pkgs = dict(a.split("=", 1) if "=" in a else (a, None) for a in args if not a.startswith("-"))
+        self.assertEqual(pkgs, {c["package"]: c["version"] for c in self.pins})
+
+    def test_actions_pinned_to_commit(self):
+        uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)", self.ci, re.MULTILINE)
+        self.assertTrue(uses)
+        for u in uses:
+            with self.subTest(u):
+                self.assertRegex(u, r"@[0-9a-f]{40}$")
 
 
 class VendoredCodeTests(unittest.TestCase):

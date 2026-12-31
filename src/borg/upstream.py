@@ -28,6 +28,9 @@ entry's `vendored_paths`, that entry must pass `may_integrate()`, and the
 entry's licence must cover the directory's LICENSE/COPYING text, the
 `license:` of its idf_component.yml and every SPDX-License-Identifier in it.
 The check only reads file names and text; it never builds or runs them.
+The optional `ci_package` {runner, package, version, source} records the exact
+distribution package the hosted CI installs (runner a fixed `ubuntu-NN.NN`
+image, never `-latest`); its version must equal `pinned_version`.
 Nothing here downloads or runs upstream code.
 """
 from __future__ import annotations
@@ -46,6 +49,10 @@ DEFAULT_REGISTRY = pathlib.Path(__file__).resolve().parents[2] / "contracts" / "
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _ORDER = {s: i for i, s in enumerate(STATUSES)}
 _REL_PATH = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+_RUNNER = re.compile(r"ubuntu-[0-9]{2}\.[0-9]{2}")
+_DEB_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
+_DEB_VERSION = re.compile(r"(?:[0-9]+:)?[0-9][A-Za-z0-9.+~-]*")
+CI_PACKAGE_KEYS = ("runner", "package", "version", "source")
 _SPDX_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*")
 _GNU_ID = re.compile(r"(?:A|L)?GPL-[0-9.]+(?P<suffix>-only|-or-later)?", re.IGNORECASE)
 # Cannot be combined with GPL-3.0-or-later code (FSF licence list: GPLv2-only and GPLv1 are
@@ -146,6 +153,8 @@ def validate_entry(e: dict) -> list[str]:
         p.append(f"{st} needs ci evidence")
     if st == "bench-verified" and "bench" not in kinds:
         p.append("bench-verified needs bench evidence (simulation never counts)")
+    if "ci_package" in e:
+        p += _ci_package_problems(e)
     vp = e.get("vendored_paths", [])
     if not isinstance(vp, list) or not all(isinstance(x, str) and _REL_PATH.fullmatch(x)
                                            and not set(x.split("/")) & {".", ".."} for x in vp) \
@@ -154,6 +163,23 @@ def validate_entry(e: dict) -> list[str]:
     if e.get("integration") == "fork" and _rank(st) >= _ORDER["evaluated"] and \
             not (isinstance(e.get("notes"), str) and "update plan" in e["notes"].lower()):
         p.append("fork needs a justification with an upstream update plan in notes")
+    return p
+
+
+def _ci_package_problems(e: dict) -> list[str]:
+    c = e["ci_package"]
+    if not isinstance(c, dict) or set(c) != set(CI_PACKAGE_KEYS) or \
+            not all(isinstance(c[k], str) and c[k].strip() for k in CI_PACKAGE_KEYS):
+        return ["ci_package must be {runner, package, version, source} strings"]
+    p = []
+    if not _RUNNER.fullmatch(c["runner"]):
+        p.append("ci_package.runner must be a fixed ubuntu-NN.NN image")
+    if not _DEB_PACKAGE.fullmatch(c["package"]):
+        p.append("ci_package.package must be a Debian package name")
+    if not _DEB_VERSION.fullmatch(c["version"]):
+        p.append("ci_package.version must be an exact Debian version")
+    if e.get("pinned_version") != c["version"]:
+        p.append("ci_package.version must equal pinned_version")
     return p
 
 
