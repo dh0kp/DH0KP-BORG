@@ -89,6 +89,13 @@ Status: **simulation only.** The package is `src/borg/identity/`, with tests in 
 
   **This is no TX path and no TX permission.** The rig command service offers only `get_freq`, `get_mode`, `get_ptt` and, with `allow_tune`, `set_freq`/`set_mode`; it never keys (ADR-0008). The check makes sure that a trainee's commands on this path carry the exact training identifier. `RotCommandService` does not run it.
 
+- **I10 Read-only core view (`core/identity_view.py`, `GET /v0/identity`).** `CoreServer(identity=IdentitySource(store, leases, sessions, clock))` shows the in-memory identity state as contract `borg.core.identity-view` 0.1. `clock` must be the monotonic clock of the lease manager and the sessions.
+  - **Shown:** for every role the number of users that have it (no user list, no licence, assignment or credential records); the live leases from `LeaseManager.snapshot(now)` with resource, kind, mode, pseudonymous `holder_id`, `expires_in_s` and, for `callsign:` leases, `assignment_void`; the sessions from the optional `sessions` lookup (e.g. `AssignmentCheck.sessions`) with session id, recorded `state` and `lock_reason`, instructor and trainee ids, callsign, display identifier, band and emission. At most 200 leases and 200 sessions; `counts` has the totals and `truncated` says whether the lists were cut.
+  - **Never shown:** fencing tokens (a token is what a command needs), sites, credentials, licence and assignment records.
+  - **Nothing changes:** `LeaseManager.snapshot()` skips expired leases without removing them, does not advance the clock and does not ask the assignment lookup. The view never calls `precondition()` or `tick()`, so it locks no session. `supervised_now` is False once the heartbeat or the maximum duration has run out, even while `state` still says `active`; the next real check records the lock.
+  - **Fail safe:** no source, a clock behind the lease table (`snapshot()` returns None) or any error gives `available: false`, `UNAVAILABLE/RX`, `source: "none"` and empty lists, never old or partial data.
+  - **No authority:** the endpoint has no write path; every action (`acquire-lease`, `release-lease`, `start-session`) is disabled. A lease or a session in this view is no TX, PTT or motion permission and opens no gate. `python3 -m borg.core` passes no identity source, so the endpoint shows `available: false` until the identity layer has a persistent store (open).
+
 ## Callsign rules and their basis
 Each rule is named as ADR-0016 asks. All three are a **legal requirement** (AfuV, German amateur radio ordinance). The code implements the operator assignment in #51 in stage A (simulation). It is not a legal interpretation.
 
@@ -115,7 +122,7 @@ Recorded in #51 by the operator. Both points are operator contract (ADR-0016) an
 The rules above reflect the operator assignment in #51 as of 2026-12-26. **The operator checks them against the current legal texts before live use.** Changes to the legal basis are versioned and need a new ADR or an update of ADR-0007.
 
 ## Limits and open points
-- In-memory only: no persistence, no core API endpoints, no UI binding (#49), no MCP.
+- In-memory only: no persistence, no UI binding (#49), no MCP. The core shows the state read-only at `GET /v0/identity` (I10) only when a caller passes an `IdentitySource`; the command line has none.
 - `ClassPlan` is operator configuration. The repo ships no band or class table.
 - Fencing works only where the executing side checks the token. Adapters and nodes are not wired yet.
 - `check_identity()` is called only by the rig command service (I9), and that service never keys. No path that keys calls it:

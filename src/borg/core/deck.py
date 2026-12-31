@@ -276,9 +276,10 @@ _FUNCTIONS = (
         "firmware and an MQTT broker (ADR needed); wiring on the bench",
         (("pr", 298),), (276,)),
     _fn("identity", "Identity", "simulation", "library",
-        "users, roles, licences, callsign leases, deny by default; in memory only, not wired "
-        "into the core or the deck",
-        (("doc", "docs/IDENTITY.md"),), "wiring into the core and a deck login (#51, #24)",
+        "users, roles, licences, callsign leases, deny by default; in memory only; read-only "
+        "state at GET /v0/identity when an identity source is passed (none from the command line)",
+        (("doc", "docs/IDENTITY.md"),),
+        "a persistent identity source for the core and a deck login (#51, #24)",
         (("pr", 263), ("pr", 285)), (51,)),
     _fn("upstream-registry", "Upstream registry", "tool", "data",
         "registry of upstream projects with licence and reuse gate; shown read-only in "

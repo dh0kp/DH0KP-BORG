@@ -197,6 +197,23 @@ class LeaseManager:
                 return None
             return next((l for l in self._live(resource, now) if l.mode == "control"), None)
 
+    def snapshot(self, now: float) -> list[tuple[Lease, bool]] | None:
+        """Read-only list of the live leases as (lease, void), sorted by resource.
+
+        `void` is True for a callsign token whose assignment check failed. The
+        table is not changed: expired leases are skipped, not removed, the
+        lookup is not asked and the clock is not advanced. A clock behind the
+        last seen time gives None (state unknown); the next changing call
+        drops every lease as usual.
+        """
+        with self._lock:
+            if now < self._last_now:
+                return None
+            out = [(l, l.token in self._void)
+                   for res in sorted(self._leases) for l in self._leases[res]
+                   if now < l.expires_at]
+        return out
+
     def validate(self, resource: str, token: int, now: float,
                  day: _dt.date | None = None) -> bool:
         """True only for the current control token of a live lease.
