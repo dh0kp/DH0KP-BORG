@@ -1,0 +1,666 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Static site build from an explicit allowlist, fail closed (#25, docs/SITE.md).
+
+    python3 tools/build_site.py --out DIR                    # approved pages only
+    python3 tools/build_site.py --out DIR --include-pending  # local preview, bannered
+
+Builds only pages listed in ``site/manifest.json`` with ``"release": "approved"``.
+Every source and every output file then goes through the public gate
+(``borg.publicgate``); on any finding the output is deleted.
+Exit 0: built. 1: gate findings, nothing left at DIR. 2: invalid manifest,
+missing source or an unusable DIR. Publishes nothing, deploys nothing.
+"""
+import argparse
+import html
+import json
+import os
+import posixpath
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from borg import publicgate  # noqa: E402
+
+MANIFEST = "site/manifest.json"
+RELEASES = ("pending", "approved")
+PAGE_KEYS = {"source", "title", "release"}
+MARKER = ".borg-site"
+CSS_NAME = "style.css"
+SITE_NAME = "DH0KP-BORG"
+TAGLINE = "Open Radio Assimilation Project. Old hardware. New intelligence."
+MOTTO = "Assimilate. Don't replace. / Mach flott den Schrott."
+REPO_URL = "https://github.com/dh0kp/DH0KP-BORG"
+CC_BY_SA_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
+BANNER = "PREVIEW \u2014 not released"
+
+
+class BuildError(Exception):
+    """Invalid manifest, missing source or unusable output directory (exit 2)."""
+
+
+# ---------------------------------------------------------------- manifest
+
+def load_manifest(root, rel=MANIFEST):
+    """Return the list of page dicts. Raises BuildError with every problem found."""
+    full = Path(root) / rel
+    try:
+        doc = json.loads(full.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise BuildError(f"{rel}: cannot read: {type(exc).__name__}")
+    return validate_manifest(doc, root)
+
+
+def validate_manifest(doc, root):
+    if not isinstance(doc, dict) or set(doc) != {"version", "pages"} or doc.get("version") != 1:
+        raise BuildError("manifest: need exactly the keys version (1) and pages")
+    pages = doc["pages"]
+    if not isinstance(pages, list) or not pages:
+        raise BuildError("manifest: pages must be a non-empty list")
+    problems, seen = [], set()
+    root = Path(root).resolve()
+    for i, p in enumerate(pages):
+        where = f"page {i}"
+        if not isinstance(p, dict):
+            problems.append(f"{where}: not an object")
+            continue
+        if set(p) != PAGE_KEYS:
+            problems.append(f"{where}: keys must be exactly {', '.join(sorted(PAGE_KEYS))}")
+            continue
+        src, title, release = p["source"], p["title"], p["release"]
+        if not isinstance(src, str) or not _safe_source(src):
+            problems.append(f"{where}: source must be a relative .md path inside the repository")
+        elif src in seen:
+            problems.append(f"{where}: duplicate source {src}")
+        else:
+            seen.add(src)
+            full = root / src
+            if not full.is_file():
+                problems.append(f"{where}: source missing: {src}")
+            elif root not in full.resolve().parents:
+                problems.append(f"{where}: source leaves the repository: {src}")
+        if not isinstance(title, str) or not title.strip() or len(title) > 80 or any(c in title for c in "\r\n"):
+            problems.append(f"{where}: title must be one line of 1..80 characters")
+        if release not in RELEASES:
+            problems.append(f"{where}: release must be one of {', '.join(RELEASES)}")
+    outs = [output_path(p["source"]) for p in pages if isinstance(p, dict) and isinstance(p.get("source"), str)]
+    if len(set(outs)) != len(outs) and not problems:
+        problems.append("manifest: two sources map to the same output page")
+    if problems:
+        raise BuildError("manifest: " + "; ".join(problems))
+    return pages
+
+
+def _safe_source(src):
+    if not src or "\\" in src or src.startswith("/") or not src.endswith(".md"):
+        return False
+    parts = PurePosixPath(src).parts
+    return all(part not in ("", ".", "..") for part in parts) and posixpath.normpath(src) == src
+
+
+def output_path(source):
+    """README.md -> index.html, docs/X.md -> docs/X.html (and */README.md -> */index.html)."""
+    stem = source[:-3]
+    if PurePosixPath(source).name == "README.md":
+        stem = posixpath.join(posixpath.dirname(source), "index")
+    return stem + ".html"
+
+
+# ---------------------------------------------------------------- markdown
+
+def slugify(text):
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text).lower()
+    text = re.sub(r"[^\w\- ]", "", text)
+    return re.sub(r"\s", "-", text.strip()) or "section"
+
+
+class Converter:
+    """Small Markdown subset to HTML. Every character from the source is escaped;
+    raw HTML is shown as text, HTML comments are dropped."""
+
+    def __init__(self, link_fn=None):
+        # link_fn(url) -> href or None (None: render the link text without a link)
+        self.link_fn = link_fn or (lambda url: None)
+        self.ids = {}
+
+    # ---- inline
+    def inline(self, text):
+        slots = []
+
+        def keep(fragment):
+            slots.append(fragment)
+            return f"\x00{len(slots) - 1}\x00"
+
+        out, i, n = [], 0, len(text)
+        while i < n:
+            c = text[i]
+            if c == "\\" and i + 1 < n and text[i + 1] in "\\`*_[]()#+-.!|<>{}~":
+                out.append(keep(html.escape(text[i + 1])))
+                i += 2
+                continue
+            if c == "`":
+                run = len(text[i:]) - len(text[i:].lstrip("`"))
+                ticks = "`" * run
+                end = text.find(ticks, i + run)
+                if end != -1:
+                    code = text[i + run:end].strip()
+                    out.append(keep("<code>" + html.escape(code) + "</code>"))
+                    i = end + run
+                    continue
+                out.append(ticks)
+                i += run
+                continue
+            if c == "!" and text.startswith("![", i):
+                m = self._link_at(text, i + 1)
+                if m:
+                    label, _url, end = m
+                    out.append(keep(self.inline(label)))  # images are never embedded
+                    i = end
+                    continue
+            if c == "[":
+                m = self._link_at(text, i)
+                if m:
+                    label, url, end = m
+                    inner = self.inline(label)
+                    href = self.link_fn(url)
+                    if href is None:
+                        out.append(keep(inner))
+                    elif href.startswith(("http://", "https://")):
+                        out.append(keep(f'<a href="{html.escape(href)}" rel="noopener noreferrer">{inner}</a>'))
+                    else:
+                        out.append(keep(f'<a href="{html.escape(href)}">{inner}</a>'))
+                    i = end
+                    continue
+            out.append(c)
+            i += 1
+        s = html.escape("".join(out), quote=True)
+        s = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", s)
+        s = re.sub(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])", r"<strong>\1</strong>", s)
+        s = re.sub(r"(?<![\*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\*\w])", r"<em>\1</em>", s)
+        s = re.sub(r"(?<![\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w])", r"<em>\1</em>", s)
+        s = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<del>\1</del>", s)
+        while "\x00" in s:
+            s = re.sub(r"\x00(\d+)\x00", lambda m: slots[int(m.group(1))], s)
+        return s
+
+    @staticmethod
+    def _link_at(text, i):
+        """At text[i] == '[': return (label, url, end) for [label](url), else None."""
+        depth, j = 0, i
+        while j < len(text):
+            if text[j] == "\\":
+                j += 2
+                continue
+            if text[j] == "[":
+                depth += 1
+            elif text[j] == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        else:
+            return None
+        if j + 1 >= len(text) or text[j + 1] != "(":
+            return None
+        k, depth = j + 2, 1
+        while k < len(text):
+            if text[k] == "(":
+                depth += 1
+            elif text[k] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        else:
+            return None
+        url = text[j + 2:k].strip()
+        url = url.split()[0] if url else ""
+        return text[i + 1:j], url.strip("<>"), k + 1
+
+    # ---- blocks
+    def heading_id(self, inner):
+        base = slugify(inner)
+        count = self.ids.get(base, 0)
+        self.ids[base] = count + 1
+        return base if count == 0 else f"{base}-{count}"
+
+    def convert(self, text):
+        text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+        lines = _strip_comments(text.split("\n"))
+        out, i = [], 0
+        para = []
+
+        def flush():
+            if para:
+                out.append("<p>" + self.inline(" ".join(s.strip() for s in para)) + "</p>")
+                para.clear()
+
+        while i < len(lines):
+            line = lines[i]
+            stripped = line.strip()
+            fence = re.match(r"^\s*(`{3,}|~{3,})\s*([\w+.-]*)", line)
+            if fence:
+                flush()
+                mark, lang = fence.group(1), fence.group(2)
+                body, i = [], i + 1
+                while i < len(lines) and not lines[i].strip().startswith(mark):
+                    body.append(lines[i])
+                    i += 1
+                i += 1
+                cls = f' class="language-{html.escape(lang)}"' if lang else ""
+                out.append(f"<pre><code{cls}>" + html.escape("\n".join(body)) + "</code></pre>")
+                continue
+            if not stripped:
+                flush()
+                i += 1
+                continue
+            m = re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+            if m:
+                flush()
+                level, inner = len(m.group(1)), self.inline(m.group(2))
+                out.append(f'<h{level} id="{self.heading_id(inner)}">{inner}</h{level}>')
+                i += 1
+                continue
+            if re.match(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$", line):
+                flush()
+                out.append("<hr>")
+                i += 1
+                continue
+            if _is_table_start(lines, i):
+                flush()
+                i = self._table(lines, i, out)
+                continue
+            if _LIST.match(line):
+                flush()
+                i = self._list(lines, i, out)
+                continue
+            if stripped.startswith(">"):
+                flush()
+                quote = []
+                while i < len(lines) and lines[i].strip().startswith(">"):
+                    quote.append(re.sub(r"^\s*>\s?", "", lines[i]))
+                    i += 1
+                inner = Converter(self.link_fn)
+                inner.ids = self.ids
+                out.append("<blockquote>" + inner.convert("\n".join(quote)) + "</blockquote>")
+                continue
+            para.append(line)
+            i += 1
+        flush()
+        return "\n".join(out) + "\n"
+
+    def _table(self, lines, i, out):
+        head = _cells(lines[i])
+        aligns = [_align(c) for c in _cells(lines[i + 1])]
+        i += 2
+        rows = []
+        while i < len(lines) and "|" in lines[i] and lines[i].strip():
+            rows.append(_cells(lines[i]))
+            i += 1
+
+        def cell(tag, text, col):
+            a = aligns[col] if col < len(aligns) else ""
+            style = f' style="text-align:{a}"' if a else ""
+            return f"<{tag}{style}>{self.inline(text)}</{tag}>"
+
+        parts = ['<div class="table-wrap"><table>', "<thead><tr>"]
+        parts += [cell("th", c, k) for k, c in enumerate(head)]
+        parts.append("</tr></thead><tbody>")
+        for r in rows:
+            r = (r + [""] * len(head))[:len(head)]
+            parts.append("<tr>" + "".join(cell("td", c, k) for k, c in enumerate(r)) + "</tr>")
+        parts.append("</tbody></table></div>")
+        out.append("".join(parts))
+        return i
+
+    def _list(self, lines, i, out):
+        """Nested lists by indentation. Continuation lines join the current item."""
+        items = []  # [indent, tag, [text, ...]]
+        while i < len(lines):
+            line = lines[i]
+            m = _LIST.match(line)
+            if m:
+                tag = "ol" if m.group(2)[0].isdigit() else "ul"
+                items.append([len(m.group(1).expandtabs(4)), tag, [m.group(3)]])
+                i += 1
+            elif not line.strip():
+                if i + 1 < len(lines) and _LIST.match(lines[i + 1]):
+                    i += 1  # a blank line between items keeps the list
+                    continue
+                break
+            elif line.startswith((" ", "\t")) or not _block_start(line):
+                items[-1][2].append(line.strip())
+                i += 1
+            else:
+                break
+        k = 0
+        while k < len(items):
+            html_, k = self._render_list(items, k)
+            out.append(html_)
+        return i
+
+    def _render_list(self, items, k):
+        indent, tag = items[k][0], items[k][1]
+        parts = [f"<{tag}>"]
+        while k < len(items) and items[k][0] == indent and items[k][1] == tag:
+            parts.append("<li>" + self.inline(" ".join(items[k][2])))
+            k += 1
+            while k < len(items) and items[k][0] > indent:
+                sub, k = self._render_list(items, k)
+                parts.append(sub)
+            parts.append("</li>")
+        parts.append(f"</{tag}>")
+        return "".join(parts), k
+
+
+_LIST = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$")
+
+
+def _block_start(line):
+    s = line.strip()
+    return s.startswith(("#", "```", "~~~", ">", "|")) or bool(_LIST.match(line))
+
+
+def _strip_comments(lines):
+    """Drop <!-- ... --> outside fenced code (the SPDX headers of the docs)."""
+    out, in_fence, in_comment = [], None, False
+    for line in lines:
+        if in_comment:
+            if "-->" in line:
+                in_comment = False
+                rest = line.split("-->", 1)[1]
+                if rest.strip():
+                    out.append(rest)
+            continue
+        fence = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            if in_fence is None:
+                in_fence = fence.group(1)
+            elif line.strip().startswith(in_fence):
+                in_fence = None
+            out.append(line)
+            continue
+        if in_fence is None and "<!--" in line:
+            before, after = line.split("<!--", 1)
+            while "-->" in after:
+                after = after.split("-->", 1)[1]
+                if "<!--" in after:
+                    before += after.split("<!--", 1)[0]
+                    after = after.split("<!--", 1)[1]
+                else:
+                    before += after
+                    after = None
+                    break
+            if after is not None:
+                in_comment = True
+            if before.strip():
+                out.append(before)
+            continue
+        out.append(line)
+    return out
+
+
+def _cells(line):
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    cells, cur, in_code, k = [], [], False, 0
+    while k < len(s):
+        ch = s[k]
+        if ch == "\\" and k + 1 < len(s) and s[k + 1] == "|":
+            cur.append("\\|")
+            k += 2
+            continue
+        if ch == "`":
+            in_code = not in_code
+        if ch == "|" and not in_code:
+            cells.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+        k += 1
+    cells.append("".join(cur).strip())
+    return cells
+
+
+_SEP = re.compile(r"^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$")
+
+
+def _is_table_start(lines, i):
+    return ("|" in lines[i] and i + 1 < len(lines) and "-" in lines[i + 1]
+            and bool(_SEP.match(lines[i + 1])) and "|" in lines[i + 1])
+
+
+def _align(sep):
+    sep = sep.strip()
+    if sep.startswith(":") and sep.endswith(":"):
+        return "center"
+    if sep.endswith(":"):
+        return "right"
+    if sep.startswith(":"):
+        return "left"
+    return ""
+
+
+# ---------------------------------------------------------------- links
+
+def make_link_fn(source, built):
+    """Return url -> href for a page built from ``source``.
+
+    ``built`` maps source path -> output path of every page in this build.
+    External http(s) links stay; links to built pages are rewritten to their
+    output page; everything else (other repo files, pages not in this build,
+    other schemes) gives None and is rendered as plain text."""
+    here = posixpath.dirname(output_path(source))
+
+    def link(url):
+        if not url:
+            return None
+        if url.startswith("#"):
+            return url
+        low = url.lower()
+        if low.startswith(("http://", "https://")):
+            return url
+        if re.match(r"^[a-z][a-z0-9+.-]*:", low) or url.startswith("//"):
+            return None  # mailto:, javascript:, data:, protocol-relative ...
+        path, _, frag = url.partition("#")
+        path = path.split("?", 1)[0]
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), path)) if path else source
+        if target.startswith("../") or target == "..":
+            return None
+        if target not in built:
+            return None
+        href = posixpath.relpath(built[target], here or ".")
+        return href + ("#" + frag if frag else "")
+
+    return link
+
+
+# ---------------------------------------------------------------- page
+
+CSS = """\
+/* SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+:root {
+  --bg: #fbfbf8; --fg: #1d1f21; --muted: #5a5f66; --line: #d8dbd2;
+  --accent: #1f6f43; --code-bg: #eef0ea; --banner-bg: #ffe08a; --banner-fg: #3a2a00;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a; --fg: #e4e6e2; --muted: #a1a7ad; --line: #33373c;
+    --accent: #7bd3a0; --code-bg: #1f2226; --banner-bg: #7a5a00; --banner-fg: #fff4cc;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.preview-banner {
+  background: var(--banner-bg); color: var(--banner-fg); font-weight: 700;
+  text-align: center; padding: .5rem 1rem; letter-spacing: .02em;
+}
+header, main, footer { max-width: 50rem; margin: 0 auto; padding: 0 1rem; }
+header { border-bottom: 1px solid var(--line); padding-top: 1rem; padding-bottom: .5rem; }
+.site-name { font-weight: 700; font-size: 1.1rem; color: var(--fg); text-decoration: none; }
+nav ul { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+nav a { text-decoration: none; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
+main { padding-top: 1rem; padding-bottom: 2rem; overflow-wrap: break-word; }
+h1, h2, h3, h4 { line-height: 1.25; }
+code { background: var(--code-bg); padding: .1em .3em; border-radius: 3px; font-size: .9em; }
+pre { background: var(--code-bg); padding: .75rem; overflow-x: auto; border-radius: 4px; }
+pre code { padding: 0; background: none; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--line); padding: .35rem .6rem; vertical-align: top; text-align: left; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid var(--line); color: var(--muted); }
+footer { border-top: 1px solid var(--line); padding-top: 1rem; padding-bottom: 2rem; color: var(--muted); font-size: .9rem; }
+"""
+
+
+def render_page(page, body, nav_pages, preview):
+    out = output_path(page["source"])
+    here = posixpath.dirname(out) or "."
+
+    def rel(target):
+        return html.escape(posixpath.relpath(target, here))
+
+    nav = []
+    for p in nav_pages:
+        target = output_path(p["source"])
+        cur = ' aria-current="page"' if target == out else ""
+        nav.append(f'<li><a href="{rel(target)}"{cur}>{html.escape(p["title"])}</a></li>')
+    banner = f'<div class="preview-banner" role="note">{html.escape(BANNER)}</div>\n' if preview else ""
+    home = output_path(nav_pages[0]["source"])
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'\">\n"
+        '<meta name="referrer" content="no-referrer">\n'
+        + ('<meta name="robots" content="noindex">\n' if preview else "")
+        + f"<title>{html.escape(page['title'])} \u2014 {SITE_NAME}</title>\n"
+        f'<link rel="stylesheet" href="{rel(CSS_NAME)}">\n</head>\n<body>\n'
+        + banner
+        + f'<header>\n<a class="site-name" href="{rel(home)}">{SITE_NAME}</a>\n'
+        f'<nav aria-label="Pages"><ul>{"".join(nav)}</ul></nav>\n</header>\n'
+        f"<main>\n{body}</main>\n"
+        "<footer>\n"
+        f"<p><strong>{SITE_NAME}</strong> \u2014 {html.escape(TAGLINE)}<br><em>{html.escape(MOTTO)}</em></p>\n"
+        f'<p>Documentation \u00a9 2026 DH0KP-BORG contributors, <a href="{REPO_URL}" rel="noopener noreferrer">{REPO_URL}</a>, '
+        f'licensed under <a href="{CC_BY_SA_URL}" rel="noopener noreferrer">CC-BY-SA-4.0</a>. '
+        "Software and data: GPL-3.0-or-later; own hardware designs: CERN-OHL-S-2.0 (see LICENSING.md in the repository).</p>\n"
+        "</footer>\n</body>\n</html>\n"
+    )
+
+
+# ---------------------------------------------------------------- build
+
+def select_pages(pages, include_pending):
+    return [p for p in pages if include_pending or p["release"] == "approved"]
+
+
+def build_into(root, pages, dest, preview):
+    """Write the site into ``dest`` (an existing empty directory). Returns written paths."""
+    built = {p["source"]: output_path(p["source"]) for p in pages}
+    written = []
+    for p in pages:
+        text = (Path(root) / p["source"]).read_text(encoding="utf-8")
+        body = Converter(make_link_fn(p["source"], built)).convert(text)
+        rel = output_path(p["source"])
+        full = Path(dest) / rel
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(render_page(p, body, pages, preview), encoding="utf-8")
+        written.append(rel)
+    (Path(dest) / CSS_NAME).write_text(CSS, encoding="utf-8")
+    (Path(dest) / MARKER).write_text("generated by tools/build_site.py (#25); not released by itself\n", encoding="utf-8")
+    return written + [CSS_NAME, MARKER]
+
+
+def gate(root, sources, dest):
+    """Gate findings for the sources (raw text: escaping could hide a quoted
+    secret) and for every file in ``dest``. No allowlist: nothing is excepted."""
+    findings = []
+    for src in sources:
+        findings.extend(publicgate.scan_file(root, src))
+    for dirpath, dirs, files in os.walk(dest):
+        dirs.sort()
+        for name in sorted(files):
+            rel = Path(dirpath, name).relative_to(dest).as_posix()
+            for f in publicgate.scan_file(dest, rel):
+                f.path = "OUT/" + f.path
+                findings.append(f)
+    return findings
+
+
+def prepare_out(out):
+    """Refuse a non-empty DIR that is not an earlier build; remove an earlier build."""
+    out = Path(out)
+    if out.is_symlink() or (out.exists() and not out.is_dir()):
+        raise BuildError(f"--out {out}: not a directory")
+    if out.exists():
+        entries = list(out.iterdir())
+        if entries and not (out / MARKER).is_file():
+            raise BuildError(f"--out {out}: not empty and not an earlier site build")
+        shutil.rmtree(out)
+
+
+def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
+    """Return the exit code (0, 1 or 2)."""
+    stream = stream or sys.stderr
+    root = Path(root).resolve()
+    try:
+        pages = select_pages(load_manifest(root, manifest), include_pending)
+        prepare_out(out)
+    except BuildError as exc:
+        print(f"build_site: {exc}", file=stream)
+        return 2
+    if not pages:
+        print("build_site: no approved page; nothing built (operator release missing)", file=stream)
+        return 0
+    out = Path(out).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".site-build-", dir=out.parent))
+    try:
+        build_into(root, pages, stage, include_pending)
+        findings = gate(root, [p["source"] for p in pages], stage)
+        if findings:
+            for f in findings:
+                print(f.format(), file=stream)
+            print(f"build_site: {len(findings)} gate finding(s); output deleted", file=stream)
+            return 1
+        stage.rename(out)
+        stage = None
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+    mode = "PREVIEW (pending pages included)" if include_pending else "approved pages only"
+    print(f"build_site: {len(pages)} page(s), {mode}, written to {out}", file=stream)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", required=True, help="output directory (new, empty or an earlier build)")
+    ap.add_argument("--include-pending", action="store_true",
+                    help="local preview only: also build pending pages, each with a PREVIEW banner")
+    ap.add_argument("--root", default=str(ROOT), help="repository root (default: this checkout)")
+    args = ap.parse_args(argv)
+    return build(args.root, args.out, args.include_pending)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
