@@ -19,11 +19,11 @@ import threading
 from dataclasses import dataclass, field
 from enum import Enum
 
-USER_ID = re.compile(r"^u-[a-z0-9][a-z0-9-]{0,62}$")
-CALLSIGN = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z]$")
+USER_ID = re.compile(r"^u-[a-z0-9][a-z0-9-]{0,62}\Z")
+CALLSIGN = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z]\Z")
 # AfuV §19(3) as a reference (no interpretation): DN0AAA-DN8ZZZ training callsigns
 # that were actually assigned stay valid until 2028-12-31 at the latest.
-DN_TRAINING = re.compile(r"^DN[0-8][A-Z]{3}$")
+DN_TRAINING = re.compile(r"^DN[0-8][A-Z]{3}\Z")
 DN_TRAINING_SUNSET = _dt.date(2028, 12, 31)
 
 

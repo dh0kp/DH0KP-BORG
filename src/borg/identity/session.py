@@ -165,6 +165,38 @@ class TrainingSession:
         elif (self.store.epoch(self.instructor_id), self.store.epoch(self.trainee_id)) != self._epochs:
             self._lock_now(now, "role-or-record-change")
 
+    # -- transmission identity (AfuV §11(5) reference) --------------------
+    def transmission_identity(self, emission: str, now: float, day: _dt.date) -> str:
+        """The exact identifier to use in this session for `emission`.
+
+        Refuses (SessionRefused) unless the session precondition still holds and
+        `emission` is the session's scope. Returns e.g. 'Q0TEST/Trainee' for
+        voice, 'Q0TEST/T' for CW or digital. Never a TX permission.
+        """
+        ok, why = self.precondition(now, day)
+        if not ok:
+            raise SessionRefused(why)
+        if emission != self.scope.emission:
+            raise SessionRefused(f"emission {emission!r} outside the session scope "
+                                 f"{self.scope.emission!r}")
+        return self.callsign + suffix_for(emission)
+
+    def check_identity(self, identifier: str, emission: str, now: float,
+                       day: _dt.date) -> tuple[bool, str]:
+        """Deny unless `identifier` is exactly `transmission_identity(emission)`.
+
+        A bare callsign, the other suffix, another callsign, a different case or
+        any extra part is refused. A refusal never locks the session; a lost
+        precondition locks it as in `precondition()`.
+        """
+        try:
+            expected = self.transmission_identity(emission, now, day)
+        except (SessionRefused, ValueError) as e:
+            return False, f"refused: {e}"
+        if identifier != expected:
+            return False, f"refused: identifier must be {expected!r}"
+        return True, "identifier matches the session (not a TX permission)"
+
     # -- precondition ------------------------------------------------------
     def precondition(self, now: float, day: _dt.date) -> tuple[bool, str]:
         """True only while every start condition still holds. Never a TX permission."""

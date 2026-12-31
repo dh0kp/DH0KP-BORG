@@ -57,6 +57,10 @@ Status: **simulation only.** The package is `src/borg/identity/`, with tests in 
 
   The identifier (`Q0TEST/Trainee` for voice, `/T` for CW/digital) is computed for display and logging.
 
+  `transmission_identity(emission, now, day)` returns the exact identifier to use: callsign plus `/Trainee` for `voice`, plus `/T` for `cw` and `digital`. It raises `SessionRefused` if the session is locked, a precondition is lost (e.g. the callsign expired; the session then locks), or the emission is not the session's scope.
+
+  `check_identity(identifier, emission, now, day)` refuses every identifier that is not exactly that string: a bare callsign, the other suffix, a different case, another callsign or extra parts. A refusal does not lock the session. A match is no TX permission.
+
   `record()` returns the kind and scope of the training for disclosure on request.
 - **I7 Leases (`lease.py`).**
   - **Resources:** `radio:…`, `rfpath:…`, `rotor:…`, `callsign:…`.
@@ -64,9 +68,21 @@ Status: **simulation only.** The package is `src/borg/identity/`, with tests in 
   - **`rx`** is shared, but only for resources the operator enables (default: none).
   - **Tokens:** one monotonic counter. `validate()` accepts only the current control token of an unexpired lease, so stale commands are refused.
   - **Takeover:** atomic, and only when `stop_confirmed()` returns True.
-  - **Callsigns:** need a site. A second lease on the same callsign is refused, with an explicit reason when it comes from a different site.
+  - **Callsigns:** need a site and are `control` only. While a lease is live, any second lease on the same callsign is refused (deny by default). From a different site the reason names the simultaneous use. After `release()` or expiry another site can acquire it, with a new token; the old token is stale.
+  - **Canonical callsign:** the part after `callsign:` is reduced to the upper-case base callsign (`base_callsign()`). `callsign:q0test`, `callsign:Q0TEST/T` and `callsign:Q0TEST/Trainee` name the same resource as `callsign:Q0TEST`, so a suffix or a different case cannot open a second lease. Text without exactly one callsign-shaped part (e.g. `callsign:Q0TEST/Q1TEST`) is refused.
   - **Clock:** a clock that runs backwards drops all leases.
 - **I8 Credentials.** Only a salted scrypt hash is stored (test parameters n=2^14, r=8, p=1). It is compared with `hmac.compare_digest` and is never in `repr` or exports. Test passwords are obviously fake.
+
+## Callsign rules and their basis
+Each rule is named as ADR-0016 asks. All three are a **legal requirement** (AfuV, German amateur radio ordinance). The code implements the operator assignment in #51 in stage A (simulation). It is not a legal interpretation.
+
+| Rule | Basis | Where | Tests |
+|------|-------|-------|-------|
+| Training identifier: `/Trainee` for voice, `/T` for CW and digital; other identifiers refused | legal requirement, AfuV §11(5) | `session.suffix_for`, `TrainingSession.transmission_identity`, `TrainingSession.check_identity` | `SessionTests.test_transmission_identity_*` |
+| The same callsign is not used at the same time from different sites | legal requirement, AfuV §11(6) | `LeaseManager` (`callsign:` resources, `base_callsign`) | `LeaseTests.test_callsign_*`, `test_race_callsign_two_sites` |
+| DN0AAA–DN8ZZZ count only if actually assigned and entered; valid until 2028-12-31 at the latest; other assignments within their entered dates | legal requirement, AfuV §19(3) | `CallsignAssignment.effective_until`, `valid_on` | `ModelTests.test_dn_*`, `test_assignment_validity_window`, `SessionTests.test_dn_session_expiry` |
+
+**The operator reviews these rules against the current legal texts before any live use.** The software does not replace the instructor's direct supervision, and none of these checks permits a transmission.
 
 ## Sources (references only, no legal interpretation)
 - AfuV §11 (identifiers, `/Trainee`, `/T`, simultaneous use of a callsign): https://www.gesetze-im-internet.de/afuv_2005/__11.html
@@ -80,5 +96,6 @@ The rules above reflect the operator assignment in #51 as of 2026-12-26. **The o
 - In-memory only: no persistence, no core API endpoints, no UI binding (#49), no MCP.
 - `ClassPlan` is operator configuration. The repo ships no band or class table.
 - Fencing works only where the executing side checks the token. Adapters and nodes are not wired yet.
+- No TX path calls `check_identity()` yet, and a `callsign:` lease does not check the `CallsignAssignment` in the store. Both are checks a later TX path must add. The lease table is per station core: simultaneous use across separate cores is not detected.
 - The software does not replace the instructor's direct supervision. Presence is the instructor's confirmation, not a measurement.
 - Test data is synthetic: `Q0TEST`, `DN0TST`, ids `u-…`, test bands `test-*`.
