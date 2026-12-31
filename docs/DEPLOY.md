@@ -36,6 +36,32 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 2. Check out a reviewed release tag into the runtime account's home and create the data directory (`mkdir -p` as the runtime account); `ReadWritePaths=` needs it to exist. Rerun the preflight with `--data` pointing at it.
 3. Fill in the placeholders in `deploy/systemd/borg-core.service` and install the unit. This step needs the operator, because installing a system unit requires privileges the lane does not have.
 4. `systemctl start borg-core`, then `curl -s http://127.0.0.1:8740/health`.
+
+Install block as run on the host on 2026-12-31 (#24), as the operator account with sudo. `P` is the runtime account's checkout, `borg-dev` the runtime account:
+
+```bash
+(
+set -eo pipefail
+P=/home/borg-dev/DH0KP-BORG
+U=/etc/systemd/system/borg-core.service
+sudo install -d -o borg-dev -g borg-dev -m 0750 /var/lib/borg-core
+sudo -u borg-dev python3 -I $P/tools/preflight.py --port 8740 --data /var/lib/borg-core
+sudo -u borg-dev cat $P/deploy/systemd/borg-core.service \
+  | sed -e 's#@RUNTIME_USER@#borg-dev#g' -e "s#@PREFIX@#$P#g" -e 's#@DATA@#/var/lib/borg-core#g' \
+  | sudo tee $U.neu >/dev/null
+sudo grep -q '^ExecStart=/usr/bin/python3 -m borg.core' $U.neu && ! sudo grep -q '@' $U.neu \
+  || { echo "unit incomplete, nothing enabled"; sudo rm -f $U.neu; exit 1; }
+sudo mv $U.neu $U
+sudo systemctl daemon-reload
+sudo systemctl enable --now borg-core
+)
+```
+
+Two traps this block avoids, both hit on the first attempt:
+- The operator account may not read the runtime account's home. Reading the template as the runtime account (`sudo -u borg-dev cat`) avoids that.
+- Without `pipefail`, a failed `sed` at the head of the pipe still lets `tee` write an **empty** unit file, and systemd treats an empty unit as masked ("Unit … is masked"). The block writes to a temporary file, checks that it is complete, and only then moves it into place.
+
+Isolation check: compare `systemctl show -p MainPID --value borg-monitor` before and after `systemctl restart borg-core`. The PID must not change.
 5. Record the measured resource use and adjust the limits.
 
 ## Uninstall / rollback
@@ -46,7 +72,7 @@ Measure before enabling (a foreground run needs no installation): RSS and CPU of
 
 ## Acceptance (from #24, still open)
 - [ ] Repo side: ADR, plan, preflight, unit template, budget, matrix (this document, ADR-0004), done once reviewed and merged
-- [ ] Host side after GO: both lanes in parallel under separate identities; restarting or stopping one service does not affect the other; resource protection measured
+- [x] Host side after GO, part 1 (2026-12-31, #24): borg-core runs as a service next to borg-monitor; restarting borg-core left borg-monitor's PID unchanged; /health ok before and after; 13.9 MB of the 256 MB limit, 3 tasks. Still open: resource use measured over a longer period
 - [ ] USB exclusivity incl. competing-access test and STOP; autonomous ESP32 agents without USB: **awaiting bench evidence**
 
 ## RX monitor page as a service (#23)
