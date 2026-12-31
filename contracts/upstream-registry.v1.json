@@ -1081,6 +1081,33 @@
    }
   },
   {
+   "id": "withastro-astro",
+   "name": "Astro",
+   "area": "website",
+   "issues": [
+    25
+   ],
+   "status": "discovered",
+   "canonical_url": "https://github.com/withastro/astro",
+   "listed_as": "https://github.com/withastro/astro",
+   "license": {
+    "spdx_detected": "NOASSERTION",
+    "source": "github-api",
+    "verified": false,
+    "gpl3_compatible": "unassessed"
+   },
+   "upstream": {
+    "default_branch": "main",
+    "last_push": "2026-12-31",
+    "latest_release": "astro@7.5.5",
+    "archived": false
+   },
+   "pinned_version": null,
+   "integration": "unassessed",
+   "evidence": [],
+   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Licence read on 2026-12-31 via the GitHub API at tag astro@7.5.5 (commit 3ecde7aad89fc30c4cf678a70a77bfac866f6360), nothing downloaded from npm or run: the repository LICENSE (sha256 4aa72be797aad0e5e21827eaae6a1df9e122d7a401f07d2c308a6b9a5f0e1278) holds three MIT texts (Astro, and parts of packages/astro and packages/create-astro from sveltejs/kit and vitejs/vite); packages/astro has no LICENSE of its own, and its package.json says \"license\": \"MIT\". GitHub's detection is NOASSERTION, probably because of the combined file. Stays discovered: the move to evaluated (licence verified, GPL-3.0 decision, integration package) comes with the PR that pins the version, together with the licence check of the lockfile (ADR-0020 migration step 4)."
+  },
+  {
    "id": "wsjt-x",
    "name": "wsjt-x",
    "area": "digital-modes",

@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-31, **35 of 40 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
+As of 2026-12-31, **36 of 41 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -108,4 +108,5 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `w1hkj-flrig` | cat-rotor | GPL-2.0 | – | #2, #7 |
 | `wavelog-wavelog` | log-contest | MIT | 3.2.7 | #31, #18 |
 | `wb2osz-direwolf` | packet-aprs | GPL-2.0 (verified: GPL-2.0-or-later) | 1.8.1 | #9, #23 |
+| `withastro-astro` | website | NOASSERTION (read: MIT, see ADR-0020) | astro@7.5.5 | #25 |
 | `wsjt-x` | digital-modes | – | – | #9, #19 |
