@@ -15,7 +15,8 @@ scheme, host or leading slash, so the manifest stays valid under any prefix.
   * ``planned``: on the roadmap only; nothing of it is implemented.
   * ``offline``: implemented, but its data source cannot be read right now
     (ASSIMILATION: upstream registry unreadable; RADIO: no rig backend;
-    LOG: no logbook configured, or it cannot be read).
+    LOG: no logbook configured, or it cannot be read; SPECTRUM / DSP: no
+    spectrum source configured, or it gives no spectrum).
 ``role`` is the identity role (#51) a module needs. The deck has no login yet
 and docs/IDENTITY.md maps no role to a deck module, so it is null everywhere.
 """
@@ -35,7 +36,8 @@ _MODULES = (
     ("release-gates", "RELEASE GATES", (5, 17), "ui/#gates", ("v0/gates",)),
     ("assimilation", "ASSIMILATION", (46,), "ui/#assimilation", ("v0/upstream",)),
     ("radio", "RADIO", (6, 7, 10, 11), "ui/#radio", ("v0/radio", "v0/deck/workspaces/radio")),
-    ("spectrum-dsp", "SPECTRUM / DSP", (9, 11, 15, 46), None, ()),
+    ("spectrum-dsp", "SPECTRUM / DSP", (9, 11, 15, 46), "ui/#spectrum",
+     ("v0/spectrum", "v0/deck/workspaces/spectrum")),
     ("antenna", "ANTENNA", (5, 8, 14), None, ()),
     ("digital", "DIGITAL", (9, 19, 20, 46), None, ()),
     ("lab", "LAB", (15, 39), None, ()),
@@ -71,7 +73,7 @@ def manifest(offline: frozenset | set = frozenset()) -> dict:
 # polls, which panels and fields it shows (a JSON pointer into the source), the
 # fail-safe state and the actions it lists, all disabled. Schema:
 # contracts/deck-workspace.v1.schema.json; validate_workspace() enforces it.
-# RADIO and LOG have one; SPECTRUM gets its own descriptor with the same contract.
+# RADIO, LOG and SPECTRUM have one.
 WORKSPACE_CONTRACT = "borg.deck-workspace"
 WORKSPACE_VERSION = 1
 WORKSPACE_KEYS = ("contract", "version", "id", "title", "stage", "read_only", "route", "issues",
@@ -153,7 +155,40 @@ LOG_WORKSPACE = {
                 {"id": "correct", "label": "Correct entry", "kind": "write", "enabled": False},
                 {"id": "import-adif", "label": "Import ADIF", "kind": "write", "enabled": False}],
 }
-WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE}
+
+def _sfield(fid, label, pointer, fmt="text"):
+    return _field(fid, label, pointer, fmt, source="spectrum")
+
+
+# SPECTRUM (#275, #9, #11, #15, #46): one power spectrum of a simulation source
+# (synthetic or recorded IQ file); no live source exists. No tune or record path.
+SPECTRUM_WORKSPACE = {
+    "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "spectrum",
+    "title": "SPECTRUM", "stage": "A", "read_only": True, "route": "ui/#spectrum",
+    "issues": [275, 9, 11, 15, 46],
+    "sources": [{"id": "spectrum", "path": "v0/spectrum", "contract": "borg.core.spectrum-view",
+                 "contract_version": "0.1", "every_ms": 5000}],
+    "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
+    "layout": {"kind": "stack", "panels": [
+        {"id": "spectrum-status", "title": "Spectrum source", "fields": [
+            _sfield("state", "State", "/display_state"),
+            _sfield("source", "Source kind", "/source"),
+            _sfield("backend", "Backend", "/backend", "object"),
+            _sfield("centre", "Centre", "/centre_hz", "hz"),
+            _sfield("span", "Span", "/span_hz", "hz"),
+            _sfield("resolution", "Bin width", "/bin_hz", "hz"),
+            _sfield("timestamp", "Computed (UTC)", "/timestamp"),
+            _sfield("peak", "Peak (information only)", "/peak", "object"),
+        ]},
+        {"id": "spectrum-plot", "title": "Power spectrum (dBFS)", "fields": [
+            _sfield("bins", "Bins", "/bins", "table")]},
+        {"id": "spectrum-actions", "title": "Actions (all disabled)", "fields": [
+            _sfield("actions", "Actions", "/actions", "table")]},
+    ]},
+    "actions": [{"id": "tune-to-peak", "label": "Tune to peak", "kind": "tune", "enabled": False},
+                {"id": "record", "label": "Record IQ", "kind": "write", "enabled": False}],
+}
+WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE, "spectrum": SPECTRUM_WORKSPACE}
 
 
 def _rel_ok(ref) -> bool:

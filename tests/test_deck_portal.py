@@ -136,7 +136,9 @@ def _js_api():
 CONTRACTS = {"v0/snapshot": None, "v0/gates": "borg.core.gates-view",
              "v0/upstream": "borg.core.upstream-view", "v0/deck/modules": "borg.deck-modules",
              "v0/radio": "borg.core.radio-view", "v0/deck/workspaces/radio": "borg.deck-workspace",
-             "v0/log": "borg.core.log-view", "v0/deck/workspaces/log": "borg.deck-workspace"}
+             "v0/log": "borg.core.log-view", "v0/deck/workspaces/log": "borg.deck-workspace",
+             "v0/spectrum": "borg.core.spectrum-view",
+             "v0/deck/workspaces/spectrum": "borg.deck-workspace"}
 
 
 class ProxyPrefixTests(_Base):
@@ -188,12 +190,13 @@ class ProxyPrefixTests(_Base):
         root = urljoin(murl, "../../")  # core root, see "relative_to"
         self.assertEqual(root, PREFIX)
         _, _, hashes = _js_api()
-        # Implemented modules: available, or offline (RADIO and LOG here: no rig backend
-        # and no logbook in this core).
+        # Implemented modules: available, or offline (RADIO, LOG and SPECTRUM here: no rig
+        # backend, no logbook and no spectrum source in this core).
         available = [m for m in d["modules"] if m["state"] != "planned"]
-        self.assertEqual(len(available), 5)
+        self.assertEqual(len(available), 6)
         states = {m["id"]: m["state"] for m in available}
-        self.assertEqual((states["radio"], states["log"]), ("offline", "offline"))
+        self.assertEqual((states["radio"], states["log"], states["spectrum-dsp"]),
+                         ("offline", "offline", "offline"))
         for m in available:
             with self.subTest(module=m["id"]):
                 route = urlsplit(urljoin(root, m["route"]))
@@ -251,7 +254,8 @@ class ManifestContractTests(_Base):
         self.assertEqual(code, 200)
         self.assertEqual(hdr["content-security-policy"], CSP)
         d = json.loads(body)
-        self.assertEqual(d, deck.manifest({"radio", "log"}))  # no rig backend, no logbook
+        # no rig backend, no logbook, no spectrum source
+        self.assertEqual(d, deck.manifest({"radio", "log", "spectrum-dsp"}))
         self.assertEqual((d["contract"], d["version"], d["relative_to"], d["read_only"]),
                          ("borg.deck-modules", 1, "core-root", True))
         ids = [m["id"] for m in d["modules"]]
@@ -297,6 +301,7 @@ class ManifestContractTests(_Base):
         self.assertEqual(states["release-gates"], "available")
         self.assertEqual(states["radio"], "offline")  # no rig backend configured
         self.assertEqual(states["log"], "offline")  # no logbook configured
+        self.assertEqual(states["spectrum-dsp"], "offline")  # no spectrum source configured
 
     def test_foreign_host_refused(self):
         self.assertEqual(self.get(self.core.address, "/v0/deck/modules")[0], 421)
