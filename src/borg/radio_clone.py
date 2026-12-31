@@ -405,9 +405,19 @@ def save_image(res: dict, directory) -> "pathlib.Path":
     d = pathlib.Path(directory)
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(d, 0o700)                          # also if it existed with looser rights
-    stem = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + res["sha256"][:8]
-    p = d / (stem + ".img")
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    now = int(time.time())
+    for later in range(10):
+        # an image of the same content saved in the same second (e.g. the verify read right
+        # after an upload, #6) takes the next free second; names keep the stored format
+        stem = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now + later)) + "-" + res["sha256"][:8]
+        p = d / (stem + ".img")
+        try:
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError(f"no free name for {res['sha256'][:8]} near {now}")
     with os.fdopen(fd, "wb") as f:
         f.write(res["image"])
     meta = {k: v for k, v in res.items() if k != "image"}

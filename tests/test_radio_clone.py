@@ -877,6 +877,18 @@ class MonitorUpload(unittest.TestCase):
         self.assertRegex(page, r"if\(!confirm\('Abbild '\+f\+")
 
 
+class SaveImageNames(unittest.TestCase):
+    def test_same_content_in_the_same_second_gets_the_next_second(self):
+        import tempfile
+        from unittest import mock
+        res = {"image": b"x" * 8, "sha256": "ab" * 32, "model": "m"}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(radio_clone.time, "time", return_value=1798711200):
+            a = radio_clone.save_image(res, d)
+            b = radio_clone.save_image(res, d)
+        self.assertEqual(a.name, "20261231T100000Z-abababab.img")
+        self.assertEqual(b.name, "20261231T100001Z-abababab.img")
+
+
 if __name__ == "__main__":
     unittest.main()
 
