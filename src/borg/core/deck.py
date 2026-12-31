@@ -596,7 +596,7 @@ ACADEMY_WORKSPACE = {
     "title": "ACADEMY", "stage": "A", "read_only": True, "route": "ui/#academy",
     "issues": [52, 51, 49],
     "sources": [{"id": "academy", "path": "v0/academy", "contract": "borg.core.academy-view",
-                 "contract_version": "0.1", "every_ms": 30000}],
+                 "contract_version": "0.2", "every_ms": 30000}],
     "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
     "layout": {"kind": "stack", "panels": [
         {"id": "academy-status", "title": "Scenario directory", "fields": [

@@ -1,0 +1,13 @@
+{
+ "contract": "borg.academy.reference",
+ "version": 1,
+ "scenario": "cw-log-dxcc",
+ "scenario_sha256": "c7944ea94858051fba89795d8a2efcb9a94421f74cfbe7e27d60f7f80ef18535",
+ "actions": [
+  {"action": "tune", "freq_hz": 7025000},
+  {"action": "mode", "mode": "CW"},
+  {"action": "say", "text": "Q1TEST DE Q0TEST/T K"},
+  {"action": "say", "text": "Q1TEST DE Q0TEST/T UR 599 TU 73 SK"},
+  {"action": "log", "call": "Q1TEST", "mode": "CW", "rst_sent": "599", "rst_rcvd": "599", "entity": "Synthland"}
+ ]
+}

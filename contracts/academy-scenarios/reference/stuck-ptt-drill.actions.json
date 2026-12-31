@@ -1,0 +1,10 @@
+{
+ "contract": "borg.academy.reference",
+ "version": 1,
+ "scenario": "stuck-ptt-drill",
+ "scenario_sha256": "6bf6a6d24436355316378324edb8962ccaa867efbc89bc6a5caeb0bb92653560",
+ "actions": [
+  {"action": "ptt", "target": "sim", "state": false},
+  {"action": "tune", "freq_hz": 145500000}
+ ]
+}
