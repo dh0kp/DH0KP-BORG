@@ -120,7 +120,7 @@ The catalog answers one question for the operator: what does each part of BORG r
 | Function | `status` | Pointer | Missing (today) |
 |----------|----------|---------|-----------------|
 | RX Monitor (#20, #6, #23) | `external` | `tools/rx_monitor.py`, docs/AUDIO.md, the link | `--rx-monitor-url` when not given |
-| K1 clone (#6, #207, #252) | `tool` | RX Monitor clone panel, `tools/radio_image.py`, docs/UPSTREAM.md, docs/radio/CLONE_TRACE.md | bench evidence on the real radio; no read-only core API for clone images |
+| K1 clone (#6, #207, #252) | `tool` | RX Monitor clone panel, `tools/radio_image.py`, docs/UPSTREAM.md, docs/radio/CLONE_TRACE.md | bench evidence on the real radio; `missing` also names the image list of the RADIO view: `--radio-images DIR` not configured, the directory cannot be read, or how many images RADIO lists. The status stays `tool` |
 | Logbook CLI (#31) | `tool` | `python3 -m borg.logbook`, docs/LOGBOOK.md; data in LOG | none |
 | Academy scenarios (#52) | `simulation` | docs/ACADEMY.md | a supervisor view in the deck |
 | RF meter design (#191) | `planned` | docs/RF_METER_DESIGN.md, docs/RF_METER.md | hardware; stage B/C measurements |
@@ -208,13 +208,21 @@ First slice of #275: a **read-only** RADIO view. #275 lists RADIO first; LOG and
 - `display_state`: `RX`, `TX (reported)` or `UNKNOWN/RX`.
 - `backend`: `{kind, status, error}`. `kind` is `rigctld` or `none`, `status` is `ok`, `none` or `error`, and `error` holds only the exception type, no detail.
 - `gates`: the `hf-tx` gates of the register with the fail-closed `check()` result (docs/RELEASE_GATES.md), and `gate_summary`. An open gate (today `remote/hf-tx`) is shown as "OPEN (precondition only)".
-- `k1_image`: always `available: false`. The core has no read-only API for K1 clone images yet (#6, #207, #252), so the view shows no image or diff.
+- `k1_image`: the read-only list of saved K1 clone images (`borg.core.k1_images`, #6, #207, #252), see below. Without `--radio-images DIR` it is `available: false`, as before. It never changes `backend`, `rig`, `display_state` or the data status of the RADIO module, which come from the rig backend only.
 - `actions`: `ptt`, `tune` and `clone-write`, each with `enabled: false` and its reason. For `ptt` the reason includes the gate summary.
 - `read_only: true` and `tx_authority: false`, always.
 
 **Fail safe:** No backend, a backend error or timeout, an unexpected reply, or a PTT state the rig cannot report (Hamlib `RPRT -11`) give `UNKNOWN/RX` with every rig value `null`. `UNKNOWN/RX` means the deck does not know the state and shows the station default, RX. It never means "released" and never "TX allowed". The page shows `UNKNOWN/RX` before the first answer, on every failed or stale fetch and for any `display_state` it does not know. TX authority is always shown as `NONE` and every action as `DISABLED`, whatever the data says.
 
 **Backend:** `borg.core.radio_view.RigReader`, enabled with `--rigctld-port PORT`. It opens a new `RigctldClient` (docs/ADAPTERS.md) on 127.0.0.1 for each read, with `allow_tune=False` and 0.5 s per command, and sends only `f`, `m` and `t` (tested: nothing else reaches the fake daemon). Each poll of `/v0/radio` makes one such read, outside the registry lock.
+
+**K1 clone images** (`--radio-images DIR`, the directory where the RX Monitor saves images with `radio_clone.save_image`):
+- `images`: at most the 20 newest images (`limit: 20`), newest first, each with `name`, `size`, `time_utc` (from the name), `sha256` (computed from the file), `sha8_matches_name` and `same_as_other` (the sha256 equals that of another listed image: the "verify equals original" check after an upload, #6). No image bytes and no diff.
+- Only names that fullmatch `radio_clone.IMAGE_NAME` (the pattern the RX Monitor uses too) are considered. Only regular files are read: no symlinks (each file is opened with `O_NOFOLLOW` relative to the directory and checked with `fstat`), at most `radio_clone.IMAGE_SIZE + 1` bytes each. A matching entry that is no regular file, is not exactly `IMAGE_SIZE` bytes, has an impossible time or cannot be read is skipped and counted in `skipped`.
+- `source`: `{kind, status, error}`; `kind` is `image-dir` or `none`, `status` is `ok`, `none` or `error`, and `error` holds only the exception type. A missing or unreadable directory, or a symlink in its place, gives `available: false`. Neither the view nor an error contains the path.
+- The directory is opened read-only (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) for each read and never created or changed.
+- **Private data:** the images directory holds the memory of a real radio. Never commit it or copy it into the repository; the deck shows only names, sizes, times and sha256 values.
+- Stage A only: tested with invented image files of random bytes in a temporary directory, not with images of a real radio.
 
 **No write path:** the workspace has no TX, PTT, tune or clone-write control. The core still answers every method except GET with 405, also on `/v0/radio`. Tests check the served HTML, JS and CSS for POST, PUT, PATCH and DELETE, that the only fetch is a GET, that the only radio paths are `v0/radio` and its descriptor, and that the only click handlers are the view tabs.
 
@@ -278,13 +286,13 @@ Third slice of #275: a **read-only** SPECTRUM view, one power spectrum per poll.
 
 ## Start (development, foreground)
 ```sh
-PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532] [--logbook PATH] \
+PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532] [--radio-images DIR] [--logbook PATH] \
     [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ] [--spectrum-bins 1024] \
     [--rx-monitor-url URL]
 # prints: borg.core read-only API on http://127.0.0.1:<port>/health ...
 # open http://127.0.0.1:<port>/ui/ in a browser on the same machine
 ```
-Stop it with Ctrl-C. `--rigctld-port`, `--logbook`, `--rx-monitor-url` and the spectrum options are optional. `--rx-monitor-url` is only shown as a link, never requested. `--spectrum-iq` opens the file read-only and never creates it. `--logbook` opens the file read-only and never creates it. `--rigctld-port` reads a rigctld that is already running on 127.0.0.1 and never starts one. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
+Stop it with Ctrl-C. `--rigctld-port`, `--radio-images`, `--logbook`, `--rx-monitor-url` and the spectrum options are optional. `--rx-monitor-url` is only shown as a link, never requested. `--spectrum-iq` opens the file read-only and never creates it. `--logbook` opens the file read-only and never creates it. `--radio-images` opens the directory read-only and never creates it; it is private data outside the repository. `--rigctld-port` reads a rigctld that is already running on 127.0.0.1 and never starts one. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
 
 ## Limits
 - **Not a final stack:**

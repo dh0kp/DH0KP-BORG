@@ -283,6 +283,20 @@
     li.textContent = (k1.available === true ? "available" : "not available") + ": " + text(k1.reason) +
       " (" + (k1.issues || []).map((i) => "#" + i).join(", ") + ")";
     $("radio-k1-k1").appendChild(li);
+    if (k1.available === true) {
+      for (const im of k1.images || []) {
+        const e = document.createElement("li");
+        e.textContent = text(im.name) + ", " + text(im.size) + " B, " + text(im.time_utc) + ", sha256 " +
+          text(im.sha256) + (im.sha8_matches_name === true ? "" : " (does not match the name)") +
+          (im.same_as_other === true ? ", same sha256 as another listed image" : "");
+        $("radio-k1-k1").appendChild(e);
+      }
+      if (k1.skipped) {
+        const e = document.createElement("li");
+        e.textContent = k1.skipped + " entries skipped (no regular file, wrong size or unreadable)";
+        $("radio-k1-k1").appendChild(e);
+      }
+    }
     clearEl("radio-actions-actions");
     for (const a of d.actions || []) {
       // Always DISABLED: the deck has no action path, whatever the data says.

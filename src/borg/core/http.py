@@ -143,8 +143,10 @@ class _Handler(BaseHTTPRequestHandler):
             ws = deck.WORKSPACES.get(url.path[len("/v0/deck/workspaces/"):])
             return (200, ws) if ws is not None else (404, {"error": "not found"})
         if url.path == "/v0/radio":
-            # Read-only rig read (f, m, t) outside the registry lock; fail safe to UNKNOWN/RX.
-            return 200, radio_view.view(self.server.rig, _gates_view(self.server.gates_path))
+            # Read-only rig read (f, m, t) and image list outside the registry lock; fail safe
+            # to UNKNOWN/RX and k1_image available false.
+            return 200, radio_view.view(self.server.rig, _gates_view(self.server.gates_path),
+                                        self.server.radio_images)
         if url.path == "/v0/log":
             # Read-only logbook read (mode=ro) outside the registry lock; fail safe to unavailable.
             try:
@@ -183,7 +185,7 @@ class _Handler(BaseHTTPRequestHandler):
         srv = self.server
         up_code, up = _upstream_view(srv.upstream_path)
         gates = _gates_view(srv.gates_path)
-        radio = radio_view.view(srv.rig, gates)  # no rig backend: no read
+        radio = radio_view.view(srv.rig, gates, srv.radio_images)  # no rig backend: no read
         log = log_view.view(srv.logbook, 1, 0)
         spectrum = spectrum_view.view(srv.spectrum)
         with srv.lock:
@@ -207,7 +209,7 @@ class _Handler(BaseHTTPRequestHandler):
             "log": deck.log_observation(log),
             "spectrum-dsp": deck.spectrum_observation(spectrum),
         }
-        return deck.manifest(offline, observations, srv.rx_monitor_url)
+        return deck.manifest(offline, observations, srv.rx_monitor_url, radio["k1_image"])
 
     def do_GET(self):  # noqa: N802
         if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
@@ -390,6 +392,10 @@ class CoreServer:
     `rig` (borg.core.radio_view.RigReader or None) is the read-only rig backend
     of GET /v0/radio; without it the RADIO view shows UNKNOWN/RX.
 
+    `radio_images` (borg.core.k1_images.ImageDir or None) is the read-only K1
+    clone image directory of the RADIO view (`k1_image`); without it
+    `k1_image` reports available false.
+
     `logbook` (borg.core.log_view.LogReader or None) is the read-only logbook
     of GET /v0/log; without it the LOG view reports available false.
 
@@ -407,7 +413,8 @@ class CoreServer:
                  upstream_path=upstream.DEFAULT_REGISTRY, *,
                  keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
                  wall_clock=time.time, max_skew_s: float = 30.0, rig=None,
-                 logbook=None, spectrum=None, rx_monitor_url: str | None = None):
+                 logbook=None, spectrum=None, rx_monitor_url: str | None = None,
+                 radio_images=None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -422,6 +429,7 @@ class CoreServer:
         self.httpd.gates_path = gates_path
         self.httpd.upstream_path = upstream_path
         self.httpd.rig = rig
+        self.httpd.radio_images = radio_images
         self.httpd.logbook = logbook
         self.httpd.spectrum = spectrum
         self.httpd.rx_monitor_url = rx_url

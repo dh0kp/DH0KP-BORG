@@ -31,6 +31,7 @@ only, no code taken over):
 """
 from __future__ import annotations
 
+import re
 import time
 
 ACK = b"\x06"
@@ -395,6 +396,11 @@ def upload_unchanged(link, image: bytes, log=lambda m: None, settle: float = SET
                 "sha256": hashlib.sha256(image).hexdigest(), "steps": steps}
     finally:
         _leave(link, step)
+
+
+# The file name save_image writes: <UTC time>-<sha8>.img. Readers of the image directory (the RX
+# Monitor, borg.core.k1_images) match names with this pattern only (fullmatch).
+IMAGE_NAME = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}\.img")
 
 
 def save_image(res: dict, directory) -> "pathlib.Path":

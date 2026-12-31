@@ -153,12 +153,19 @@ def assimilation_observation(code: int, upstream_view: dict) -> dict:
                 f"{len(entries)} upstream entries, {ok} pass the reuse gate, {probs} problems")
 
 
+def _k1_line(k1) -> str:
+    if isinstance(k1, dict) and k1.get("available") is True:
+        return f"{len(k1.get('images') or [])} saved K1 clone images listed (sha256 only)"
+    return "no K1 clone image list"
+
+
 def radio_observation(radio: dict) -> dict:
-    """``radio``: borg.core.radio-view. Live only when a rigctld backend answered."""
+    """``radio``: borg.core.radio-view. Live only when a rigctld backend answered;
+    the K1 image list only adds a line to ``what``, it never sets data or health."""
     be = radio.get("backend") or {}
     if be.get("status") == "ok" and be.get("kind") == "rigctld":
         return _obs("live", "ok", f"rig state as reported by rigctld: {radio.get('display_state')}"
-                    "; every action disabled; no K1 clone image in the core",
+                    f"; every action disabled; {_k1_line(radio.get('k1_image'))}",
                     None)
     if be.get("kind") == "none" or be.get("status") == "none":
         return _obs("offline", "unavailable", "UNKNOWN/RX: no rig backend configured",
@@ -203,6 +210,20 @@ def _fn(fid, title, status, kind, what, pointers, missing, evidence, issues, vie
             "evidence": _ev(evidence), "issues": list(issues), "view": view, "link": None}
 
 
+_K1_EVIDENCE = "bench evidence on the real radio (#6 is merged, awaiting evidence)"
+
+
+def _k1_missing(k1) -> str:
+    """``missing`` of the k1-clone function from the RADIO view's ``k1_image``."""
+    if not isinstance(k1, dict) or (k1.get("source") or {}).get("status") == "none":
+        return f"{_K1_EVIDENCE}; --radio-images DIR not configured, so RADIO lists no images"
+    if k1.get("available") is not True:
+        return (f"{_K1_EVIDENCE}; the image directory cannot be read "
+                f"(error: {(k1.get('source') or {}).get('error') or 'unknown'})")
+    return (f"{_K1_EVIDENCE}; RADIO lists {len(k1.get('images') or [])} saved images "
+            "read-only (sha256 only)")
+
+
 _FUNCTIONS = (
     _fn("rx-monitor", "RX Monitor", "external", "application",
         "receive audio, level and waterfall in the browser; K1 clone panel; its own "
@@ -214,8 +235,7 @@ _FUNCTIONS = (
         "decode and diff images offline",
         (("cli", "python3 tools/radio_image.py IMAGE.img [--diff NEW.img]"),
          ("doc", "docs/UPSTREAM.md"), ("doc", "docs/radio/CLONE_TRACE.md")),
-        "bench evidence on the real radio (#6 is merged, awaiting evidence); no read-only "
-        "core API for clone images, so RADIO shows none",
+        _k1_missing(None),
         (("pr", 273), ("pr", 282)), (6, 207, 252), "radio"),
     _fn("logbook-cli", "Logbook CLI", "tool", "cli",
         "add, list, import, export, back up and confirm logbook entries; the LOG view reads "
@@ -278,11 +298,13 @@ def check_link_url(url) -> str:
 
 
 def manifest(offline: frozenset | set = frozenset(), observations: dict | None = None,
-             rx_monitor_url: str | None = None) -> dict:
+             rx_monitor_url: str | None = None, k1_image: dict | None = None) -> dict:
     """The manifest. ids in ``offline`` get ``state`` offline (only implemented
     modules can be offline); ``observations`` maps module id -> observation (see
     the *_observation functions). An implemented module without one is reported
-    with data offline. ``rx_monitor_url`` is checked with check_link_url."""
+    with data offline. ``rx_monitor_url`` is checked with check_link_url.
+    ``k1_image`` (the RADIO view's, borg.core.k1_images) only sets ``missing``
+    of the k1-clone function; its status stays ``tool``."""
     observations = observations or {}
     url = check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
     modules = []
@@ -314,6 +336,8 @@ def manifest(offline: frozenset | set = frozenset(), observations: dict | None =
             f["missing"] = None if url else "--rx-monitor-url not configured"
             if url:
                 f["pointers"].append({"kind": "link", "ref": url})
+        elif f["id"] == "k1-clone":
+            f["missing"] = _k1_missing(k1_image)
     # read_only: nothing in this build of the deck can trigger an action.
     return {"contract": CONTRACT, "version": VERSION, "relative_to": "core-root",
             "read_only": True, "modules": modules, "functions": functions,
