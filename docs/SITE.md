@@ -24,6 +24,8 @@ Tool: `tools/build_site.py` (Python standard library only). Tests: `tests/test_b
 - `--include-pending` is for a local preview only. It also builds the pending pages and puts a visible `PREVIEW — not released` banner and `noindex` on every page. An approved page whose source changed does not fail a preview: it gets a second banner `source changed since release — needs a new release`, and the build names it on stderr. Never publish a preview.
 
 ## Releasing a page
+
+Who may release (operator decision 2026-12-31, #25): the operator, and the lane under the operator's mandate. The lane may release a changed page again in a PR of its own, merged only on the independent review's "Tests: ok" and "VERDIKT: OK". Such entries carry `approved_by: "lane (operator mandate 2026-12-31)"`.
 Approval stays a human edit of `site/manifest.json`; no tool writes the manifest.
 1. Review the source page as it will be published (for example with a `--include-pending` preview) and do the privacy and rights review of #25 section 5.
 2. Run `python3 tools/build_site.py --hash SOURCE`, for example `--hash docs/ROADMAP.md`. It prints `<sha256>  SOURCE` (the `sha256sum` format) on stdout. It only reads: `SOURCE` must be listed in the manifest, and the manifest is parsed but not validated, so it also works while an entry is half edited.
