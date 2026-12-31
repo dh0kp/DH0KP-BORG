@@ -3,6 +3,7 @@
 """CW receive baseline (#20). Synthetic audio only, rendered by borg.academy.morse."""
 import array
 import ast
+import functools
 import pathlib
 import random
 import sys
@@ -16,6 +17,7 @@ from borg.ear.cw import CwDecoder, goertzel_power, text_of  # noqa: E402
 MSG = "CQ CQ DE DL0ABC K"
 
 
+@functools.lru_cache(maxsize=None)                  # bytes: several tests decode the same audio (#302)
 def audio(text, wpm, rate=16000, pitch=700, eff=None, noise=0.0, seed=1, lead_ms=300, tail_ms=600):
     plan = [(False, lead_ms)] + morse.keying_plan(text, morse.Timing(wpm, eff)) + [(False, tail_ms)]
     pcm = morse.tone_pcm16(plan, rate, pitch, 0.5)
@@ -27,13 +29,28 @@ def audio(text, wpm, rate=16000, pitch=700, eff=None, noise=0.0, seed=1, lead_ms
     return pcm
 
 
+@functools.lru_cache(maxsize=None)
+def long_traffic(word, n=60):
+    """One decoder fed n words at 30 WPM in one frame: (events before flush, all events).
+    Shared by two tests: decoding about 2 min of audio is the slow part (#302)."""
+    d = CwDecoder(16000, 700)
+    out = d.feed(0, audio(" ".join([word] * n), 30, 16000))
+    return tuple(out), tuple(out + d.flush())
+
+
 def run(pcm, rate, chunk_ms=20, **kw):
-    d = CwDecoder(rate, **kw)
+    d, ev = _run(pcm, rate, chunk_ms, tuple(sorted(kw.items())))
+    return d, list(ev)
+
+
+@functools.lru_cache(maxsize=None)    # the same audio is decoded by several tests (#302)
+def _run(pcm, rate, chunk_ms, kw):
+    d = CwDecoder(rate, **dict(kw))
     step = rate * chunk_ms // 1000 * 2
     ev = []
     for i in range(0, len(pcm), step):
         ev += d.feed(i / 2 / rate, pcm[i:i + step])
-    return d, ev + d.flush()
+    return d, tuple(ev + d.flush())
 
 
 class CwTests(unittest.TestCase):
@@ -76,10 +93,8 @@ class CwTests(unittest.TestCase):
         # 600th element falls inside an S: the group must still end at a word gap.
         for word, n in (("TEST", 60), ("TESTS", 60)):
             with self.subTest(word):
-                d = CwDecoder(16000, 700)
-                out = d.feed(0, audio(" ".join([word] * n), 30, 16000))
+                out, ev = long_traffic(word, n)
                 self.assertTrue(any(e["kind"] == "char" for e in out))   # before flush()
-                ev = out + d.flush()
                 self.assertEqual(text_of(ev), " ".join([word] * n))
 
     def test_squelch_tail_after_an_id_gives_no_character(self):
@@ -100,8 +115,7 @@ class CwTests(unittest.TestCase):
         self.assertEqual(text_of(ev), MSG)
 
     def test_forced_close_is_marked(self):
-        d = CwDecoder(16000, 700)
-        ev = d.feed(0, audio(" ".join(["TESTS"] * 60), 30, 16000)) + d.flush()
+        _, ev = long_traffic("TESTS", 60)                 # the same decode as above
         pauses = [e for e in ev if e["kind"] == "pause"]
         self.assertTrue(pauses[0]["forced"] and pauses[0]["word_gap"])
         self.assertFalse(pauses[-1]["forced"])

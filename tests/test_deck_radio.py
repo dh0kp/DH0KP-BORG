@@ -42,7 +42,7 @@ class _Server(unittest.TestCase):
         SimulatedNodes(self.reg, load_manifests(ROOT / "contracts" / "examples"), self.clock, self.lock)
 
     def server(self, **kw):
-        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start()
+        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         return srv
 

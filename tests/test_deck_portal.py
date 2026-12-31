@@ -88,7 +88,7 @@ class _Base(unittest.TestCase):
         self.core = self._core()
 
     def _core(self, **kw):
-        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start()
+        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         return srv
 
@@ -97,7 +97,7 @@ class _Base(unittest.TestCase):
         addr = core.address  # captured: the proxy keeps the address after the core stops
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), _proxy_handler(lambda: addr, host_mode))
         httpd.daemon_threads = True
-        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         t.start()
         self.addCleanup(t.join, 5)
         self.addCleanup(httpd.server_close)

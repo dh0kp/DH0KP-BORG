@@ -46,8 +46,9 @@ def _swl(call, minutes, **kw):
 
 
 def make_logbook(path, n_extra=0):
-    """Invented callsigns only. Returns the ids: newest first."""
-    lb = Logbook(str(path), cty=TABLE)
+    """Invented callsigns only. Returns the ids: newest first. Built in memory and
+    written to `path` in one backup: one commit per entry on disk is slow (#302)."""
+    lb = Logbook(":memory:", cty=TABLE)
     try:
         ids = [
             lb.add(_swl("QA1AB", 0, owner_id="u-trainee-1", notes="private note",
@@ -66,6 +67,11 @@ def make_logbook(path, n_extra=0):
         for i in range(n_extra):
             ids.append(lb.add(_swl(f"QA{i % 10}X{chr(65 + i // 10 % 26)}{chr(65 + i // 260)}",
                                    10 + i)))
+        dst = sqlite3.connect(path)
+        try:
+            lb.db.backup(dst)
+        finally:
+            dst.close()
     finally:
         lb.close()
     return ids[::-1]
@@ -86,7 +92,7 @@ class _Server(unittest.TestCase):
         self.tmp = pathlib.Path(tmp.name)
 
     def server(self, **kw):
-        srv = CoreServer(self.reg, host="127.0.0.1", clock=self.clock, lock=self.lock, **kw).start()
+        srv = CoreServer(self.reg, host="127.0.0.1", clock=self.clock, lock=self.lock, **kw).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         self.assertEqual(srv.address[0], "127.0.0.1")
         return srv

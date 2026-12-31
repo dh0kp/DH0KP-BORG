@@ -32,7 +32,7 @@ class DeckServerTests(unittest.TestCase):
         self.srv = self._server()
 
     def _server(self, **kw):
-        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start()
+        srv = CoreServer(self.reg, clock=self.clock, lock=self.lock, **kw).start(poll_interval_s=0.02)
         self.addCleanup(srv.stop)
         return srv
 

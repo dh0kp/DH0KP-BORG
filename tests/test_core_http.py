@@ -33,7 +33,7 @@ class CoreHttpTests(unittest.TestCase):
         self.reg = Registry(heartbeat_ttl_s=5)
         self.sim = SimulatedNodes(self.reg, load_manifests(ROOT / "contracts" / "examples"),
                                   self.clock, self.lock)
-        self.srv = CoreServer(self.reg, clock=self.clock, lock=self.lock).start()
+        self.srv = CoreServer(self.reg, clock=self.clock, lock=self.lock).start(poll_interval_s=0.02)
         host, port = self.srv.address
         self.base = f"http://{host}:{port}"
 
@@ -93,6 +93,11 @@ class CoreHttpTests(unittest.TestCase):
         for host in ("0.0.0.0", "::", "example.invalid", ""):
             with self.subTest(host=host), self.assertRaises(ValueError):
                 CoreServer(self.reg, host=host)
+
+    def test_poll_interval_default_is_unchanged(self):
+        # #302: tests pass a short poll interval; the service keeps serve_forever's 0.5 s
+        import inspect
+        self.assertEqual(inspect.signature(CoreServer.start).parameters["poll_interval_s"].default, 0.5)
 
 
 class CliSmokeTest(unittest.TestCase):

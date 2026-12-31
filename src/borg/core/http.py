@@ -404,9 +404,11 @@ class CoreServer:
     def address(self) -> tuple[str, int]:
         return self.httpd.server_address[:2]
 
-    def start(self) -> "CoreServer":
+    def start(self, poll_interval_s: float = 0.5) -> "CoreServer":
+        """Serve in a daemon thread. stop() waits up to poll_interval_s for the
+        serve loop; tests pass a shorter one (#302)."""
         self._thread = threading.Thread(target=self.httpd.serve_forever, name="borg-core-http",
-                                        daemon=True)
+                                        kwargs={"poll_interval": poll_interval_s}, daemon=True)
         self._thread.start()
         return self
 
