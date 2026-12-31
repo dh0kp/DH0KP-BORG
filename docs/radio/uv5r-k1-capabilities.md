@@ -95,3 +95,14 @@ CHIRP channel plan (read, decode, diff and, after a separate release, write) + m
 3. Does the downloaded image reflect the channel or VFO frequency set on the keypad just before (that is, does the radio store its current state)? This would be a configuration snapshot, still not live control.
 4. After a controlled write (separate release, diff, backup, readback): which settings take effect without a power cycle?
 5. Electrical: does the clone traffic on the shared data/PTT contact key the transmitter under the node's open-drain setup? Check with TX isolated into a dummy load and no free radiation.
+
+## Unchanged upload (#6, operator decision 2026-12-31)
+
+The operator released one upload test: the unchanged image written back over K1, with a dummy load (stage B). `radio_clone.upload_unchanged(link, image)` is the only write in the module:
+
+- In one clone session it does the handshake and a full read as `download()` does. The radio's ident must equal the image's first 8 bytes, and the memory read must equal the image byte for byte. On any difference it raises `CloneError` and writes nothing.
+- It then sends CHIRP's write frames `X addr_hi addr_lo 0x10` + 16 bytes for the default main ranges only (image offsets 0x0008–0x0CF8, 0x0D08–0x0DF8, 0x0E08–0x1808). The gaps at radio 0x0CF0–0x0CFF and 0x0DF0–0x0DFF are never written, and the aux block (settings, band limits, version) is not written at all.
+- Each block must be answered with 0x06; the first missing ack stops the upload. Every byte written equals the byte already in the radio, so an abort leaves the memory as it was.
+- Verify afterwards with a fresh download: its sha256 must equal the image's.
+
+This is stage A code with a simulated radio in `tests/test_radio_clone.py`. The bench test (stage B) needs the monitor button (a follow-up PR) and the operator at the radio. Nothing here changes the radio's settings or frequencies.
