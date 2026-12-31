@@ -1177,7 +1177,8 @@ class CheckDirTest(unittest.TestCase):
         code, err = self.check()
         self.assertEqual(code, 5)
         self.assertIn("build_site: controls: x.css: symlink not allowed", err)
-        self.assertNotIn("private", err)  # the target was not scanned
+        self.assertNotIn(".".join(["10", "1", "2", "3"]), err)  # the target was not scanned
+        self.assertNotIn("outside.css", err)
         (self.site / "x.css").unlink()
         (self.site / "sub").symlink_to(self.site.parent, target_is_directory=True)
         self.assertEqual(self.check()[0], 5)
