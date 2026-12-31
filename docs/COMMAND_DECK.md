@@ -18,8 +18,9 @@ It needs no npm, no build step, no external fonts and no CDN.
 | RELEASE GATES (`2`) | `GET /v0/gates` every 10 s | every mode × purpose gate with its register status and the fail-closed `check()` result and reason (#17). As of today all gates are closed. |
 | ASSIMILATION (`3`) | `GET /v0/upstream` every 30 s | the #46 registry entries in compact form: status, detected licence, verified flag, GPL-3.0 decision, integration path, evidence kinds, reuse gate (`may_integrate`) and issues |
 | CATALOG (`4`) | `GET /v0/deck/modules` every 30 s | every workspace of the roadmap below with its state (`AVAILABLE` / `PLANNED` / `OFFLINE`), version, route, sources, role and issues |
+| RADIO (`5`) | `GET /v0/radio` every 2 s, `GET /v0/deck/workspaces/radio` every 30 s | rig state as reported (frequency, mode, passband, PTT, backend), the `hf-tx` gates, K1 clone-image info and every action, disabled with its reason. Stage A only, see [RADIO workspace](#radio-workspace-275-stage-a-only). |
 
-A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`.
+A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`.
 
 The header always shows:
 - the link state (`LIVE` / `STALE` / `DISCONNECTED` / `CONNECTING`)
@@ -38,6 +39,8 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /v0/gates` | `borg.core.gates-view` 0.1: `register_valid`, `problems`, `all_closed`, and `gates[]` with `{mode, purpose, status, open, reason}`. A missing or invalid register makes every gate closed. |
 | `GET /v0/upstream` | `borg.core.upstream-view` 0.1: `generated`, `problems`, and `entries[]` with `{id, name, area, issues, status, canonical_url, license, license_verified, gpl3_compatible, integration, pinned_version, evidence, may_integrate}`. An unreadable registry gives 503. |
 | `GET /v0/deck/modules` | `borg.deck-modules` version 1, the module manifest (see below). |
+| `GET /v0/radio` | `borg.core.radio-view` 0.1, the RADIO view (#275, see below). |
+| `GET /v0/deck/workspaces/radio` | `borg.deck-workspace` version 1, the RADIO workspace descriptor (#275). Every other id gives 404. |
 | `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404, also `/ui` without the slash. |
 
 ### Module manifest `GET /v0/deck/modules`
@@ -52,10 +55,10 @@ Integrator-neutral catalog for a portal (`src/borg/core/deck.py`):
 
 - **One entry per row of the workspace roadmap** below, in the same order, with the same issues. A test compares both, so a new workspace is added to the roadmap and the manifest together.
 - **`state`:**
-  - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION).
+  - `available`: a read-only view exists in this build (NODES / SYSTEM, RELEASE GATES, ASSIMILATION, RADIO).
   - `planned`: nothing of it is implemented yet. `route`, `version` and `health` are `null`, `sources` is empty.
-  - `offline`: implemented, but its data source cannot be read right now. Today only ASSIMILATION can be offline, when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). A missing gate register is not offline: the gates view then shows every gate closed.
-- **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads. `version` is the version of the view contract it shows.
+  - `offline`: implemented, but its data source cannot be read right now. ASSIMILATION is offline when the upstream registry is unreadable (the same case where `/v0/upstream` gives 503). RADIO is offline when the core has no rig backend (`--rigctld-port` not given); `/v0/radio` then still answers with `UNKNOWN/RX`. A missing gate register is not offline: the gates view then shows every gate closed.
+- **`route`, `health`, `sources`** are relative references against the core root (`relative_to`), never with scheme, host, leading `/` or `..`. The core root is the manifest URL resolved with `../../`. `health` points to the core's `/health`, `sources` to the read-only API paths the view reads, including its workspace descriptor where one exists (RADIO: `v0/radio`, `v0/deck/workspaces/radio`). `version` is the version of the view contract it shows.
 - **`role`** is `null` everywhere: the deck has no login yet and docs/IDENTITY.md (#51) maps no role to a deck module. When #51 is wired into the core, the needed role goes here.
 - **`read_only: true`**: nothing in this build of the deck can trigger an action. A module entry is discovery information, not a permission.
 
@@ -67,13 +70,13 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 **Required proxy configuration:**
 - **Strip the prefix** and forward to the core root. The deck page is `<prefix>/ui/` (with the slash); `<prefix>/ui` gives 404.
 - **Set the `Host` header to the core's loopback address**, i.e. `127.0.0.1:<core port>` (or `127.0.0.1`, `localhost`, `[::1]`, optionally with the core's port). A proxy that passes the portal's original `Host` through gets 421 for every path (tested). Proxies differ in their default here, so check this setting explicitly.
-- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
+- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
 - **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
 - **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
 
 **Host check and proxy.** The core's Host check is not relaxed and has no switch. With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
 
-**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
+**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
 
 ## Security rules
 - **Whitelist only:** exactly four URL paths map to three fixed files in the package directory. No part of the URL ever becomes a file-system path, so `/ui/../http.py`, `/ui/%2e%2e/…` and similar paths give 404 (tested).
@@ -87,8 +90,8 @@ The deck can be one entry of a shared local portal, for example at `https://<por
   - a non-loopback `Host` header gives 421 (DNS rebinding), also for `/ui/`
   - only GET is allowed, every other method gives 405
   - registry responses are built under the lock and sent after it
-- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the four view tabs.
-- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the four endpoints, with GET, and only through the relative `API_BASE`.
+- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the five view tabs. RADIO lists its actions as text, never as controls.
+- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the six endpoints, with GET, and only through the relative `API_BASE`.
 - **Stale data is withheld:** a failed fetch (error, HTTP status or 4 s timeout) shows `DISCONNECTED` with the time of the last success. A feed without a success for 3 intervals shows `STALE`. In both cases its values are removed, so old values are never shown as current.
 
 ## Accessibility and visual identity
@@ -98,7 +101,7 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 - **Keyboard:**
   - Skip link to the content
   - Tab order: header, then tabs, then the active panel
-  - `1`/`2`/`3`/`4` switch views
+  - `1` to `5` switch views
   - Arrow keys, Home and End move within the tab list
   - visible 2 px amber focus ring
 - **Contrast** (computed WCAG ratios; AA needs ≥ 4.5:1 for text and ≥ 3:1 for the focus ring):
@@ -114,17 +117,45 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 
   The `DISCONNECTED` banner uses `#ffd9d5` on `#3a1214` (12.64). No state is shown by colour alone: every state also has a text label.
 
+## RADIO workspace (#275, stage A only)
+First slice of #275: a **read-only** RADIO view. #275 lists RADIO first; SPECTRUM, LOG, the docking shell and the supervisor view are not built yet.
+
+**Stage A only (ADR-0016):** tested against a fake rigctld on 127.0.0.1 and simulated nodes. Nothing here is bench evidence, and it was not run against a real rig or rigctld here.
+
+**What it shows** (`GET /v0/radio`, `borg.core.radio-view` 0.1):
+- `rig`: `frequency_hz`, `mode`, `passband_hz` and `ptt` (`rx`, `tx` or `unknown`) **as the backend reports them**.
+- `display_state`: `RX`, `TX (reported)` or `UNKNOWN/RX`.
+- `backend`: `{kind, status, error}`. `kind` is `rigctld` or `none`, `status` is `ok`, `none` or `error`, and `error` holds only the exception type, no detail.
+- `gates`: the `hf-tx` gates of the register with the fail-closed `check()` result (docs/RELEASE_GATES.md), and `gate_summary`. An open gate (today `remote/hf-tx`) is shown as "OPEN (precondition only)".
+- `k1_image`: always `available: false`. The core has no read-only API for K1 clone images yet (#6, #207, #252), so the view shows no image or diff.
+- `actions`: `ptt`, `tune` and `clone-write`, each with `enabled: false` and its reason. For `ptt` the reason includes the gate summary.
+- `read_only: true` and `tx_authority: false`, always.
+
+**Fail safe:** No backend, a backend error or timeout, an unexpected reply, or a PTT state the rig cannot report (Hamlib `RPRT -11`) give `UNKNOWN/RX` with every rig value `null`. `UNKNOWN/RX` means the deck does not know the state and shows the station default, RX. It never means "released" and never "TX allowed". The page shows `UNKNOWN/RX` before the first answer, on every failed or stale fetch and for any `display_state` it does not know. TX authority is always shown as `NONE` and every action as `DISABLED`, whatever the data says.
+
+**Backend:** `borg.core.radio_view.RigReader`, enabled with `--rigctld-port PORT`. It opens a new `RigctldClient` (docs/ADAPTERS.md) on 127.0.0.1 for each read, with `allow_tune=False` and 0.5 s per command, and sends only `f`, `m` and `t` (tested: nothing else reaches the fake daemon). Each poll of `/v0/radio` makes one such read, outside the registry lock.
+
+**No write path:** the workspace has no TX, PTT, tune or clone-write control. The core still answers every method except GET with 405, also on `/v0/radio`. Tests check the served HTML, JS and CSS for POST, PUT, PATCH and DELETE, that the only fetch is a GET, that the only radio paths are `v0/radio` and its descriptor, and that the only click handlers are the view tabs.
+
+**Workspace descriptor** (`GET /v0/deck/workspaces/radio`, `borg.deck-workspace` version 1, schema `contracts/deck-workspace.v1.schema.json`, validator `borg.core.deck.validate_workspace`). It is machine-readable layout and state, so SPECTRUM and LOG can use the same contract:
+- `sources`: the read-only paths with contract, version and poll interval
+- `layout`: `kind: "stack"` with panels, and each panel's fields as a JSON pointer into a source plus a format (`text`, `hz`, `table`, `object`)
+- `fail_safe`: `{display_state: "UNKNOWN/RX", tx_authority: false}`
+- `actions`: all `enabled: false`
+
+The schema allows only stage `A`, `read_only: true`, `tx_authority: false` and disabled actions. A workspace with actuators needs a new contract version and the guard (#5). In the page, every element id is the panel id, a hyphen and the field id (tested against the descriptor). The page itself is still static HTML; it does not build its layout from the descriptor yet.
+
 ## Start (development, foreground)
 ```sh
-PYTHONPATH=src python3 -m borg.core --manifests contracts/examples
+PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532]
 # prints: borg.core read-only API on http://127.0.0.1:<port>/health ...
 # open http://127.0.0.1:<port>/ui/ in a browser on the same machine
 ```
-Stop it with Ctrl-C. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
+Stop it with Ctrl-C. `--rigctld-port` is optional. It reads a rigctld that is already running on 127.0.0.1 and never starts one. The nodes are simulated (`contracts/examples`). This is not a service installation; that belongs to #24 and needs an operator GO.
 
 ## Limits
 - **Not a final stack:**
-  - no docking, layouts, workspaces or presets yet
+  - no docking, layouts or presets yet; RADIO is the only workspace with a descriptor
   - polling instead of WebSocket
   - no timestamps from the source; the client uses the time of the fetch
 - **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.
@@ -140,7 +171,7 @@ Each workspace waits for its domain issue to mature, for a reuse/licence review 
 | NODES / SYSTEM | #2, #4, #22, #23, #24 | **Read-only view done in this increment.** Still open: capability graph, firmware/version, network, diagnosis and audit. No unrequested flash or network actions. |
 | RELEASE GATES (guard part) | #5, #17 | **Read-only view done in this increment.** Gates are changed only in the register. |
 | ASSIMILATION | #46 | **Read-only view done in this increment.** The UI keeps no registry of its own. |
-| RADIO | #6, #7, #10, #11 | VFO A/B, band/mode/filter, RX signal. Capability-based controls, simulated control only. |
+| RADIO | #6, #7, #10, #11 | **Read-only view done (#275, stage A):** rig state as reported, hf-tx gates, actions disabled. Still open: VFO A/B, band/filter, RX signal, K1 clone images and diffs, capability-based controls (simulated control only). |
 | SPECTRUM / DSP | #9, #11, #15, #46 | FFT, waterfall, markers, IQ replay with synthetic fixtures. Canvas/WebGL per ADR-0006. |
 | ANTENNA | #5, #8, #14 | Rotor set/actual, tuner/switch, SWR and interlocks. Mock actuators only. |
 | DIGITAL | #9, #19, #20, #46 | Decoders, audio routing, packet/APRS, QSO suggestions. No automatic transmission. |

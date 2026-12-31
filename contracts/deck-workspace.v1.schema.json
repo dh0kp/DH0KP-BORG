@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dh0kp/DH0KP-BORG/contracts/deck-workspace.v1.schema.json",
+  "title": "BORG COMMAND DECK workspace descriptor v1 (#275)",
+  "description": "Machine-readable layout and state of one COMMAND DECK workspace, served at GET v0/deck/workspaces/<id>. Stage A only: read_only is true, tx_authority is false and every action is disabled. Mirrored by borg.core.deck.validate_workspace, which also checks that field sources are declared and ids are unique.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "id", "title", "stage", "read_only", "route", "issues", "sources", "fail_safe", "layout", "actions"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "relref": {"type": "string", "minLength": 1, "not": {"pattern": "^/|\\.\\.|//|^[A-Za-z][A-Za-z0-9+.-]*:"}}
+  },
+  "properties": {
+    "contract": {"const": "borg.deck-workspace"},
+    "version": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string", "minLength": 1},
+    "stage": {"enum": ["A"]},
+    "read_only": {"const": true},
+    "route": {"$ref": "#/$defs/relref"},
+    "issues": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}},
+    "sources": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "path", "contract", "contract_version", "every_ms"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "path": {"allOf": [{"$ref": "#/$defs/relref"}, {"pattern": "^v0/[^#]*$"}]},
+          "contract": {"type": "string", "pattern": "^borg\\."},
+          "contract_version": {"type": "string", "minLength": 1},
+          "every_ms": {"type": "integer", "minimum": 1000, "maximum": 600000}
+        }
+      }
+    },
+    "fail_safe": {
+      "type": "object", "additionalProperties": false,
+      "required": ["display_state", "tx_authority"],
+      "properties": {
+        "display_state": {"type": "string", "pattern": "RX"},
+        "tx_authority": {"const": false}
+      }
+    },
+    "layout": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "panels"],
+      "properties": {
+        "kind": {"enum": ["stack"]},
+        "panels": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "title", "fields"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "title": {"type": "string", "minLength": 1},
+              "fields": {
+                "type": "array", "minItems": 1,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["id", "label", "source", "pointer", "format"],
+                  "properties": {
+                    "id": {"$ref": "#/$defs/id"},
+                    "label": {"type": "string", "minLength": 1},
+                    "source": {"$ref": "#/$defs/id"},
+                    "pointer": {"type": "string", "pattern": "^/"},
+                    "format": {"enum": ["text", "hz", "table", "object"]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "label", "kind", "enabled"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "label": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["tx", "tune", "write"]},
+          "enabled": {"const": false}
+        }
+      }
+    }
+  }
+}

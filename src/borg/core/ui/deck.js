@@ -18,6 +18,10 @@
     gates: { path: "v0/gates", every: 10000, render: renderGates, clear: ["gates"] },
     upstream: { path: "v0/upstream", every: 30000, render: renderUpstream, clear: ["upstream", "assim-summary"] },
     catalog: { path: "v0/deck/modules", every: 30000, render: renderCatalog, clear: ["catalog"] },
+    // RADIO workspace (#275): read-only, stage A. No TX, PTT, tune or write path.
+    radio: { path: "v0/radio", every: 2000, render: renderRadio,
+             clear: ["radio-gates-gates", "radio-k1-k1", "radio-actions-actions"] },
+    workspace: { path: "v0/deck/workspaces/radio", every: 30000, render: renderWorkspace, clear: ["radio-layout"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -141,6 +145,68 @@
     }
   }
 
+  // RADIO: the deck's own fail-safe state. Anything it does not recognise is
+  // UNKNOWN/RX; nothing here ever shows TX as allowed.
+  const UNKNOWN_RX = "UNKNOWN/RX";
+  const RIG_FIELDS = ["frequency", "mode", "passband", "backend"];
+
+  function fmtHz(v) {
+    if (typeof v !== "number" || !isFinite(v)) return "\u2014";
+    return v >= 1000000 ? (v / 1000000).toFixed(6) + " MHz" : String(v) + " Hz";
+  }
+
+  function radioUnknown() {
+    const st = $("radio-rig-state");
+    st.textContent = UNKNOWN_RX;
+    st.className = "stale";
+    for (const f of RIG_FIELDS) $("radio-rig-" + f).textContent = "\u2014";
+    $("radio-rig-ptt").textContent = "unknown";
+    $("radio-rig-authority").textContent = "NONE";
+    clearEl("radio-actions-actions");
+    $("radio-actions-actions").appendChild(row([cell("all actions"), cell("\u2014"), cell("DISABLED", "muted"),
+                        cell("radio view unavailable; read-only workspace", "muted")]));
+  }
+
+  function renderRadio(d) {
+    if (d.contract !== "borg.core.radio-view") throw new Error("unexpected contract");
+    const rig = d.rig || {}, be = d.backend || {};
+    const known = d.display_state === "RX" || d.display_state === "TX (reported)";
+    const ds = known ? d.display_state : UNKNOWN_RX;
+    const st = $("radio-rig-state");
+    st.textContent = ds;
+    st.className = ds === "RX" ? "ok" : "stale";
+    $("radio-rig-frequency").textContent = fmtHz(rig.frequency_hz);
+    $("radio-rig-mode").textContent = text(rig.mode);
+    $("radio-rig-passband").textContent = fmtHz(rig.passband_hz);
+    $("radio-rig-ptt").textContent = rig.ptt === "rx" || rig.ptt === "tx" ? rig.ptt : "unknown";
+    $("radio-rig-backend").textContent = text(be.kind) + ": " + text(be.status) + (be.error ? " (" + be.error + ")" : "");
+    $("radio-rig-authority").textContent = d.tx_authority === false ? "NONE" : "NONE (invalid value ignored)";
+    clearEl("radio-gates-gates");
+    for (const g of d.gates || []) {
+      $("radio-gates-gates").appendChild(row([cell(g.mode), cell(g.purpose),
+        cell(g.open === true ? "OPEN (precondition only)" : "CLOSED", g.open === true ? "stale" : "ok"),
+        cell(g.reason, "muted")]));
+    }
+    clearEl("radio-k1-k1");
+    const k1 = d.k1_image || {}, li = document.createElement("li");
+    li.textContent = (k1.available === true ? "available" : "not available") + ": " + text(k1.reason) +
+      " (" + (k1.issues || []).map((i) => "#" + i).join(", ") + ")";
+    $("radio-k1-k1").appendChild(li);
+    clearEl("radio-actions-actions");
+    for (const a of d.actions || []) {
+      // Always DISABLED: the deck has no action path, whatever the data says.
+      $("radio-actions-actions").appendChild(row([cell(a.label), cell(a.kind),
+        cell(a.enabled === false ? "DISABLED" : "DISABLED (invalid flag ignored)", "muted"), cell(a.reason, "muted")]));
+    }
+  }
+
+  function renderWorkspace(d) {
+    if (d.contract !== "borg.deck-workspace" || d.version !== 1) throw new Error("unsupported descriptor");
+    const panels = ((d.layout || {}).panels || []).map((p) => p.title);
+    $("radio-layout").textContent = "Layout " + d.contract + " " + d.version + ", stage " + text(d.stage) +
+      (d.read_only === true ? ", read-only" : "") + ", panels: " + text(panels);
+  }
+
   // -- feeds --------------------------------------------------------------
   const state = {};
   for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
@@ -150,6 +216,7 @@
     for (const id of f.clear) clearEl(id);
     if (key === "snapshot") setState($("core-state"), "UNKNOWN", "unknown");
     if (key === "gates") setState($("gates-state"), "UNKNOWN", "unknown");
+    if (key === "radio") radioUnknown();
     state[key].shown = false;
   }
 
@@ -207,9 +274,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio"].map((id) => $(id));
   // Fragment per view; the manifest routes (ui/#nodes ...) point here.
-  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog"];
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -235,7 +302,7 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3", "4"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4", "5"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
 
@@ -246,6 +313,7 @@
   window.addEventListener("hashchange", fromHash);
   fromHash();
 
+  radioUnknown(); // fail-safe state until the first radio view arrives
   for (const key of Object.keys(FEEDS)) {
     poll(key);
     setInterval(() => poll(key), FEEDS[key].every);

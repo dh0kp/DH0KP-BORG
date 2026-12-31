@@ -134,7 +134,8 @@ def _js_api():
 
 
 CONTRACTS = {"v0/snapshot": None, "v0/gates": "borg.core.gates-view",
-             "v0/upstream": "borg.core.upstream-view", "v0/deck/modules": "borg.deck-modules"}
+             "v0/upstream": "borg.core.upstream-view", "v0/deck/modules": "borg.deck-modules",
+             "v0/radio": "borg.core.radio-view", "v0/deck/workspaces/radio": "borg.deck-workspace"}
 
 
 class ProxyPrefixTests(_Base):
@@ -186,8 +187,10 @@ class ProxyPrefixTests(_Base):
         root = urljoin(murl, "../../")  # core root, see "relative_to"
         self.assertEqual(root, PREFIX)
         _, _, hashes = _js_api()
-        available = [m for m in d["modules"] if m["state"] == "available"]
-        self.assertEqual(len(available), 3)
+        # Implemented modules: available, or offline (RADIO here: no rig backend in this core).
+        available = [m for m in d["modules"] if m["state"] != "planned"]
+        self.assertEqual(len(available), 4)
+        self.assertEqual({m["id"]: m["state"] for m in available}["radio"], "offline")
         for m in available:
             with self.subTest(module=m["id"]):
                 route = urlsplit(urljoin(root, m["route"]))
@@ -245,7 +248,7 @@ class ManifestContractTests(_Base):
         self.assertEqual(code, 200)
         self.assertEqual(hdr["content-security-policy"], CSP)
         d = json.loads(body)
-        self.assertEqual(d, deck.manifest())
+        self.assertEqual(d, deck.manifest({"radio"}))  # no rig backend in this core
         self.assertEqual((d["contract"], d["version"], d["relative_to"], d["read_only"]),
                          ("borg.deck-modules", 1, "core-root", True))
         ids = [m["id"] for m in d["modules"]]
@@ -276,7 +279,7 @@ class ManifestContractTests(_Base):
         for m, (title, deps, done) in zip(d["modules"], rows):
             with self.subTest(module=m["id"]):
                 self.assertEqual(m["issues"], deps)
-                self.assertEqual(m["state"] == "available", done)
+                self.assertEqual(m["state"] != "planned", done)
 
     def test_unreadable_source_reports_module_offline(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -289,6 +292,7 @@ class ManifestContractTests(_Base):
         self.assertEqual(states["assimilation"], "offline")
         self.assertEqual(states["nodes-system"], "available")
         self.assertEqual(states["release-gates"], "available")
+        self.assertEqual(states["radio"], "offline")  # no rig backend configured
 
     def test_foreign_host_refused(self):
         self.assertEqual(self.get(self.core.address, "/v0/deck/modules")[0], 421)

@@ -4,6 +4,11 @@
 
     PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--port 8740]
     [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
+    [--rigctld-port 4532]
+
+--rigctld-port gives GET /v0/radio (COMMAND DECK RADIO, #275) a read-only
+backend: a rigctld on 127.0.0.1 that is asked only f, m and t. Without it the
+RADIO view shows UNKNOWN/RX.
 
 --node-keys enables authenticated POST /v0/nodes/register and /heartbeat
 (file format in borg.core.auth, mode 0600). Without it nothing changes.
@@ -19,6 +24,7 @@ import time
 
 from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
+from .radio_view import RigReader
 from .registry import Registry
 from .sim import SimulatedNodes, load_manifests
 
@@ -55,6 +61,9 @@ def main(argv=None) -> int:
                     help="persistent replay-counter store (mode 0600); requires --node-keys")
     ap.add_argument("--max-skew", type=float, default=30.0,
                     help="allowed node timestamp deviation in seconds")
+    ap.add_argument("--rigctld-port", type=int, metavar="PORT",
+                    help="read-only rig backend for the RADIO view: rigctld on 127.0.0.1:PORT "
+                    "(only f, m, t are sent)")
     args = ap.parse_args(argv)
     if args.manifests is None and args.node_keys is None:
         ap.error("--manifests is required unless --node-keys is given")
@@ -71,12 +80,16 @@ def main(argv=None) -> int:
         if not counters.persistent:
             print("borg.core: warning: no --node-counters, replay counters reset on restart "
                   "(replay then bounded only by --max-skew)", file=sys.stderr, flush=True)
+    try:
+        rig = RigReader(args.rigctld_port) if args.rigctld_port is not None else None
+    except ValueError as e:
+        ap.error(f"--rigctld-port: {e}")
     lock = threading.Lock()
     reg = Registry(heartbeat_ttl_s=args.ttl)
     manifests = load_manifests(args.manifests) if args.manifests is not None else []
     sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
-                     max_skew_s=args.max_skew).start()
+                     max_skew_s=args.max_skew, rig=rig).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address
