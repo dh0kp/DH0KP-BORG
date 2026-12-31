@@ -200,9 +200,9 @@ def _no_constant(name):
     raise ValueError(f"{name} is not allowed")
 
 
-def _deny(reasons, status=None, limit_w=None) -> dict:
-    return {"ok": False, "reasons": reasons, "limit_w": limit_w, "status": status,
-            "measured": False}
+def _deny(reasons, status=None, limit_w=None, pep_limit_w=None) -> dict:
+    return {"ok": False, "reasons": reasons, "limit_w": limit_w, "pep_limit_w": pep_limit_w,
+            "status": status, "measured": False}
 
 
 def allowed(rating, *, freq_hz, mode, power_w, pep_w=None, duty=None, temp_c=None) -> dict:
@@ -210,7 +210,8 @@ def allowed(rating, *, freq_hz, mode, power_w, pep_w=None, duty=None, temp_c=Non
 
     rating is a Rating from parse()/load(), or a document dict that is parsed first.
     limit_w is the average-power limit after derating, once an entry and the temperature
-    are known; it is None otherwise. ok True never means the module is physically proven:
+    are known; it is None otherwise. pep_limit_w is the PEP limit after the same
+    derating (max_pep_w, or max_w without one), known under the same condition. ok True never means the module is physically proven:
     with status "design" measured is False and a reason says so.
     """
     if isinstance(rating, dict):
@@ -261,14 +262,14 @@ def allowed(rating, *, freq_hz, mode, power_w, pep_w=None, duty=None, temp_c=Non
     elif r is not None and temp_c > r["knee_c"]:
         limit = e["max_w"] - r["w_per_c"] * (temp_c - r["knee_c"])
         if limit <= 0:
-            return _deny([f"derated to nothing at {temp_c} °C"], status, 0.0)
+            return _deny([f"derated to nothing at {temp_c} °C"], status, 0.0, 0.0)
         reasons.append(f"derated to {limit:.3g} W at {temp_c} °C")
     ok = True
+    pep_limit = float(e.get("max_pep_w", e["max_w"])) * limit / e["max_w"]
     if power_w > limit:
         ok = False
         reasons.append(f"power {power_w} W above the limit {limit:.3g} W")
     if pep_w is not None:
-        pep_limit = float(e.get("max_pep_w", e["max_w"])) * limit / e["max_w"]
         if pep_w > pep_limit:
             ok = False
             reasons.append(f"PEP {pep_w} W above the limit {pep_limit:.3g} W")
@@ -283,5 +284,5 @@ def allowed(rating, *, freq_hz, mode, power_w, pep_w=None, duty=None, temp_c=Non
     measured = status == "measured"
     if not measured:
         reasons.append("design rating, not measured: no physical validity")
-    return {"ok": ok, "reasons": reasons, "limit_w": limit, "status": status,
-            "measured": measured and ok}
+    return {"ok": ok, "reasons": reasons, "limit_w": limit, "pep_limit_w": pep_limit,
+            "status": status, "measured": measured and ok}
