@@ -34,6 +34,11 @@
     spectrum: { path: "v0/spectrum", every: 5000, render: renderSpectrum, clear: ["spectrum-actions-actions"] },
     spectrumws: { path: "v0/deck/workspaces/spectrum", every: 30000, render: renderSpectrumWorkspace,
                   clear: ["spectrum-layout"] },
+    // ACADEMY workspace (#52): read-only, stage A, simulation only. No session or record path.
+    academy: { path: "v0/academy", every: 30000, render: renderAcademy,
+               clear: ["academy-scenarios-scenarios", "academy-actions-actions"] },
+    academyws: { path: "v0/deck/workspaces/academy", every: 30000, render: renderAcademyWorkspace,
+                 clear: ["academy-layout"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -315,6 +320,7 @@
   function renderWorkspace(d) { $("radio-layout").textContent = layoutLine(d); }
   function renderLogWorkspace(d) { $("log-layout").textContent = layoutLine(d); }
   function renderSpectrumWorkspace(d) { $("spectrum-layout").textContent = layoutLine(d); }
+  function renderAcademyWorkspace(d) { $("academy-layout").textContent = layoutLine(d); }
 
   // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
   // with every value removed; actions are always listed as DISABLED.
@@ -440,6 +446,58 @@
     }
   }
 
+  // ACADEMY: only an available view of the known contract whose source is
+  // "simulation" is shown; anything else is UNAVAILABLE/RX with every value removed.
+  const ACADEMY_FIELDS = ["source", "backend", "contract", "files", "invalid"];
+
+  function academyUnavailable(reason) {
+    const st = $("academy-status-state");
+    st.textContent = UNAVAILABLE_RX;
+    st.className = "stale";
+    for (const f of ACADEMY_FIELDS) $("academy-status-" + f).textContent = "\u2014";
+    if (reason) $("academy-status-backend").textContent = reason;
+    clearEl("academy-scenarios-scenarios");
+    clearEl("academy-actions-actions");
+    $("academy-actions-actions").appendChild(row([cell("all actions"), cell("write"), cell("DISABLED", "muted"),
+                        cell("academy view unavailable; read-only workspace", "muted")]));
+  }
+
+  function demoText(dm) {
+    if (!dm || dm.available !== true) return text(dm && dm.reason ? dm.reason : "no demo run");
+    return "SIMULATION: " + text(dm.earned) + " / " + text(dm.total) + " points, score " + text(dm.score) +
+      (dm.passed === true ? ", passed" : ", not passed") + " (not recorded)";
+  }
+
+  function renderAcademy(d) {
+    if (d.contract !== "borg.core.academy-view") throw new Error("unexpected contract");
+    const be = d.backend || {};
+    const beText = text(be.kind) + ": " + text(be.status) + (be.error ? " (" + be.error + ")" : "");
+    if (d.available !== true || d.source !== "simulation") {
+      academyUnavailable(beText);
+      return;
+    }
+    const st = $("academy-status-state");
+    st.textContent = "SIMULATION (not live)";
+    st.className = "stale";
+    $("academy-status-source").textContent = "simulation";
+    $("academy-status-backend").textContent = beText;
+    $("academy-status-contract").textContent = text(d.scenario_contract);
+    $("academy-status-files").textContent = text(d.files);
+    $("academy-status-invalid").textContent = text(d.invalid);
+    clearEl("academy-scenarios-scenarios");
+    for (const s of d.scenarios || []) {
+      $("academy-scenarios-scenarios").appendChild(row([cell(s.id, "mono"), cell(s.title), cell(s.emission),
+        cell(text(s.steps) + " (" + text(s.trainee_steps) + ")"), cell(s.max_points), cell(s.trains),
+        cell(demoText(s.demo), "muted")]));
+    }
+    clearEl("academy-actions-actions");
+    for (const a of d.actions || []) {
+      // Always DISABLED: the deck has no session or record path, whatever the data says.
+      $("academy-actions-actions").appendChild(row([cell(a.label), cell(a.kind),
+        cell(a.enabled === false ? "DISABLED" : "DISABLED (invalid flag ignored)", "muted"), cell(a.reason, "muted")]));
+    }
+  }
+
   // -- feeds --------------------------------------------------------------
   const state = {};
   for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
@@ -452,6 +510,7 @@
     if (key === "radio") radioUnknown();
     if (key === "log") logUnavailable(null);
     if (key === "spectrum") spectrumUnavailable(null);
+    if (key === "academy") academyUnavailable(null);
     if (key === "catalog") {
       badges = [];
       $("overview").appendChild(row([cell("catalog"), cell("STALE / DISCONNECTED", "stale"),
@@ -515,9 +574,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log", "tab-spectrum"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log", "tab-spectrum", "tab-academy"].map((id) => $(id));
   // Fragment per view; the manifest routes (ui/#nodes ...) point here.
-  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log", "#spectrum"];
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log", "#spectrum", "#academy"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -543,7 +602,7 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3", "4", "5", "6", "7"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4", "5", "6", "7", "8"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
 
@@ -557,6 +616,7 @@
   radioUnknown(); // fail-safe state until the first radio view arrives
   logUnavailable(null); // and until the first log view arrives
   spectrumUnavailable(null); // and until the first spectrum view arrives
+  academyUnavailable(null); // and until the first academy view arrives
   for (const key of Object.keys(FEEDS)) {
     poll(key);
     setInterval(() => poll(key), FEEDS[key].every);

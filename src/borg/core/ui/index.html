@@ -29,7 +29,7 @@
     <span id="rxmon-state" class="state unknown">waiting for catalog</span></p>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
-<nav class="tabs" role="tablist" aria-label="Views (keys 1-7)">
+<nav class="tabs" role="tablist" aria-label="Views (keys 1-8)">
   <button type="button" role="tab" id="tab-nodes" aria-controls="view-nodes" aria-selected="true"><kbd>1</kbd> NODES / SYSTEM</button>
   <button type="button" role="tab" id="tab-gates" aria-controls="view-gates" aria-selected="false" tabindex="-1"><kbd>2</kbd> RELEASE GATES</button>
   <button type="button" role="tab" id="tab-assim" aria-controls="view-assim" aria-selected="false" tabindex="-1"><kbd>3</kbd> ASSIMILATION</button>
@@ -37,6 +37,7 @@
   <button type="button" role="tab" id="tab-radio" aria-controls="view-radio" aria-selected="false" tabindex="-1"><kbd>5</kbd> RADIO</button>
   <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1"><kbd>6</kbd> LOG</button>
   <button type="button" role="tab" id="tab-spectrum" aria-controls="view-spectrum" aria-selected="false" tabindex="-1"><kbd>7</kbd> SPECTRUM</button>
+  <button type="button" role="tab" id="tab-academy" aria-controls="view-academy" aria-selected="false" tabindex="-1"><kbd>8</kbd> ACADEMY</button>
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
@@ -204,6 +205,40 @@
         <tbody id="spectrum-actions-actions"></tbody></table>
     </div>
     <p class="note">Stage A, read-only: no tune, record or TX control. The peak is information only, not a tune target.</p>
+  </section>
+  <!-- ACADEMY workspace (#52, #49), stage A, read-only. Layout: v0/deck/workspaces/academy
+       (borg.deck-workspace 1); element id = panel id + "-" + field id. No controls: no
+       session, supervisor or record path; actions are listed as text. Simulation only. -->
+  <section id="view-academy" role="tabpanel" aria-labelledby="tab-academy" tabindex="0" hidden>
+    <p class="feed" id="feed-academy">v0/academy: waiting</p>
+    <p class="feed" id="feed-academyws">v0/deck/workspaces/academy: waiting</p>
+    <p class="summary" id="academy-layout"></p>
+    <div id="academy-status">
+      <h2>Scenario directory</h2>
+      <table><tbody>
+        <tr><th scope="row">State</th><td id="academy-status-state" class="stale">UNAVAILABLE/RX</td></tr>
+        <tr><th scope="row">Source kind</th><td id="academy-status-source">&mdash;</td></tr>
+        <tr><th scope="row">Backend</th><td id="academy-status-backend">&mdash;</td></tr>
+        <tr><th scope="row">Scenario format</th><td id="academy-status-contract">&mdash;</td></tr>
+        <tr><th scope="row">Files</th><td id="academy-status-files">&mdash;</td></tr>
+        <tr><th scope="row">Invalid (not shown)</th><td id="academy-status-invalid">&mdash;</td></tr>
+      </tbody></table>
+      <p class="note">SIMULATION: synthetic training scenarios (contracts/academy-scenarios/) against a simulated rig and logbook in memory. Nothing is recorded or transmitted. UNAVAILABLE/RX: the scenario directory cannot be read; the station default stays RX.</p>
+    </div>
+    <div id="academy-scenarios">
+      <h2>Scenarios and demo runs (simulation)</h2>
+      <table><thead><tr><th scope="col">Scenario</th><th scope="col">Title</th><th scope="col">Mode (emission)</th>
+        <th scope="col">Steps (trainee)</th><th scope="col">Max points</th><th scope="col">Trains</th>
+        <th scope="col">Demo run</th></tr></thead>
+        <tbody id="academy-scenarios-scenarios"></tbody></table>
+      <p class="note">A demo run replays reference actions in memory and is not a trainee result. The scenario format has no reference actions, so the shipped scenarios show "no demo run".</p>
+    </div>
+    <div id="academy-actions">
+      <h2>Actions (all disabled)</h2>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="academy-actions-actions"></tbody></table>
+    </div>
+    <p class="note">Stage A, read-only: no trainee session, supervisor or record control. Sessions need a login (#51); the supervisor console is open (#52).</p>
   </section>
 </main>
 </body>

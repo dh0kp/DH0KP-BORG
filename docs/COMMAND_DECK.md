@@ -21,8 +21,9 @@ It needs no npm, no build step, no external fonts and no CDN.
 | RADIO (`5`) | `GET /v0/radio` every 2 s, `GET /v0/deck/workspaces/radio` every 30 s | rig state as reported (frequency, mode, passband, PTT, backend), the `hf-tx` gates, K1 clone-image info and every action, disabled with its reason. Stage A only, see [RADIO workspace](#radio-workspace-275-stage-a-only). |
 | LOG (`6`) | `GET /v0/log` every 10 s, `GET /v0/deck/workspaces/log` every 30 s | the latest logbook entries (#31) with DXCC hint and mismatch flag, counts per band, mode, kind and DXCC check, and every action, disabled with its reason. Stage A only, see [LOG workspace](#log-workspace-275-stage-a-only). |
 | SPECTRUM (`7`) | `GET /v0/spectrum` every 5 s, `GET /v0/deck/workspaces/spectrum` every 30 s | one power spectrum of a **simulation** source (synthetic tones or a recorded IQ file) as a static SVG trace, with centre, span, bin width, time and peak, and every action, disabled with its reason. Stage A only, see [SPECTRUM workspace](#spectrum-workspace-275-stage-a-only). |
+| ACADEMY (`8`) | `GET /v0/academy` every 30 s, `GET /v0/deck/workspaces/academy` every 30 s | the shipped training scenarios (#52) with emission, step counts, maximum points, what each trains and its demo run, the number of invalid files, and every action, disabled with its reason. All **simulation**. Stage A only, see [ACADEMY workspace](#academy-workspace-52-stage-a-only). |
 
-A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`, `ui/#log`, `ui/#spectrum`.
+A view can also be opened by its fragment: `ui/#nodes`, `ui/#gates`, `ui/#assimilation`, `ui/#catalog`, `ui/#radio`, `ui/#log`, `ui/#spectrum`, `ui/#academy`.
 
 The header always shows:
 - the **RX Monitor** link (a separate application, see [RX Monitor link](#rx-monitor-link---rx-monitor-url)) or "not configured"
@@ -45,7 +46,8 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /v0/radio` | `borg.core.radio-view` 0.1, the RADIO view (#275, see below). |
 | `GET /v0/log?limit=&offset=` | `borg.core.log-view` 0.1, the LOG view (#275, see below). |
 | `GET /v0/spectrum` | `borg.core.spectrum-view` 0.1, the SPECTRUM view (#275, see below). Any query parameter gives 400. |
-| `GET /v0/deck/workspaces/radio`, `GET /v0/deck/workspaces/log`, `GET /v0/deck/workspaces/spectrum` | `borg.deck-workspace` version 1, the RADIO, LOG and SPECTRUM workspace descriptors (#275). Every other id gives 404. |
+| `GET /v0/academy` | `borg.core.academy-view` 0.1, the ACADEMY view (#52, see below). Any query parameter gives 400. |
+| `GET /v0/deck/workspaces/radio`, `GET /v0/deck/workspaces/log`, `GET /v0/deck/workspaces/spectrum`, `GET /v0/deck/workspaces/academy` | `borg.deck-workspace` version 1, the RADIO, LOG, SPECTRUM (#275) and ACADEMY (#52) workspace descriptors. Every other id gives 404. |
 | `GET /ui/`, `/ui/index.html`, `/ui/deck.css`, `/ui/deck.js` | The prototype files. Every other `/ui…` path gives 404, also `/ui` without the slash. |
 
 ### Module manifest `GET /v0/deck/modules`
@@ -122,7 +124,7 @@ The catalog answers one question for the operator: what does each part of BORG r
 | RX Monitor (#20, #6, #23) | `external` | `tools/rx_monitor.py`, docs/AUDIO.md, the link | `--rx-monitor-url` when not given |
 | K1 clone (#6, #207, #252) | `tool` | RX Monitor clone panel, `tools/radio_image.py`, docs/UPSTREAM.md, docs/radio/CLONE_TRACE.md | bench evidence on the real radio; `missing` also names the image list of the RADIO view: `--radio-images DIR` not configured, the directory cannot be read, or how many images RADIO lists. The status stays `tool` |
 | Logbook CLI (#31) | `tool` | `python3 -m borg.logbook`, docs/LOGBOOK.md; data in LOG | none |
-| Academy scenarios (#52) | `simulation` | docs/ACADEMY.md | a supervisor view in the deck |
+| Academy scenarios (#52) | `simulation` | ACADEMY (`ui/#academy`), docs/ACADEMY.md | a supervisor console (#52) and trainee sessions with a login (#51); `missing` also names the ACADEMY view: how many scenarios it lists and how many files are invalid, or that the scenario directory cannot be read. The status stays `simulation` |
 | RF meter design (#191) | `planned` | docs/RF_METER_DESIGN.md, docs/RF_METER.md | hardware; stage B/C measurements |
 | Node profiles (#276) | `tool` | `tools/check_node_profile.py`, docs/NODE_PROFILES.md | firmware and an MQTT broker; bench wiring |
 | Identity (#51) | `simulation` | docs/IDENTITY.md | wiring into the core and a deck login |
@@ -151,13 +153,13 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 - **Strip the prefix** and forward to the core root. The deck page is `<prefix>/ui/` (with the slash); `<prefix>/ui` gives 404.
 - **Set the `Host` header to the core's loopback address**, i.e. `127.0.0.1:<core port>` (or `127.0.0.1`, `localhost`, `[::1]`, optionally with the core's port). A proxy that passes the portal's original `Host` through gets 421 for every path (tested). Proxies differ in their default here, so check this setting explicitly.
 - **The RX Monitor is not a deck route:** the deck only links to the address given with `--rx-monitor-url`; the portal publishes the RX Monitor as its own entry, never through the deck prefix.
-- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio`, `v0/log`, `v0/deck/workspaces/log`, `v0/spectrum`, `v0/deck/workspaces/spectrum` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
+- **Forward only the deck routes,** all GET: `ui/`, `ui/index.html`, `ui/deck.css`, `ui/deck.js`, `health`, `v0/snapshot`, `v0/gates`, `v0/upstream`, `v0/deck/modules`, `v0/radio`, `v0/deck/workspaces/radio`, `v0/log`, `v0/deck/workspaces/log`, `v0/spectrum`, `v0/deck/workspaces/spectrum`, `v0/academy`, `v0/deck/workspaces/academy` (and `v0/capabilities` if wanted). Do not forward `v0/nodes/*`: those are node endpoints, not portal routes. The portal is no universal proxy or admin interface.
 - **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
 - **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
 
 **Host check and proxy.** The core's Host check is not relaxed and has no switch. With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
 
-**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`, `log`, `deck/workspaces/log`, `spectrum`, `deck/workspaces/spectrum`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
+**Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`, `log`, `deck/workspaces/log`, `spectrum`, `deck/workspaces/spectrum`, `academy`, `deck/workspaces/academy`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
 
 ## Security rules
 - **Whitelist only:** exactly four URL paths map to three fixed files in the package directory. No part of the URL ever becomes a file-system path, so `/ui/../http.py`, `/ui/%2e%2e/…` and similar paths give 404 (tested).
@@ -171,8 +173,8 @@ The deck can be one entry of a shared local portal, for example at `https://<por
   - a non-loopback `Host` header gives 421 (DNS rebinding), also for `/ui/`
   - only GET is allowed, every other method gives 405
   - registry responses are built under the lock and sent after it
-- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the seven view tabs; its only links are the skip link and the RX Monitor link (an external address from the manifest, not a control). RADIO, LOG and SPECTRUM list their actions as text, never as controls.
-- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the ten endpoints, with GET, and only through the relative `API_BASE`.
+- **No controls that trigger anything:** the page has no PTT, rotor, tuner, gate or flash controls, and no forms. Its only buttons are the eight view tabs; its only links are the skip link and the RX Monitor link (an external address from the manifest, not a control). RADIO, LOG, SPECTRUM and ACADEMY list their actions as text, never as controls.
+- **Data is inserted via `textContent`/DOM only.** Tests check that `deck.js` has no `innerHTML`, `eval`, `new Function`, `document.write` or URLs to other hosts, and that it only fetches the twelve endpoints, with GET, and only through the relative `API_BASE`.
 - **Stale data is withheld:** a failed fetch (error, HTTP status or 4 s timeout) shows `DISCONNECTED` with the time of the last success. A feed without a success for 3 intervals shows `STALE`. In both cases its values are removed, so old values are never shown as current.
 
 ## Accessibility and visual identity
@@ -182,7 +184,7 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 - **Keyboard:**
   - Skip link to the content
   - Tab order: header, then tabs, then the active panel
-  - `1` to `7` switch views
+  - `1` to `8` switch views
   - Arrow keys, Home and End move within the tab list
   - visible 2 px amber focus ring
 - **Contrast** (computed WCAG ratios; AA needs ≥ 4.5:1 for text and ≥ 3:1 for the focus ring):
@@ -284,6 +286,29 @@ Third slice of #275: a **read-only** SPECTRUM view, one power spectrum per poll.
 
 **Stage A only (ADR-0016):** tested with synthetic tones and temporary IQ files on 127.0.0.1. Nothing here comes from a receiver or SDR, and nothing here is a measurement.
 
+## ACADEMY workspace (#52, stage A only)
+A **read-only** ACADEMY view of the training scenarios of BORG ACADEMY (#52, [docs/ACADEMY.md](ACADEMY.md)). Before this view the scenarios appeared only as the `academy-scenarios` function in the catalog ("Visibility First", #49).
+
+**Source.** The scenario files shipped in the repository, `contracts/academy-scenarios/*.v1.json` (`borg.academy.scenario` v1). `CoreServer(academy_dir=...)` can point to another directory (tests); there is no command-line option. Every file is loaded with the existing loader `borg.academy.scenario.load` (strict JSON, at most 256 KiB, TX/PTT refusal first, then validation). Only regular files are read, no symlinks; at most 100 files.
+
+**What it shows** (`GET /v0/academy`, `borg.core.academy-view` 0.1):
+- `scenarios`: per valid scenario `id`, `title`, `emission` (the mode: `voice` or `cw`), `steps` (all steps), `trainee_steps` (steps that expect a trainee action), `max_points` (the sum of their points, the `total` of a run), `trains` (what the trainee steps practise: tune the simulated rig, set the mode, switch the simulated PTT, call/identify/report, write the log entry, and the DXCC check from the synthetic prefix table where a log step asks for it), `supervised` and `demo`.
+- `files` and `invalid`: how many `*.v1.json` files the directory has and how many of them do not load (parse error, invalid, refused for naming real TX/PTT hardware, a repeated id, no regular file). Invalid files are counted, **not shown**, and their errors are not shown either.
+- `demo`: a demo run replays **reference actions** with `scenario.run()` in memory against the simulated rig and logbook and shows `earned`, `total`, `score` and `passed`. The scenario format v1 has **no reference or example actions**, so every shipped scenario shows `available: false` with "no demo run". `academy_view.view()` takes reference actions per scenario id from its caller (`demos`); the core passes none, the tests use it to check that demo scores are deterministic. Invalid or refused reference actions give "no demo run" too. A demo run is not a trainee result.
+- `source: "simulation"` on the view, every scenario and every demo run; `recorded: false` and `transmitted: false`: `scenario.record` is never called, nothing is written to a progress file or the logbook, no rig is controlled.
+- `actions`: `start-session` and `supervise` (kind `write`), each `enabled: false` with its reason: trainee sessions need a login and a role (#51), the supervisor console is still open (#52).
+- `read_only: true` and `tx_authority: false`, always; `available`, `display_state` (`SIMULATION` or `UNAVAILABLE/RX`), `backend` `{kind, status, error}` with a short fixed reason or the exception type only, never a path; `scenario_contract` (`borg.academy.scenario/v1`).
+
+**Fail safe:** a missing directory, a file in its place, a directory that cannot be read, more than 100 scenario files or any other error give `available: false`, `display_state` `UNAVAILABLE/RX`, `source` `none` and no scenarios. The page shows `UNAVAILABLE/RX` before the first answer, on every failed or stale fetch and for any view whose `source` is not `simulation`; a valid view is labelled `SIMULATION (not live)`.
+
+**Catalog:** the `academy-scenarios` function keeps `status` `simulation` and gets a `view` pointer `ui/#academy`; its `missing` names the supervisor console and the login and what the ACADEMY view lists (or that the directory cannot be read). ACADEMY is no module of the #49 roadmap below, so the function's `view` field stays `null`.
+
+**No write path:** the page has no session, supervisor or record control. The core answers every method except GET with 405, also on `/v0/academy` and `/v0/deck/workspaces/academy`. Tests check the served HTML, JS and CSS for POST, PUT, PATCH and DELETE, that the only academy paths are `v0/academy` and its descriptor, and that the ACADEMY view has no button, input, form or event attribute.
+
+**Workspace descriptor:** `GET /v0/deck/workspaces/academy` (`borg.deck-workspace` version 1), panels `academy-status`, `academy-scenarios` and `academy-actions`, `fail_safe` `{display_state: "UNAVAILABLE/RX", tx_authority: false}`. As for the other workspaces, every element id is the panel id, a hyphen and the field id (tested).
+
+**Stage A only (ADR-0016):** tested with the shipped synthetic scenarios and temporary copies on 127.0.0.1. Nothing here is a training result, a QSO or a TX permission.
+
 ## Start (development, foreground)
 ```sh
 PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--rigctld-port 4532] [--radio-images DIR] [--logbook PATH] \
@@ -296,7 +321,7 @@ Stop it with Ctrl-C. `--rigctld-port`, `--radio-images`, `--logbook`, `--rx-moni
 
 ## Limits
 - **Not a final stack:**
-  - no docking, layouts or presets yet; RADIO, LOG and SPECTRUM are the only workspaces with a descriptor
+  - no docking, layouts or presets yet; RADIO, LOG, SPECTRUM and ACADEMY are the only workspaces with a descriptor
   - polling instead of WebSocket
   - no timestamps from the source; the client uses the time of the fetch
 - **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.

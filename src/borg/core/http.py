@@ -22,6 +22,12 @@ GET /v0/spectrum       -> SPECTRUM view (borg.core.spectrum-view 0.1, #275): one
                           spectrum (<= 4096 bins) of the optional simulation source
                           (synthetic or recorded IQ file), source "simulation"; no
                           source or an error -> available false, UNAVAILABLE/RX
+GET /v0/deck/workspaces/academy -> ACADEMY workspace descriptor (borg.deck-workspace 1, #52)
+GET /v0/academy        -> ACADEMY view (borg.core.academy-view 0.1, #52): the shipped
+                          training scenarios (contracts/academy-scenarios/), invalid
+                          ones counted, not shown; demo run per scenario only with
+                          reference actions (the format has none); source "simulation",
+                          nothing recorded; unreadable directory -> available false
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
@@ -57,7 +63,7 @@ from urllib.parse import parse_qs, urlsplit
 from borg import release_gates, upstream
 from borg.manifest import validate
 
-from . import deck, log_view, radio_view, spectrum_view
+from . import academy_view, deck, log_view, radio_view, spectrum_view
 from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
 from .registry import Health, Registry, RegistryError
 
@@ -159,6 +165,11 @@ class _Handler(BaseHTTPRequestHandler):
             if q:
                 return 400, {"error": f"unknown query: {', '.join(sorted(q))}"}
             return 200, spectrum_view.view(self.server.spectrum)
+        if url.path == "/v0/academy":
+            # Repository scenario files, replayed in memory only; fail safe to unavailable.
+            if q:
+                return 400, {"error": f"unknown query: {', '.join(sorted(q))}"}
+            return 200, academy_view.view(self.server.academy_dir)
         reg: Registry = self.server.registry
         with self.server.lock:
             now = self.server.clock()
@@ -209,7 +220,8 @@ class _Handler(BaseHTTPRequestHandler):
             "log": deck.log_observation(log),
             "spectrum-dsp": deck.spectrum_observation(spectrum),
         }
-        return deck.manifest(offline, observations, srv.rx_monitor_url, radio["k1_image"])
+        return deck.manifest(offline, observations, srv.rx_monitor_url, radio["k1_image"],
+                             academy_view.view(srv.academy_dir))
 
     def do_GET(self):  # noqa: N802
         if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
@@ -403,6 +415,10 @@ class CoreServer:
     None) is the simulation source of GET /v0/spectrum; without it the
     SPECTRUM view reports available false.
 
+    `academy_dir` (default: the shipped contracts/academy-scenarios/) is the
+    scenario directory of GET /v0/academy; when it cannot be read the ACADEMY
+    view reports available false.
+
     `rx_monitor_url` (an http or https URL without credentials, checked with
     borg.core.deck.check_link_url) is the RX Monitor link of the module
     manifest; the core never requests it."""
@@ -414,7 +430,7 @@ class CoreServer:
                  keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
                  wall_clock=time.time, max_skew_s: float = 30.0, rig=None,
                  logbook=None, spectrum=None, rx_monitor_url: str | None = None,
-                 radio_images=None):
+                 radio_images=None, academy_dir=academy_view.scenario.SCENARIO_DIR):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -432,6 +448,7 @@ class CoreServer:
         self.httpd.radio_images = radio_images
         self.httpd.logbook = logbook
         self.httpd.spectrum = spectrum
+        self.httpd.academy_dir = academy_dir
         self.httpd.rx_monitor_url = rx_url
         self.httpd.node_modules = set()  # module ids registered by authenticated nodes
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,

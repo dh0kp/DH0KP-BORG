@@ -138,7 +138,9 @@ CONTRACTS = {"v0/snapshot": None, "v0/gates": "borg.core.gates-view",
              "v0/radio": "borg.core.radio-view", "v0/deck/workspaces/radio": "borg.deck-workspace",
              "v0/log": "borg.core.log-view", "v0/deck/workspaces/log": "borg.deck-workspace",
              "v0/spectrum": "borg.core.spectrum-view",
-             "v0/deck/workspaces/spectrum": "borg.deck-workspace"}
+             "v0/deck/workspaces/spectrum": "borg.deck-workspace",
+             "v0/academy": "borg.core.academy-view",
+             "v0/deck/workspaces/academy": "borg.deck-workspace"}
 
 
 class ProxyPrefixTests(_Base):
