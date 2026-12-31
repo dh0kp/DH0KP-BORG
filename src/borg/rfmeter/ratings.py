@@ -249,13 +249,13 @@ def allowed(rating, *, freq_hz, mode, power_w, pep_w=None, duty=None, temp_c=Non
     e = hits[0]                                  # check() rules out overlaps
     t, d, r = e["temp_c"], e["duty"], e.get("derating")
     limit = float(e["max_w"])
-    if temp_c is None:
+    if temp_c is None:                           # deny by default: the range is part of the rating
         if r is not None:
             return _deny(["temperature required: the rating derates above "
                           f"{r['knee_c']} °C"], status)
-        reasons.append(f"temperature not given; the rating holds only from {t['min']} "
-                       f"to {t['max']} °C")
-    elif not t["min"] <= temp_c <= t["max"]:
+        return _deny([f"temperature required: the rating holds only from {t['min']} "
+                      f"to {t['max']} °C"], status)
+    if not t["min"] <= temp_c <= t["max"]:
         return _deny([f"temperature {temp_c} °C outside the rated {t['min']} to {t['max']} °C"],
                      status)
     elif r is not None and temp_c > r["knee_c"]:

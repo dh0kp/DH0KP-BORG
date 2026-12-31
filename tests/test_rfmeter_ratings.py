@@ -166,10 +166,10 @@ class AllowedTests(unittest.TestCase):
         a = ask(d, temp_c=40, power_w=0)
         self.assertEqual((a["ok"], a["limit_w"]), (False, 0.0))
 
-    def test_missing_temperature_without_derating_is_warned(self):
+    def test_missing_temperature_is_denied(self):
         a = ask(doc(), temp_c=None)
-        self.assertTrue(a["ok"])
-        self.assertTrue(any("temperature not given" in x for x in a["reasons"]))
+        self.assertFalse(a["ok"])
+        self.assertIn("temperature required", a["reasons"][0])
 
     def test_duty(self):
         d = doc(); d["entries"][0]["duty"] = {"max": 0.5, "period_s": 600}

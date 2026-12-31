@@ -69,7 +69,7 @@ Entries that overlap in frequency and share a mode are rejected, so a lookup nev
 - no duty cycle where `duty.max` is below 1;
 - power, PEP or duty above the limit.
 
-Without a derating, a missing temperature is allowed with a warning reason. With a `design` rating, `ok` can be true, but `measured` is false and a reason says the rating is not measured. `measured` is true only for an allowed request against a `measured` rating. No result is a physical acceptance: the module checks form and arithmetic, not the hardware.
+A missing temperature is always denied, with or without a derating. With a `design` rating, `ok` can be true, but `measured` is false and a reason says the rating is not measured. `measured` is true only for an allowed request against a `measured` rating. No result is a physical acceptance: the module checks form and arithmetic, not the hardware.
 
 ## Limits
 - The band covers the coupler directivity only. The power uncertainty of the calibration (#191 target ±10 %) is not modelled; the calibration record has no field for it yet, so `valid` means "within the directivity tolerance", not "within the full error budget".
