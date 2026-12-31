@@ -686,6 +686,197 @@ class UploadUnchanged(unittest.TestCase):
         self.assertFalse(any(d[:1] == b"X" for d, _ in r.writes))
         self.assertEqual(r.written, [])
 
+class MonitorUpload(unittest.TestCase):
+    """#6: /radio/upload and /radio/images in a real rx_monitor handler with a simulated radio."""
+
+    def setUp(self):
+        import importlib.util
+        import tempfile
+        import threading
+        spec = importlib.util.spec_from_file_location("rx_monitor_upload", ROOT / "tools" / "rx_monitor.py")
+        self.M = M = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(M)
+        from borg import radio_tx as T
+        saved = (radio_clone.WRITE_PAUSE_S, radio_clone.BLOCK_PAUSE_S, radio_clone.upload_unchanged,
+                 radio_clone.download)
+        up, down = radio_clone.upload_unchanged, radio_clone.download
+        radio_clone.WRITE_PAUSE_S = radio_clone.BLOCK_PAUSE_S = 0
+        radio_clone.upload_unchanged = lambda link, image, **kw: up(link, image, **kw | {"settle": 0, "retry_s": 0})
+        radio_clone.download = lambda link, **kw: down(link, **kw | {"settle": 0, "retry_s": 0})
+
+        def restore():
+            (radio_clone.WRITE_PAUSE_S, radio_clone.BLOCK_PAUSE_S, radio_clone.upload_unchanged,
+             radio_clone.download) = saved
+        self.addCleanup(restore)
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dir = pathlib.Path(t.name) / "imgs"
+        saved_dir, M.IMAGE_DIR, M.VERIFY_PAUSE_S = M.IMAGE_DIR, self.dir, 0
+        self.addCleanup(setattr, M, "IMAGE_DIR", saved_dir)
+
+        class Finder:
+            def __init__(self):
+                self.lines = []
+
+            def note(self, t):
+                self.lines.append(t)
+
+            def log_lines(self):
+                return list(self.lines)
+
+        class PttLink:
+            def send(self, line):
+                pass
+
+        class SessionRadio(WritingRadio):
+            def clone_on(self):                       # each clone session starts with a new handshake
+                super().clone_on()
+                self.stage, self.blocks = "idle", 0
+
+        self.radio = r = SessionRadio()
+        r.mem[0x1FC0 + 15] = 0x00                      # no dropped byte: aux read in 0x40 blocks
+        r.finder = Finder()
+        self.tx = T.Transmitter(PttLink(), lambda: None)
+        self.ports = {}
+        for clone in (False, True):
+            srv = M.ThreadingHTTPServer(("127.0.0.1", 0), M.handler(M.Hub(M.TestTone()), self.tx, link=r,
+                                                                      clone=clone))
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            self.ports[clone] = srv.server_address[1]
+        # a saved image under an older name, so the verify image saved later never collides with it
+        img = _image_of(r)
+        import hashlib
+        self.dir.mkdir(mode=0o700)
+        self.name = "20261231T100000Z-" + hashlib.sha256(img).hexdigest()[:8] + ".img"
+        (self.dir / self.name).write_bytes(img)
+        self.image = img
+
+    def _req(self, method, path, clone=True):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.ports[clone], timeout=10)
+        c.request(method, path, body=b"", headers={"X-BORG-TX": "1"})
+        r = c.getresponse()
+        body = r.read()
+        c.close()
+        return r.status, body
+
+    def _upload(self, name, clone=True):
+        return self._req("POST", f"/radio/upload?press=1&file={name}", clone)
+
+    def test_needs_the_clone_release(self):
+        self.assertEqual(self._upload(self.name, clone=False)[0], 403)
+        self.assertEqual(self._req("GET", "/radio/images", clone=False)[0], 403)
+        self.assertEqual((self.radio.writes, self.radio.state), ([], []))
+
+    def test_busy_while_transmitting_or_cloning(self):
+        self.tx.mode = "voice"
+        self.assertEqual(self._upload(self.name)[0], 409)
+        self.tx.mode = None
+        self.assertTrue(self.M._clone_lock.acquire(blocking=False))
+        try:
+            self.assertEqual(self._upload(self.name)[0], 409)
+        finally:
+            self.M._clone_lock.release()
+        self.assertEqual((self.radio.writes, self.radio.state), ([], []))
+
+    def test_bad_names_symlinks_and_sizes_are_refused(self):
+        import os
+        sha8 = self.name[17:25]
+        (self.dir / f"20261231T100001Z-{sha8}.img").write_bytes(self.image[:-1])           # wrong size
+        (self.dir / f"20261231T100002Z-{sha8}.img").write_bytes(self.image + b"\x00")
+        os.symlink(self.dir / self.name, self.dir / f"20261231T100003Z-{sha8}.img")         # symlink
+        (self.dir / "20261231T100004Z-00000000.img").write_bytes(self.image)               # sha8 mismatch
+        outside = self.dir.parent / self.name
+        outside.write_bytes(self.image)
+        for name in ("", "x.img", self.name[:-4], self.name + ".json", "../" + self.name,
+                     "..%2F" + self.name, "imgs/" + self.name, "/" + self.name, self.name.upper(),
+                     f"20261231T100001Z-{sha8}.img", f"20261231T100002Z-{sha8}.img",
+                     f"20261231T100003Z-{sha8}.img", "20261231T100004Z-00000000.img",
+                     "20261231T100009Z-12345678.img"):
+            with self.subTest(name=name):
+                self.assertEqual(self._upload(name)[0], 400)
+        self.assertEqual((self.radio.writes, self.radio.state), ([], []))
+
+    def test_symlinked_image_directory_is_refused(self):
+        import os
+        link = self.dir.parent / "linked"
+        os.symlink(self.dir, link)
+        self.M.IMAGE_DIR = link
+        self.assertEqual(self._upload(self.name)[0], 400)
+        self.assertEqual(self.radio.state, [])
+
+    def test_unchanged_image_is_written_and_verified(self):
+        before = bytes(self.radio.mem)
+        status, body = self._upload(self.name)
+        self.assertEqual(status, 200, body)
+        res = json.loads(body)
+        self.assertEqual(res["written_blocks"], (0xCF0 + 0xF0 + 0xA00) // 0x10)
+        self.assertTrue(res["ok"] and res["verify_ok"])
+        self.assertIsNone(res["error"])
+        self.assertEqual(res["sha256"], res["verify_sha256"])
+        self.assertEqual(res["file"], self.name)
+        self.assertEqual((self.dir / res["verify_file"]).read_bytes(), self.image)
+        self.assertNotIn("image", res)
+        self.assertEqual(bytes(self.radio.mem), before)
+        self.assertEqual(self.radio.state, ["on", "off", "on", "off"])          # upload, then verify
+        notes = [x for x in self.radio.finder.lines if x.startswith("HOST CLONE Upload ")]
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(json.loads(notes[0][len("HOST CLONE Upload "):]), res)
+
+    def test_a_differing_radio_is_not_written(self):
+        self.radio.mem[0x0F00] ^= 0x01
+        status, body = self._upload(self.name)
+        self.assertEqual(status, 409)
+        res = json.loads(body)
+        self.assertFalse(res["ok"])
+        self.assertIsNone(res["written_blocks"])
+        self.assertIsNone(res["verify_ok"])
+        self.assertIn("nichts geschrieben", res["error"])
+        self.assertEqual(self.radio.written, [])
+        self.assertFalse(any(d[:1] == b"X" for d, _ in self.radio.writes))
+        self.assertEqual(self.radio.state, ["on", "off"])                       # no verify session
+
+    def test_verify_mismatch_is_not_ok(self):
+        down = radio_clone.download
+
+        def changed(link, **kw):
+            res = down(link, **kw)
+            return res | {"sha256": "0" * 64}
+        radio_clone.download = changed
+        status, body = self._upload(self.name)
+        res = json.loads(body)
+        self.assertEqual(status, 409)
+        self.assertEqual(res["written_blocks"], (0xCF0 + 0xF0 + 0xA00) // 0x10)
+        self.assertFalse(res["ok"] or res["verify_ok"])
+        self.assertIn("verify", res["error"])
+
+    def test_images_lists_names_only(self):
+        import os
+        for i in range(12):
+            (self.dir / f"20261230T{i:06d}Z-0000000{i % 10}.img").write_bytes(b"x" * i)
+        os.symlink(self.dir / self.name, self.dir / "20261231T235959Z-11111111.img")
+        (self.dir / "20261231T235958Z-22222222.json").write_text("{}")
+        (self.dir / "notes.img").write_bytes(b"")
+        status, body = self._req("GET", "/radio/images")
+        self.assertEqual(status, 200)
+        lst = json.loads(body)
+        self.assertEqual(len(lst), 10)
+        self.assertEqual(lst[0], {"file": self.name, "sha8": self.name[17:25], "size": len(self.image)})
+        self.assertEqual([x["file"] for x in lst], sorted((x["file"] for x in lst), reverse=True))
+        self.assertTrue(all(set(x) == {"file", "sha8", "size"} for x in lst))
+        self.assertNotIn("20261231T235959Z-11111111.img", body.decode())
+        self.assertEqual(self.radio.state, [])                                  # no radio traffic
+
+    def test_page_offers_the_button_only_with_clone_and_confirms(self):
+        page = self.M.PAGE
+        self.assertIn('<button id="cupb" hidden>Unverändert zurückschreiben (nur bytegleich, Dummy-Load!)</button>', page)
+        self.assertIn("cup.hidden=cupb.hidden=!s.clone", page)
+        self.assertRegex(page, r"if\(!confirm\('Abbild '\+f\+")
+
+
 if __name__ == "__main__":
     unittest.main()
 

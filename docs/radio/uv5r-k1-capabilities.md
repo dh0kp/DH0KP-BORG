@@ -105,4 +105,23 @@ The operator released one upload test: the unchanged image written back over K1,
 - Each block must be answered with 0x06; the first missing ack stops the upload. Every byte written equals the byte already in the radio, so an abort leaves the memory as it was.
 - Verify afterwards with a fresh download: its sha256 must equal the image's.
 
-This is stage A code with a simulated radio in `tests/test_radio_clone.py`. The bench test (stage B) needs the monitor button (a follow-up PR) and the operator at the radio. Nothing here changes the radio's settings or frequencies.
+This is stage A code with a simulated radio in `tests/test_radio_clone.py`. Nothing here changes the radio's settings or frequencies.
+
+### From the monitor
+
+`tools/rx_monitor.py --k1-clone` offers the upload next to "Speicher sichern". It adds two endpoints, an image list and the upload; their paths are in `tools/rx_monitor.py` and are not repeated on the public site. Without `--k1-clone` both answer 403.
+
+- The image list (GET) lists the newest 10 saved images in the private image directory as file name, the sha8 from the name and the size. It never returns content, and it leaves out symlinks and names that do not match.
+- The upload (POST, the file name as the `file` parameter) returns 403 without the release, then 409 while a transmission runs or another clone action holds the lock. It returns 400 when the name does not fully match `\d{8}T\d{6}Z-[0-9a-f]{8}\.img`. It also returns 400 when the image directory or the file is a symlink (opened with `O_NOFOLLOW`), when the file is not a regular file, when it does not have exactly 0x1948 bytes, or when its sha256 does not start with the sha8 in its name.
+- It then calls `upload_unchanged`. Only after a successful upload, and a pause of 3 s (`VERIFY_PAUSE_S`, an assumption, not measured), it reads the radio again with a fresh `download()` in a second clone session. That verify image is saved like "Speicher sichern" does, as evidence of the memory after the write; `verify_file` names it.
+- The JSON answer has `file`, `ok`, `written_blocks`, `sha256` (of the image), `verify_sha256`, `verify_ok`, `verify_file` and `error`. `ok` is true only when the upload succeeded and `verify_sha256` equals `sha256` (HTTP 200, otherwise 409). If the upload is refused or stops, `written_blocks` is null; how many blocks went out before is in `error`. The node log shows the steps and one line `HOST CLONE Upload {…}`.
+- The page asks with `confirm()`, naming the file, before it posts, and shows the result: blocks written and whether the verify read is byte-identical.
+
+### Bench test (stage B, operator at the radio)
+
+1. Connect the dummy load to the radio's antenna socket. Start the monitor with `--k1-clone`.
+2. Press "Speicher sichern" and wait for the `HOST CLONE Abbild` line with `"ok": true`.
+3. Choose that image (newest first) in the selector and press "Unverändert zurückschreiben (nur bytegleich, Dummy-Load!)". Confirm the dialog.
+4. Expect `verify_ok` true, `written_blocks` 382 and the same sha256 for image and verify image. Record the hardware revision, the result line and the node log in #6.
+
+If the radio was changed on the keypad between steps 2 and 3, the upload writes nothing and reports the number of differing bytes. If the verify read gets no answer (for example, the radio is still busy after the write), press "Speicher sichern" again and compare its sha256 with the image.
