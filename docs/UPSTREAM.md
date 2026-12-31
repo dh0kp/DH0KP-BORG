@@ -3,12 +3,24 @@
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
 As of 2026-12-30, **35 of 40 entries are `discovered`.** Three are `approved-for-simulation` and two are `evaluated`:
-- **ESP-IDF** (#124) and **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
+- **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
+- **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section).
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
 
 - **Hamlib** and **Dire Wolf** (`evaluated`, #46): licence checked against the licence files at tags 4.7.2 and 1.8.1. Hamlib is LGPL-2.1-or-later for the library and GPL-2.0-or-later for `rigctld`/`rotctld`. Dire Wolf is GPL-2.0-or-later: its LICENSE file is the GPL-2.0 text, and the source notices say "or (at your option) any later version". Both are compatible with GPL-3.0-or-later. Both are used only as separate programs (PoCs 1 and 3) over a process boundary, and only in the hosted CI. They stay `evaluated` because the CI installs the distribution packages unpinned, so there is no pinned version yet.
 
 No other upstream code is used.
+
+## Vendored code
+Third-party source kept in this repo is checked by `borg.upstream.check_vendored()`, run by `tests/test_upstream.py` (`VendoredCodeTests`). It reads only file names and text from the git-tracked files; it does not build or run anything.
+
+- **Vendored directory:** a directory directly under a directory named `components`; any directory with its own `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` or `idf_component.yml`/`.yaml` (the repository root and `LICENSES/` hold BORG's own texts and are left out); a git submodule from `.gitmodules`. Our own firmware code therefore belongs in `main/`, not in `components/`. Untracked files are not seen until they are added to git.
+- **Coverage:** exactly one registry entry must list the directory in `vendored_paths`, and that entry must pass `may_integrate()` (`approved-for-simulation` or above). A directory without an entry, or with an entry below that state, fails the test and is listed by path.
+- **Licence match:** the entry's `spdx_detected` must cover (1) every licence recognised in a `LICENSE*`/`LICENCE*`/`COPYING*` file at the top of the directory, (2) the `license:` line of its `idf_component.yml`, and (3) every `SPDX-License-Identifier` in its files. Licence texts are recognised by fixed phrases (`LICENCE_TEXTS`: Apache-2.0, MIT, BSD-3-Clause, GPL-2.0, GPL-3.0, LGPL-2.1). A GNU text alone fits both `-only` and `-or-later`; the entry must name one. An unrecognised text, or a directory with neither a licence file nor a manifest licence, fails.
+- **Nested directories** (a vendored directory inside another) need their own entry; their files are not checked against the outer entry.
+- **Stale paths:** a `vendored_paths` value with no vendored directory behind it fails. `validate()` refuses a path claimed by two entries.
+
+As of 2026-12-31 there is one vendored directory, `firmware/borg-node/components/usb_host_uac`, covered by `espressif-esp-usb-uac` (`approved-for-simulation`, Apache-2.0). Its LICENSE is the Apache License 2.0 text (SHA-256 `cfc7749b…3d30`, the value the entry records). Its four source and header files say `SPDX-License-Identifier: Apache-2.0`. It ships no `idf_component.yml` (see `README.BORG.md`). The version 1.5.1 comes from `README.BORG.md` and the version macros in its `CMakeLists.txt`.
 
 ## How the data was collected
 - **Source:** GitHub REST API (`repos/{owner}/{repo}`, `releases/latest`), read-only.

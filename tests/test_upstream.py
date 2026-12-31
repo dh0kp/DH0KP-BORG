@@ -4,11 +4,17 @@
 import copy
 import pathlib
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from borg import upstream as up  # noqa: E402
+
+UAC = "firmware/borg-node/components/usb_host_uac"
+APACHE = (ROOT / UAC / "LICENSE").read_text(encoding="utf-8")
+MIT = ("Permission is hereby granted, free of charge, to any person obtaining a copy\n"
+       "of this software ...\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND\n")
 
 APPROVED = {
     "id": "example-lib", "name": "example", "area": "sdr-dsp", "issues": [11],
@@ -163,6 +169,109 @@ class UpstreamRegistryTests(unittest.TestCase):
         bad["entries"][0]["status"] = "approved"
         self.assertTrue(up.validate(bad))
         self.assertFalse(up.may_integrate(bad["entries"][0]))
+
+
+class VendoredCodeTests(unittest.TestCase):
+    """Vendored third-party directories must map to an integrable entry with a matching licence."""
+
+    def test_shipped_tree_every_vendored_directory_covered(self):
+        files = up.tracked_files(ROOT)
+        self.assertEqual(up.vendored_dirs(files), [UAC])         # detection must not go silently empty
+        self.assertEqual(up.check_vendored(up.load(), ROOT, files), [])
+        e = next(x for x in up.load()["entries"] if x["id"] == "espressif-esp-usb-uac")
+        self.assertEqual(e["vendored_paths"], [UAC])
+        self.assertEqual(up.licence_text_ids(APACHE), [frozenset({"Apache-2.0"})])
+
+    def _tree(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for rel, text in files.items():
+            path = pathlib.Path(tmp.name) / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return tmp.name, sorted(files)
+
+    def _registry(self, **changes):
+        e = copy.deepcopy(APPROVED)
+        e["license"]["spdx_detected"] = "Apache-2.0"
+        e["vendored_paths"] = ["fw/components/lib"]
+        e.update(changes)
+        return {"contract": "borg.upstream-registry", "version": 1, "entries": [e]}
+
+    def test_detection(self):
+        files = ["LICENSE", "LICENSES/MIT.txt", "src/borg/x.py", "fw/components/lib/a.c",
+                 "fw/components/lib/sub/b.c", "fw/components/README.md", "tools/x/COPYING.LIB",
+                 "web/vendor/NOTICE", "fw/managed/idf_component.yml", "docs/LICENSE-notes/x.md",
+                 "fw/main/main.c"]
+        self.assertEqual(up.vendored_dirs(files, {"ext/mod"}),
+                         ["ext/mod", "fw/components/lib", "fw/managed", "tools/x", "web/vendor"])
+
+    def test_covered_directory_passes(self):
+        root, files = self._tree({"fw/components/lib/LICENSE": APACHE,
+                                  "fw/components/lib/idf_component.yml": 'version: "1.0.0"\nlicense: "Apache-2.0"\n',
+                                  "fw/components/lib/a.c": "/* SPDX-License-Identifier: Apache-2.0 */\n"})
+        self.assertEqual(up.check_vendored(self._registry(), root, files), [])
+
+    def test_failures(self):
+        lic = {"fw/components/lib/LICENSE": APACHE}
+        cases = {
+            "no entry": (lic, self._registry(vendored_paths=[]), "vendored, but no registry entries"),
+            "not integrable": (lic, self._registry(status="discovered", pinned_version=None),
+                               "does not pass may_integrate()"),
+            "licence text differs": ({"fw/components/lib/LICENSE": MIT}, self._registry(),
+                                     "licence text is MIT, entry says Apache-2.0"),
+            "unknown licence text": ({"fw/components/lib/LICENSE": "all rights reserved\n"},
+                                     self._registry(), "licence text not recognised"),
+            "no licence at all": ({"fw/components/lib/a.c": "int x;\n"}, self._registry(),
+                                  "no LICENSE/COPYING file or manifest licence"),
+            "manifest differs": ({**lic, "fw/components/lib/idf_component.yml": "license: MIT\n"},
+                                 self._registry(), "manifest licence 'MIT' not covered"),
+            "header differs": ({**lic, "fw/components/lib/x/b.c": "// SPDX-License-Identifier: GPL-2.0-only\n"},
+                               self._registry(), "SPDX-License-Identifier 'GPL-2.0-only' not covered"),
+            "stale path": (lic, self._registry(vendored_paths=["fw/components/lib", "fw/components/gone"]),
+                           "fw/components/gone: listed in vendored_paths"),
+        }
+        for name, (tree, reg, msg) in cases.items():
+            with self.subTest(name):
+                root, files = self._tree(tree)
+                problems = up.check_vendored(reg, root, files)
+                self.assertTrue(any(msg in m for m in problems), problems)
+
+    def test_two_claims_and_nested_directory(self):
+        root, files = self._tree({"fw/components/lib/LICENSE": APACHE,
+                                  "fw/components/lib/third/LICENSE": MIT})
+        reg = self._registry()
+        self.assertIn("fw/components/lib/third: vendored, but no registry entries list it in vendored_paths",
+                      up.check_vendored(reg, root, files))       # nested MIT text is not the parent's licence
+        twin = copy.deepcopy(reg["entries"][0])
+        twin["id"] = "twin"
+        reg["entries"].append(twin)
+        self.assertTrue(any("already claimed by example-lib" in m for m in up.validate(reg)))
+        self.assertTrue(any("vendored, but 2 registry entries" in m for m in up.check_vendored(reg, root, files)))
+
+    def test_vendored_paths_format(self):
+        for bad in ("/abs", "a/../b", "a/", "./a", "a\n", 3, ""):
+            with self.subTest(bad=bad):
+                e = copy.deepcopy(APPROVED)
+                e["vendored_paths"] = [bad]
+                self.assertIn("vendored_paths must be distinct repo-relative directory paths",
+                              up.validate_entry(e))
+                self.assertFalse(up.may_integrate(e))
+        e = copy.deepcopy(APPROVED)
+        e["vendored_paths"] = ["a/b", "a/b"]
+        self.assertTrue(up.validate_entry(e))
+        reg = {"contract": "borg.upstream-registry", "version": 1, "entries": [copy.deepcopy(APPROVED)]}
+        reg["entries"][0]["vendored_paths"] = [["a"], "a/b"]          # unhashable value: reported, no crash
+        self.assertTrue(up.validate(reg))
+        self.assertTrue(up.check_vendored(reg, ROOT, []))            # a/b is stale
+
+    def test_gnu_text_needs_explicit_choice_in_entry(self):
+        gpl2 = "GNU GENERAL PUBLIC LICENSE\n   Version 2, June 1991\n"
+        self.assertEqual(up.licence_text_ids(gpl2), [frozenset({"GPL-2.0-only", "GPL-2.0-or-later"})])
+        root, files = self._tree({"fw/components/lib/COPYING": gpl2})
+        reg = self._registry()
+        reg["entries"][0]["license"]["spdx_detected"] = "GPL-2.0-or-later"
+        self.assertEqual(up.check_vendored(reg, root, files), [])
 
 
 if __name__ == "__main__":
