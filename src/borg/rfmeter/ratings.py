@@ -7,8 +7,8 @@ module is rated for: average power, optional PEP, the highest duty cycle over a 
 and the ambient temperature range, with an optional linear derating above a knee.
 
 allowed() is deny-by-default: an unknown frequency or mode, a malformed rating,
-non-finite inputs, a temperature outside the range, a missing temperature where a
-derating applies or a missing duty cycle where the duty is limited all give ok False.
+non-finite inputs, a temperature outside the range or not given, or a missing
+duty cycle where the duty is limited all give ok False.
 A rating with status "design" holds design targets, not measurements: allowed() can
 say ok, but always with measured False and a reason saying so. A "measured" rating
 needs an evidence string naming the bench measurement. This module checks form and
