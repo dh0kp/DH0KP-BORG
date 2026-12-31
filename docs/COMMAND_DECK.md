@@ -160,7 +160,17 @@ The deck can be one entry of a shared local portal, for example at `https://<por
 - **Pass the response headers through unchanged,** above all the CSP. `connect-src 'self'` then means the portal's own origin, which is where the relative requests go. `frame-ancestors 'none'` stays: the portal links to the deck, it does not embed it in a frame.
 - **No CORS rules** are needed or wanted: the browser only talks to the portal origin.
 
-**Host check and proxy.** The core's Host check is not relaxed and has no switch. With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
+**Host check and proxy.** The core's Host check is not relaxed for arbitrary names. One switch exists: `--allow-host NAME[:PORT]` (see below). With a proxy it protects the loopback port against DNS rebinding, as before. It cannot judge the portal's own name, because the proxy rewrites `Host`. Checking the portal name, TLS and access control are therefore the job of the proxy/portal until #24 and #51 provide authentication in the core. Without a proxy nothing changes.
+
+**One forwarded name (`--allow-host`, #24).** Some local front ends cannot rewrite `Host`; a tailnet HTTPS front end, for example, forwards its own name to `http://127.0.0.1:<core port>`. For that case the operator starts the core with `--allow-host NAME` (or `NAME:PORT` when the front end listens on a non-default port). Then:
+
+- exactly that one name is accepted (case-insensitive, port must match as configured), for **GET only**; every other foreign `Host` still gets 421;
+- write methods stay 405, and node POSTs still need a loopback `Host`;
+- the core still binds loopback only; it opens no LAN or tailnet listener itself;
+- the name must be a DNS name with at least two labels, not an IP literal, wildcard or loopback name; a bad value stops the start (exit 2);
+- the name is passed at start-up and never written into the repository.
+
+Whoever can reach the front end can read the deck's read-only data, because the core has no login yet (#51). Access control is therefore the front end's job: a tailnet-only front end limits it to the operator's own devices. Setting up the front end and adding the switch to the service are host changes and need the operator (#24). Tested only on loopback with invented `.test` names (`tests/test_core_allow_host.py`); this is not evidence of browser access through a real front end.
 
 **Tested (stage A, ADR-0016):** `tests/test_deck_portal.py` runs a small reference integrator (`http.server` + `http.client`, loopback only) that forwards `/borg/deck/` to the simulated core and strips the prefix. It checks that the page, `deck.css`, `deck.js` and every API path the deck reads (`snapshot`, `gates`, `upstream`, `deck/modules`, `radio`, `deck/workspaces/radio`, `log`, `deck/workspaces/log`, `spectrum`, `deck/workspaces/spectrum`, `academy`, `deck/workspaces/academy`, `identity`, `deck/workspaces/identity`) answer under the prefix, that every manifest reference resolves there, that direct access still works, that a passed-through `Host` gives 421, that write methods stay 405 and that a stopped core gives an error (502 from the proxy, `DISCONNECTED` in the deck), not old data. It is not a test of any specific proxy product and not evidence of LAN access.
 
@@ -354,7 +364,7 @@ Stop it with Ctrl-C. `--rigctld-port`, `--radio-images`, `--logbook`, `--rx-moni
   - no docking, layouts or presets yet; RADIO, LOG, SPECTRUM, ACADEMY and IDENTITY are the only workspaces with a descriptor
   - polling instead of WebSocket
   - no timestamps from the source; the client uses the time of the fetch
-- **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.
+- **No auth:** the core is loopback only. LAN, tailnet or TLS access needs #24 and a GO; `--allow-host` only lets one operator-run front end through and adds no login. Putting the core behind a LAN portal makes its read-only data reachable from the LAN; that is a host change and needs the GO, and until #51 is wired in, access control is the portal's job.
 - **Proxy only tested with the reference integrator** on loopback. No real portal, no LAN browser access and no specific proxy product is tested here. WebSocket and audio routes do not exist yet, so they are not tested behind the proxy either.
 - **Not tested in a browser here:** there is no automated browser or E2E test, no visual regression test and no screen-reader check. The JavaScript is checked by static tests only, and not by a JS parser in CI.
 - **No physical output:** nothing here is evidence of physical behaviour. All data comes from simulated nodes and repository files.

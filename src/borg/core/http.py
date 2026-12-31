@@ -38,9 +38,12 @@ GET /v0/identity       -> IDENTITY view (borg.core.identity-view 0.1, #51): role
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
+Only for GET, `allow_host` may name exactly one extra Host that a local
+reverse proxy forwards (#24); node POSTs still need a loopback Host.
 The UI and the manifest use only relative URLs, so a reverse proxy may serve the
 core under a path prefix; it must strip the prefix and send a loopback Host
-header (docs/COMMAND_DECK.md). The Host check is not relaxed for a proxy.
+header (docs/COMMAND_DECK.md), or the operator names its one forwarded Host
+with `allow_host` (`--allow-host`, GET only).
 
 Only when the server is started with a NodeKeyring (borg.core.auth):
 POST /v0/nodes/register   -> signed envelope, body {"type": "register", "manifest": {...}}
@@ -58,6 +61,7 @@ from __future__ import annotations
 
 import collections
 import ipaddress
+import re
 import json
 import logging
 import pathlib
@@ -109,12 +113,39 @@ def _is_loopback(host: str) -> bool:
     return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_loopback for i in infos)
 
 
-def _host_header_ok(value: str | None, port: int) -> bool:
-    """Accept only loopback Host headers (DNS-rebinding protection)."""
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def check_allow_host(value: str) -> str:
+    """Validate the one extra Host name a local reverse proxy may forward (#24).
+
+    `NAME` or `NAME:PORT`, NAME a DNS name with at least two labels; no IP
+    literal, no wildcard, no loopback name. Returned lower-case. Raises
+    ValueError otherwise."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ValueError("allow-host must be a non-empty name without spaces")
+    name, sep, port = value.lower().partition(":")
+    if sep and not (port.isdigit() and 0 < int(port) < 65536 and port == str(int(port))):
+        raise ValueError("allow-host port must be 1..65535")
+    labels = name.split(".")
+    if len(name) > 253 or len(labels) < 2 or not all(_HOST_LABEL.fullmatch(l) for l in labels):
+        raise ValueError("allow-host must be a DNS name with at least two labels")
+    if labels[-1].isdigit():
+        raise ValueError("allow-host must be a name, not an IP address")
+    if name in {"localhost"} or name.endswith(".localhost"):
+        raise ValueError("allow-host must not be a loopback name")
+    return f"{name}{sep}{port}"
+
+
+def _host_header_ok(value: str | None, port: int, extra: str | None = None) -> bool:
+    """Accept loopback Host headers (DNS-rebinding protection) and, if set,
+    exactly one extra name forwarded by a local reverse proxy (`extra`)."""
     if not value:
         return False
     allowed = {"127.0.0.1", "localhost", "[::1]"}
-    return value in allowed or value in {f"{h}:{port}" for h in allowed}
+    if value in allowed or value in {f"{h}:{port}" for h in allowed}:
+        return True
+    return extra is not None and value.lower() == extra
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -242,7 +273,8 @@ class _Handler(BaseHTTPRequestHandler):
                                                academy_view.load_demos(srv.academy_reference_dir)))
 
     def do_GET(self):  # noqa: N802
-        if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1]):
+        if not _host_header_ok(self.headers.get("Host"), self.server.server_address[1],
+                               self.server.allow_host):
             return self._send(421, {"error": "Host header must be a loopback name"})
         path = urlsplit(self.path).path
         if path == "/ui" or path.startswith("/ui/"):
@@ -446,6 +478,11 @@ class CoreServer:
     identity state of GET /v0/identity; without it the IDENTITY view reports
     available false. The view only reads it.
 
+    `allow_host` (`NAME` or `NAME:PORT`, checked with check_allow_host) is one
+    extra Host header accepted for GET requests, for a local reverse proxy
+    such as a tailnet HTTPS front end that forwards its own name. The bind
+    stays loopback; node POSTs still need a loopback Host. Default: none.
+
     `rx_monitor_url` (an http or https URL without credentials, checked with
     borg.core.deck.check_link_url) is the RX Monitor link of the module
     manifest; the core never requests it."""
@@ -459,7 +496,7 @@ class CoreServer:
                  logbook=None, spectrum=None, rx_monitor_url: str | None = None,
                  radio_images=None, academy_dir=academy_view.scenario.SCENARIO_DIR,
                  academy_reference_dir=academy_view.reference.REFERENCE_DIR,
-                 identity=None):
+                 identity=None, allow_host: str | None = None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -468,6 +505,7 @@ class CoreServer:
         if identity is not None and not isinstance(identity, identity_view.IdentitySource):
             raise TypeError("identity must be an identity_view.IdentitySource or None")
         rx_url = deck.check_link_url(rx_monitor_url) if rx_monitor_url is not None else None
+        extra_host = check_allow_host(allow_host) if allow_host is not None else None
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
         self.httpd.registry = registry
@@ -483,6 +521,7 @@ class CoreServer:
         self.httpd.academy_reference_dir = academy_reference_dir
         self.httpd.identity = identity
         self.httpd.rx_monitor_url = rx_url
+        self.httpd.allow_host = extra_host  # GET only; node POSTs stay loopback-Host only
         self.httpd.node_modules = set()  # module ids registered by authenticated nodes
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
                                          wall_clock=wall_clock) if keyring is not None else None)
