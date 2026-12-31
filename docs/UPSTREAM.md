@@ -20,7 +20,7 @@ No other upstream code is used.
 - **Redirect:** `drowe67/freedv-gui` redirects to `freedv/freedv-gui`, which is recorded as canonical.
 
 ## Licence hints (not decisions)
-The decision is made per entry at `evaluated`. These are only hints:
+The decision is made per entry at `evaluated`. `borg.upstream` checks two things from `evaluated` on (ADR-0005): the verified licence is a flat SPDX expression whose GNU ids say `-only` or `-or-later`, and an expression in which every `OR` alternative needs `GPL-1.0-only` or `GPL-2.0-only` is never marked `compatible`. Beyond that, these are only hints:
 - **GPL-3.0 / LGPL / MIT / BSD / BSL-1.0 / CC0:** usually compatible with GPL-3.0-or-later. Check the exact version and the "or later" wording.
 - **GPL-2.0 as detected** (flrig; direwolf turned out to be GPL-2.0-or-later): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
 - **AGPL-3.0** (openwebrx, rigcontrol, SHACK-SERVER): combinable with GPL-3.0, but brings network obligations.

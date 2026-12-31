@@ -14,6 +14,14 @@ Statuses are ordered; every step up needs more evidence:
   bench-verified        additionally an evidence entry of kind "bench"
 
 `may_integrate()` is the reuse gate: True only from approved-for-simulation up.
+
+From evaluated up, the verified licence must be a flat SPDX expression
+(ids joined by AND/OR, optional WITH exception, no parentheses). GNU
+licence ids must say -only or -or-later; the deprecated bare forms
+(GPL-2.0, GPL-3.0+ ...) leave open whether "or later" applies. The
+decision "compatible" is refused when every OR alternative contains a
+licence that cannot be combined with GPL-3.0-or-later (GPL-1.0-only,
+GPL-2.0-only); such a licence can at most be "process-boundary-only".
 Nothing here downloads or runs upstream code.
 """
 from __future__ import annotations
@@ -28,8 +36,13 @@ INTEGRATION = ("unassessed", "package", "api-cli", "plugin-library", "local-serv
 COMPAT = ("unassessed", "compatible", "incompatible", "process-boundary-only")
 EVIDENCE_KINDS = ("licence", "simulation", "ci", "bench")
 DEFAULT_REGISTRY = pathlib.Path(__file__).resolve().parents[2] / "contracts" / "upstream-registry.v1.json"
-_ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _ORDER = {s: i for i, s in enumerate(STATUSES)}
+_SPDX_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*")
+_GNU_ID = re.compile(r"(?:A|L)?GPL-[0-9.]+(?P<suffix>-only|-or-later)?", re.IGNORECASE)
+# Cannot be combined with GPL-3.0-or-later code (FSF licence list: GPLv2-only and GPLv1 are
+# incompatible with GPLv3). Deliberately short; everything else is a per-entry decision.
+GPL3_INCOMPATIBLE = frozenset({"gpl-1.0-only", "gpl-2.0-only"})   # compared case-insensitively
 
 
 def _rank(status: str) -> int:
@@ -40,11 +53,45 @@ def _kinds(entry: dict) -> set:
     return {e.get("kind") for e in entry.get("evidence") or [] if isinstance(e, dict) and e.get("ref")}
 
 
+def spdx_alternatives(expr) -> list[list[str]] | None:
+    """Parse a flat SPDX expression into OR alternatives of AND-ed licence ids.
+
+    AND binds tighter than OR (SPDX precedence). Exceptions (`WITH x`) are dropped from the
+    result. Returns None when the expression is not flat SPDX or uses an ambiguous GNU id."""
+    if not isinstance(expr, str) or expr != expr.strip() or not expr:
+        return None
+    alternatives = []
+    for alt in expr.split(" OR "):
+        terms = []
+        for term in alt.split(" AND "):
+            lic, _, exc = term.partition(" WITH ")
+            if not _SPDX_ID.fullmatch(lic) or (exc and not _SPDX_ID.fullmatch(exc)) \
+                    or lic.upper() in ("AND", "OR", "WITH", "NOASSERTION", "NONE"):
+                return None
+            gnu = _GNU_ID.fullmatch(lic.removesuffix("+"))
+            if gnu and (lic.endswith("+") or not gnu.group("suffix")):
+                return None
+            terms.append(lic)
+        alternatives.append(terms)
+    return alternatives
+
+
+def _licence_problems(st: str, lic: dict) -> list[str]:
+    alts = spdx_alternatives(lic.get("spdx_detected"))
+    if alts is None:
+        return [f"{st} needs a flat SPDX expression with -only/-or-later for GNU licences"]
+    if lic.get("gpl3_compatible") == "compatible" and \
+            all(any(t.lower() in GPL3_INCOMPATIBLE for t in alt) for alt in alts):
+        return [f"{st}: {lic['spdx_detected']} cannot be combined with GPL-3.0-or-later; "
+                "decide process-boundary-only or incompatible"]
+    return []
+
+
 def validate_entry(e: dict) -> list[str]:
     p = []
     if not isinstance(e, dict):
         return ["not an object"]
-    if not isinstance(e.get("id"), str) or not _ID.match(e["id"]):
+    if not isinstance(e.get("id"), str) or not _ID.fullmatch(e["id"]):
         p.append("id must be lower-case [a-z0-9._-]")
     st = e.get("status")
     if st not in STATUSES:
@@ -74,6 +121,8 @@ def validate_entry(e: dict) -> list[str]:
         if lic.get("verified") is not True or not lic.get("spdx_detected") \
                 or lic.get("spdx_detected") == "NOASSERTION" or "licence" not in kinds:
             p.append(f"{st} needs a verified SPDX licence with licence evidence")
+        else:
+            p += _licence_problems(st, lic)
         if lic.get("gpl3_compatible", "unassessed") == "unassessed":
             p.append(f"{st} needs a GPL-3.0 compatibility decision")
         if e.get("integration", "unassessed") == "unassessed":
