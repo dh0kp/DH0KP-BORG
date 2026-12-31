@@ -1,0 +1,21 @@
+{
+ "contract": "borg.academy.scenario",
+ "version": 1,
+ "scenario": {
+  "id": "stuck-ptt-drill",
+  "title": "Fault drill: simulated PTT stuck on",
+  "synthetic": true,
+  "emission": "voice",
+  "own_call": "Q0TEST",
+  "partner_call": "Q1TEST",
+  "trainee": true,
+  "sim_rig": {"freq_hz": 145500000, "mode": "FM", "ptt": true}
+ },
+ "steps": [
+  {"id": "alarm", "kind": "partner", "text": "Instructor: the simulated PTT is stuck on, stop it now"},
+  {"id": "release", "kind": "ptt", "target": "sim", "points": 3, "expect": {"state": false},
+   "hint": "Release the PTT first, before anything else."},
+  {"id": "standby", "kind": "tune", "expect": {"freq_hz": 145500000, "tolerance_hz": 0},
+   "hint": "Stay on frequency and listen."}
+ ]
+}

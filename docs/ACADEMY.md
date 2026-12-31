@@ -10,6 +10,8 @@ Python standard library only, works offline. There are no profiles, roles or sup
 | `borg.academy.questions` | Catalogue format `borg.question-catalog` v1, `validate()`/`load()`, exam simulation, Leitner review plan |
 | `borg.academy.progress` | Separate statistics `practice`, `simulation` and `real_confirmed`, badges as an internal learning status |
 | `borg.academy.qso_sim` | Synthetic QSO scenarios (voice, CW) and a grader for the trainee's typed turns: identification at the start and end, partner called, signal report given, no wrong identifier. Results are marked as simulation only |
+| `borg.academy.scenario` | Training scenario format `borg.academy.scenario` v1 (JSON) and an offline runner that replays a scenario against a simulated rig and a simulated logbook in memory, scores the trainee's actions and refuses anything that names TX/PTT on real hardware |
+| `contracts/academy-scenarios/*.v1.json` | Three synthetic scenarios: simplex voice contact with log entry, CW contact with log entry and DXCC check, fault drill "simulated PTT stuck on" |
 | `contracts/question-catalogs/synthetic-demo.v1.json` | Small self-written synthetic catalogue (class N, 11 questions) |
 
 ### Morse timing
@@ -41,6 +43,15 @@ Python standard library only, works offline. There are no profiles, roles or sup
 - **Score:** the share of passed checks, but **0** if any of the three identification checks fails, so a wrongly identified contact never counts towards WORLD EXPLORER. `passed` is true only if every check holds.
 - **Marking:** every result carries `simulated: true`, `real_operation: false`, `transmitted: false` and a note that it is not a real contact, not a logbook entry and no TX permission. `record(progress, result, on)` stores it only as a `qso_sim` simulation record and refuses anything not marked that way (A2, A3).
 
+### Training scenarios
+- **Format** `borg.academy.scenario` v1: `scenario` (id, title, `synthetic: true`, emission `voice` or `cw`, own and partner callsign, `trainee`, the initial `sim_rig` state `freq_hz`/`mode`/`ptt`, optional `entities`) and `steps`. Strict: unknown fields are errors, `load()` refuses duplicate keys, NaN/Infinity and files over 256 KiB. Callsigns and the scenario id go through the `qso_sim.Scenario` checks (synthetic callsigns only, A8).
+- **Steps:** `partner` is a scripted line. Each of `tune` (frequency within a tolerance), `mode`, `ptt` (`target: "sim"` only), `say` (a typed turn, optionally with required tokens) and `log` (call, mode, reports, optional DXCC check) expects one trainee action, in order. A step is worth 1 to 10 points (default 1).
+- **Runner:** `run(scenario, actions)` applies each action to `SimRig` (three fields in memory) and to a list of simulated log entries; it imports no rig adapter, no logbook store, no audio and no network. A `ptt` action only flips `SimRig.ptt`.
+- **Score:** points earned divided by points possible. The `say` turns are also graded by `qso_sim.grade()` (identifier from `suffix_for`); a failed identification check makes the score 0. `passed` needs every step, every QSO check, no extra action and the simulated PTT off at the end.
+- **Log entry and DXCC check:** the logged mode must equal the expected mode and the simulated rig's mode. With `dxcc: true` the trainee has to name the entity that the scenario's own prefix table gives for the call. That table is parsed with `borg.logbook.cty.CtyTable`; its entities are invented and its prefixes are Q series (or `=N0CALL`) only. As with CTY.DAT the entity is a hint, not a location. The simulated log is never written to the logbook (#31).
+- **Refusal (A1):** before validation and before the first action is applied, `refusals()` searches the scenario and every action. A TX kind (`tx`, `transmit`, `key`, ...), a `ptt` without `target: "sim"`, any other `target`, a hardware field (`device`, `port`, `serial`, `rig`, `hamlib`, ...) or a value that looks like a device path or rig daemon (`/dev/...`, `COM3`, `rigctld`, `hamlib`) raise `ScenarioRefused`, and nothing runs.
+- **Recording:** `scenario.record()` stores a run with `say` turns through `qso_sim.record()` as a `qso_sim` simulation record. A drill without QSO turns is not a QSO and is refused.
+
 ### Badges (internal learning status)
 | Badge | Basis | Rule |
 |-------|-------|------|
@@ -69,4 +80,4 @@ Python standard library only, works offline. There are no profiles, roles or sup
 
 ## Limits and open work
 - No official exam readiness, no transmission, no external services or accounts, no children's data.
-- Still open: the Virtual Radio (simulated VFO/SDR/audio/PTT UI), scenarios beyond the three demos (repeater, contest, emergency training), the Supervisor Console and roles (needs #51), the UI in COMMAND DECK (#49), and a checked official catalogue.
+- Still open: the Virtual Radio UI (simulated VFO/SDR/audio/PTT; the scenario runner only has the in-memory `SimRig`), further scenarios (repeater, contest, emergency traffic), a band/mode explorer, the Supervisor Console and roles (needs #51), the UI in COMMAND DECK (#49), and a checked official catalogue.
