@@ -28,15 +28,17 @@ Open points:
 | `GET /v0/deck/modules` | COMMAND DECK module manifest (`borg.deck-modules` 1, #49), see docs/COMMAND_DECK.md |
 | `GET /v0/deck/workspaces/radio` | RADIO workspace descriptor (`borg.deck-workspace` 1, #275), see docs/COMMAND_DECK.md |
 | `GET /v0/deck/workspaces/log` | LOG workspace descriptor (`borg.deck-workspace` 1, #275), see docs/COMMAND_DECK.md |
+| `GET /v0/deck/workspaces/spectrum` | SPECTRUM workspace descriptor (`borg.deck-workspace` 1, #275), see docs/COMMAND_DECK.md |
 | `GET /v0/radio` | RADIO view (`borg.core.radio-view` 0.1, #275): rig state as reported by the optional read-only backend (`--rigctld-port`), `UNKNOWN/RX` without one; no write path |
 | `GET /v0/log?limit=&offset=` | LOG view (`borg.core.log-view` 0.1, #275): latest logbook entries (#31) with DXCC hint, counts per band, mode, kind and DXCC check; the optional logbook (`--logbook`) is opened read-only (`mode=ro`) and never created; `limit` 1..200 (default 50); no or unreadable logbook gives `available: false`; never `owner_id`; no write path |
+| `GET /v0/spectrum` | SPECTRUM view (`borg.core.spectrum-view` 0.1, #275): one power spectrum (64..4096 bins, dBFS) with centre, span, bin width and computation time; the optional source (`--spectrum-sim` or `--spectrum-iq`) is synthetic or a recorded IQ file and always labelled `source: "simulation"`, there is no live source; no source or an error gives `available: false` and `UNAVAILABLE/RX`; any query gives 400 |
 | `GET /ui/` | Read-only COMMAND DECK prototype (#49): only `index.html`, `deck.css` and `deck.js` |
 | `POST /v0/nodes/register` | Only with `--node-keys`: signed envelope, see below |
 | `POST /v0/nodes/heartbeat` | Only with `--node-keys`: signed envelope, see below |
 | Anything else | 404, or 405 for any other non-GET method/path (incl. HEAD/OPTIONS). Without a keyring every POST is 405 as before. |
 
 - **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421. A reverse proxy must therefore set `Host` to the core's loopback address; see docs/COMMAND_DECK.md for the proxy configuration.
-- **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream, the radio and log views and UI files do not touch the registry and are built without the lock.
+- **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream, the radio, log and spectrum views and UI files do not touch the registry and are built without the lock.
 - **Headers:** every response carries a strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
 - **No commands:** no endpoint keys, moves, configures or commands anything. The only writes are the two authenticated node endpoints, and they change only the inventory.

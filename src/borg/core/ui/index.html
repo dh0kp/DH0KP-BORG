@@ -24,13 +24,14 @@
   </dl>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
-<nav class="tabs" role="tablist" aria-label="Views (keys 1-6)">
+<nav class="tabs" role="tablist" aria-label="Views (keys 1-7)">
   <button type="button" role="tab" id="tab-nodes" aria-controls="view-nodes" aria-selected="true"><kbd>1</kbd> NODES / SYSTEM</button>
   <button type="button" role="tab" id="tab-gates" aria-controls="view-gates" aria-selected="false" tabindex="-1"><kbd>2</kbd> RELEASE GATES</button>
   <button type="button" role="tab" id="tab-assim" aria-controls="view-assim" aria-selected="false" tabindex="-1"><kbd>3</kbd> ASSIMILATION</button>
   <button type="button" role="tab" id="tab-catalog" aria-controls="view-catalog" aria-selected="false" tabindex="-1"><kbd>4</kbd> CATALOG</button>
   <button type="button" role="tab" id="tab-radio" aria-controls="view-radio" aria-selected="false" tabindex="-1"><kbd>5</kbd> RADIO</button>
   <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1"><kbd>6</kbd> LOG</button>
+  <button type="button" role="tab" id="tab-spectrum" aria-controls="view-spectrum" aria-selected="false" tabindex="-1"><kbd>7</kbd> SPECTRUM</button>
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
@@ -148,6 +149,45 @@
         <tbody id="log-actions-actions"></tbody></table>
     </div>
     <p class="note">Stage A, read-only: the logbook is opened read-only and never changed from this page. Only the operator confirms a QSO, through the logbook CLI/API (#31).</p>
+  </section>
+  <!-- SPECTRUM workspace (#275), stage A, read-only. Layout: v0/deck/workspaces/spectrum
+       (borg.deck-workspace 1); element id = panel id + "-" + field id. The trace is a
+       static SVG polyline; no controls. Source: simulation only (synthetic or IQ file). -->
+  <section id="view-spectrum" role="tabpanel" aria-labelledby="tab-spectrum" tabindex="0" hidden>
+    <p class="feed" id="feed-spectrum">v0/spectrum: waiting</p>
+    <p class="feed" id="feed-spectrumws">v0/deck/workspaces/spectrum: waiting</p>
+    <p class="summary" id="spectrum-layout"></p>
+    <div id="spectrum-status">
+      <h2>Spectrum source</h2>
+      <table><tbody>
+        <tr><th scope="row">State</th><td id="spectrum-status-state" class="stale">UNAVAILABLE/RX</td></tr>
+        <tr><th scope="row">Source kind</th><td id="spectrum-status-source">&mdash;</td></tr>
+        <tr><th scope="row">Backend</th><td id="spectrum-status-backend">&mdash;</td></tr>
+        <tr><th scope="row">Centre</th><td id="spectrum-status-centre">&mdash;</td></tr>
+        <tr><th scope="row">Span</th><td id="spectrum-status-span">&mdash;</td></tr>
+        <tr><th scope="row">Bin width</th><td id="spectrum-status-resolution">&mdash;</td></tr>
+        <tr><th scope="row">Computed (UTC)</th><td id="spectrum-status-timestamp">&mdash;</td></tr>
+        <tr><th scope="row">Peak (information only)</th><td id="spectrum-status-peak">&mdash;</td></tr>
+      </tbody></table>
+      <p class="note">SIMULATION: synthetic test tones or a recorded IQ file, never the station's receiver now. "LIVE" in the feed line only means the core answers. UNAVAILABLE/RX: no spectrum source is configured or it gives no spectrum; the station default stays RX.</p>
+    </div>
+    <div id="spectrum-plot">
+      <h2>Power spectrum (dBFS)</h2>
+      <svg id="spectrum-plot-bins" class="spectrum" viewBox="0 0 1024 256" preserveAspectRatio="none" role="img" aria-label="Power spectrum trace, simulation data">
+        <line class="grid" x1="0" y1="64" x2="1024" y2="64"></line>
+        <line class="grid" x1="0" y1="128" x2="1024" y2="128"></line>
+        <line class="grid" x1="0" y1="192" x2="1024" y2="192"></line>
+        <line class="grid" x1="512" y1="0" x2="512" y2="256"></line>
+        <polyline id="spectrum-trace" class="trace" points=""></polyline>
+      </svg>
+      <p class="note mono" id="spectrum-axis">y: 0 to -120 dBFS, 30 dB per line; x: start to end of the span, centre line marked</p>
+    </div>
+    <div id="spectrum-actions">
+      <h2>Actions (all disabled)</h2>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="spectrum-actions-actions"></tbody></table>
+    </div>
+    <p class="note">Stage A, read-only: no tune, record or TX control. The peak is information only, not a tune target.</p>
   </section>
 </main>
 </body>

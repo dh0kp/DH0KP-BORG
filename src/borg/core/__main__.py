@@ -5,6 +5,8 @@
     PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--port 8740]
     [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
     [--rigctld-port 4532] [--logbook /path/to/logbook.sqlite]
+    [--spectrum-sim | --spectrum-iq FILE --spectrum-iq-format cs16 --spectrum-rate HZ]
+    [--spectrum-centre-hz HZ] [--spectrum-bins 1024]
 
 --rigctld-port gives GET /v0/radio (COMMAND DECK RADIO, #275) a read-only
 backend: a rigctld on 127.0.0.1 that is asked only f, m and t. Without it the
@@ -14,6 +16,12 @@ RADIO view shows UNKNOWN/RX.
 It is opened read-only (SQLite mode=ro) for each read and never created or
 changed. Without it, or when the file cannot be read, the LOG view reports
 available false.
+
+--spectrum-sim or --spectrum-iq give GET /v0/spectrum (COMMAND DECK SPECTRUM,
+#275) a simulation source: synthetic test tones, or the start of a recorded IQ
+file (opened read-only; rate and centre frequency from the options, the file
+has none). Both are labelled source "simulation"; the core has no live
+spectrum source. Without one the SPECTRUM view reports available false.
 
 --node-keys enables authenticated POST /v0/nodes/register and /heartbeat
 (file format in borg.core.auth, mode 0600). Without it nothing changes.
@@ -32,6 +40,7 @@ from .http import CoreServer
 from .log_view import LogReader
 from .radio_view import RigReader
 from .registry import Registry
+from .spectrum_view import DEFAULT_BINS, IqFileSpectrum, SyntheticSpectrum
 from .sim import SimulatedNodes, load_manifests
 
 
@@ -73,6 +82,20 @@ def main(argv=None) -> int:
     ap.add_argument("--logbook", metavar="PATH",
                     help="logbook (#31) for the LOG view, opened read-only (SQLite mode=ro); "
                     "never created or changed")
+    sp = ap.add_mutually_exclusive_group()
+    sp.add_argument("--spectrum-sim", action="store_true",
+                    help="synthetic spectrum source for the SPECTRUM view (labelled simulation)")
+    sp.add_argument("--spectrum-iq", metavar="PATH",
+                    help="recorded IQ file for the SPECTRUM view, opened read-only "
+                    "(labelled simulation)")
+    ap.add_argument("--spectrum-iq-format", choices=("cu8", "cs16", "cf32"), default="cs16")
+    ap.add_argument("--spectrum-rate", type=int, metavar="HZ",
+                    help="sample rate of the IQ file (required with --spectrum-iq; "
+                    "synthetic default 48000)")
+    ap.add_argument("--spectrum-centre-hz", type=int, default=0, metavar="HZ",
+                    help="centre frequency shown for the source (default 0 = baseband)")
+    ap.add_argument("--spectrum-bins", type=int, default=DEFAULT_BINS,
+                    help="FFT bins, a power of two 64..4096")
     args = ap.parse_args(argv)
     if args.manifests is None and args.node_keys is None:
         ap.error("--manifests is required unless --node-keys is given")
@@ -93,13 +116,26 @@ def main(argv=None) -> int:
         rig = RigReader(args.rigctld_port) if args.rigctld_port is not None else None
     except ValueError as e:
         ap.error(f"--rigctld-port: {e}")
+    spectrum = None
+    try:
+        if args.spectrum_iq is not None:
+            if args.spectrum_rate is None:
+                ap.error("--spectrum-iq requires --spectrum-rate")
+            spectrum = IqFileSpectrum(args.spectrum_iq, args.spectrum_iq_format, args.spectrum_rate,
+                                      args.spectrum_centre_hz, args.spectrum_bins)
+        elif args.spectrum_sim:
+            spectrum = SyntheticSpectrum(args.spectrum_bins, args.spectrum_rate or 48_000,
+                                         args.spectrum_centre_hz)
+    except ValueError as e:
+        ap.error(f"spectrum source: {e}")
     lock = threading.Lock()
     reg = Registry(heartbeat_ttl_s=args.ttl)
     manifests = load_manifests(args.manifests) if args.manifests is not None else []
     sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
                      max_skew_s=args.max_skew, rig=rig,
-                     logbook=LogReader(args.logbook) if args.logbook else None).start()
+                     logbook=LogReader(args.logbook) if args.logbook else None,
+                     spectrum=spectrum).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address

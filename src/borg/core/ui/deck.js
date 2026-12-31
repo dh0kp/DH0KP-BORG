@@ -27,6 +27,10 @@
            clear: ["log-entries-entries", "log-counts-band", "log-counts-mode", "log-counts-kind",
                    "log-counts-dxcc", "log-actions-actions"] },
     logws: { path: "v0/deck/workspaces/log", every: 30000, render: renderLogWorkspace, clear: ["log-layout"] },
+    // SPECTRUM workspace (#275): read-only, stage A, simulation source only. No tune or record path.
+    spectrum: { path: "v0/spectrum", every: 5000, render: renderSpectrum, clear: ["spectrum-actions-actions"] },
+    spectrumws: { path: "v0/deck/workspaces/spectrum", every: 30000, render: renderSpectrumWorkspace,
+                  clear: ["spectrum-layout"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -214,6 +218,7 @@
 
   function renderWorkspace(d) { $("radio-layout").textContent = layoutLine(d); }
   function renderLogWorkspace(d) { $("log-layout").textContent = layoutLine(d); }
+  function renderSpectrumWorkspace(d) { $("spectrum-layout").textContent = layoutLine(d); }
 
   // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
   // with every value removed; actions are always listed as DISABLED.
@@ -278,6 +283,67 @@
     }
   }
 
+  // SPECTRUM: only an available view of the known contract whose source is
+  // "simulation" is drawn; anything else is UNAVAILABLE/RX with the trace removed.
+  // This build knows no live source, so nothing is ever shown as live.
+  const MAX_BINS = 4096;
+  const SPECTRUM_FIELDS = ["source", "backend", "centre", "span", "resolution", "timestamp", "peak"];
+  const DB_TOP = 0, DB_BOTTOM = -120;
+
+  function spectrumUnavailable(reason) {
+    const st = $("spectrum-status-state");
+    st.textContent = UNAVAILABLE_RX;
+    st.className = "stale";
+    for (const f of SPECTRUM_FIELDS) $("spectrum-status-" + f).textContent = "\u2014";
+    if (reason) $("spectrum-status-backend").textContent = reason;
+    $("spectrum-trace").setAttribute("points", "");
+    clearEl("spectrum-actions-actions");
+    $("spectrum-actions-actions").appendChild(row([cell("all actions"), cell("\u2014"), cell("DISABLED", "muted"),
+                        cell("spectrum view unavailable; read-only workspace", "muted")]));
+  }
+
+  function tracePoints(bins) {
+    const n = bins.length, pts = [];
+    for (let i = 0; i < n; i++) {
+      const db = Math.max(DB_BOTTOM, Math.min(DB_TOP, bins[i]));
+      const x = n > 1 ? (i * 1024) / (n - 1) : 0;
+      const y = ((DB_TOP - db) * 256) / (DB_TOP - DB_BOTTOM);
+      pts.push(x.toFixed(1) + "," + y.toFixed(1));
+    }
+    return pts.join(" ");
+  }
+
+  function renderSpectrum(d) {
+    if (d.contract !== "borg.core.spectrum-view") throw new Error("unexpected contract");
+    const be = d.backend || {};
+    const beText = text(be.kind) + ": " + text(be.status) + (be.error ? " (" + be.error + ")" : "");
+    const bins = d.bins;
+    const binsOk = Array.isArray(bins) && bins.length > 0 && bins.length <= MAX_BINS &&
+      bins.every((v) => typeof v === "number" && isFinite(v));
+    if (d.available !== true || d.source !== "simulation" || !binsOk) {
+      spectrumUnavailable(beText);
+      return;
+    }
+    const st = $("spectrum-status-state");
+    st.textContent = "SIMULATION (not live)";
+    st.className = "stale";
+    $("spectrum-status-source").textContent = "simulation";
+    $("spectrum-status-backend").textContent = beText;
+    $("spectrum-status-centre").textContent = fmtHz(d.centre_hz);
+    $("spectrum-status-span").textContent = fmtHz(d.span_hz);
+    $("spectrum-status-resolution").textContent = fmtHz(d.bin_hz) + ", " + bins.length + " bins";
+    $("spectrum-status-timestamp").textContent = text(d.timestamp);
+    const pk = d.peak || {};
+    $("spectrum-status-peak").textContent = fmtHz(pk.hz) + ", " + text(pk.db) + " dBFS (" + text(pk.note) + ")";
+    $("spectrum-trace").setAttribute("points", tracePoints(bins));
+    clearEl("spectrum-actions-actions");
+    for (const a of d.actions || []) {
+      // Always DISABLED: the deck has no tune or record path, whatever the data says.
+      $("spectrum-actions-actions").appendChild(row([cell(a.label), cell(a.kind),
+        cell(a.enabled === false ? "DISABLED" : "DISABLED (invalid flag ignored)", "muted"), cell(a.reason, "muted")]));
+    }
+  }
+
   // -- feeds --------------------------------------------------------------
   const state = {};
   for (const k of Object.keys(FEEDS)) state[k] = { lastOk: null, error: null, busy: false, shown: false };
@@ -289,6 +355,7 @@
     if (key === "gates") setState($("gates-state"), "UNKNOWN", "unknown");
     if (key === "radio") radioUnknown();
     if (key === "log") logUnavailable(null);
+    if (key === "spectrum") spectrumUnavailable(null);
     state[key].shown = false;
   }
 
@@ -346,9 +413,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log", "tab-spectrum"].map((id) => $(id));
   // Fragment per view; the manifest routes (ui/#nodes ...) point here.
-  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log"];
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log", "#spectrum"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -374,7 +441,7 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3", "4", "5", "6"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4", "5", "6", "7"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
 
@@ -387,6 +454,7 @@
 
   radioUnknown(); // fail-safe state until the first radio view arrives
   logUnavailable(null); // and until the first log view arrives
+  spectrumUnavailable(null); // and until the first spectrum view arrives
   for (const key of Object.keys(FEEDS)) {
     poll(key);
     setInterval(() => poll(key), FEEDS[key].every);

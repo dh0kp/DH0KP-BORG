@@ -397,7 +397,7 @@ class NoWritePathTests(_Server):
         self.assertIn('if (key === "log") logUnavailable(null);', js)
         self.assertIn("if (d.available !== true) {", js)
         self.assertIn('id="tab-log"', html)
-        self.assertIn('"#radio", "#log"]', js)
+        self.assertIn('"#radio", "#log"', js)
 
 
 if __name__ == "__main__":

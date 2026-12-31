@@ -10,12 +10,17 @@ GET /v0/upstream       -> upstream registry (#46), compact
 GET /v0/deck/modules   -> COMMAND DECK module manifest (borg.deck-modules 1, #49)
 GET /v0/deck/workspaces/radio -> RADIO workspace descriptor (borg.deck-workspace 1, #275)
 GET /v0/deck/workspaces/log   -> LOG workspace descriptor (borg.deck-workspace 1, #275)
+GET /v0/deck/workspaces/spectrum -> SPECTRUM workspace descriptor (borg.deck-workspace 1, #275)
 GET /v0/radio          -> RADIO view (borg.core.radio-view 0.1, #275): rig state as
                           reported by the optional read-only rig backend, hf-tx
                           gates, every action disabled; no backend -> UNKNOWN/RX
 GET /v0/log?limit=&offset= -> LOG view (borg.core.log-view 0.1, #275): latest
                           logbook entries (read-only, mode=ro), counts; limit
                           1..200; no logbook or unreadable -> available false
+GET /v0/spectrum       -> SPECTRUM view (borg.core.spectrum-view 0.1, #275): one power
+                          spectrum (<= 4096 bins) of the optional simulation source
+                          (synthetic or recorded IQ file), source "simulation"; no
+                          source or an error -> available false, UNAVAILABLE/RX
 GET /ui/               -> read-only COMMAND DECK prototype (#49): exactly
                           index.html, deck.css and deck.js from the package
 Requests whose Host header is not a loopback name get 421 (DNS rebinding).
@@ -51,7 +56,7 @@ from urllib.parse import parse_qs, urlsplit
 from borg import release_gates, upstream
 from borg.manifest import validate
 
-from . import deck, log_view, radio_view
+from . import deck, log_view, radio_view, spectrum_view
 from .auth import AuthError, Authenticator, CounterStore, NodeKeyring
 from .registry import Health, Registry, RegistryError
 
@@ -139,6 +144,8 @@ class _Handler(BaseHTTPRequestHandler):
                 offline.add("radio")
             if not log_view.available(self.server.logbook):
                 offline.add("log")
+            if not spectrum_view.available(self.server.spectrum):
+                offline.add("spectrum-dsp")
             return 200, deck.manifest(offline)
         if url.path.startswith("/v0/deck/workspaces/"):
             ws = deck.WORKSPACES.get(url.path[len("/v0/deck/workspaces/"):])
@@ -153,6 +160,11 @@ class _Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 200, log_view.view(self.server.logbook, limit, offset)
+        if url.path == "/v0/spectrum":
+            # Simulation source only, outside the registry lock; fail safe to unavailable.
+            if q:
+                return 400, {"error": f"unknown query: {', '.join(sorted(q))}"}
+            return 200, spectrum_view.view(self.server.spectrum)
         reg: Registry = self.server.registry
         with self.server.lock:
             now = self.server.clock()
@@ -354,7 +366,11 @@ class CoreServer:
     of GET /v0/radio; without it the RADIO view shows UNKNOWN/RX.
 
     `logbook` (borg.core.log_view.LogReader or None) is the read-only logbook
-    of GET /v0/log; without it the LOG view reports available false."""
+    of GET /v0/log; without it the LOG view reports available false.
+
+    `spectrum` (borg.core.spectrum_view.SyntheticSpectrum, IqFileSpectrum or
+    None) is the simulation source of GET /v0/spectrum; without it the
+    SPECTRUM view reports available false."""
 
     def __init__(self, registry: Registry, host: str = "127.0.0.1", port: int = 0,
                  clock=time.monotonic, lock: threading.Lock | None = None,
@@ -362,7 +378,7 @@ class CoreServer:
                  upstream_path=upstream.DEFAULT_REGISTRY, *,
                  keyring: NodeKeyring | None = None, counters: CounterStore | None = None,
                  wall_clock=time.time, max_skew_s: float = 30.0, rig=None,
-                 logbook=None):
+                 logbook=None, spectrum=None):
         if not _is_loopback(host):
             raise ValueError(f"refusing to bind {host!r}: the core API is loopback-only "
                              "until authenticated access exists")
@@ -375,6 +391,7 @@ class CoreServer:
         self.httpd.upstream_path = upstream_path
         self.httpd.rig = rig
         self.httpd.logbook = logbook
+        self.httpd.spectrum = spectrum
         self.httpd.auth = (Authenticator(keyring, counters, max_skew_s=max_skew_s,
                                          wall_clock=wall_clock) if keyring is not None else None)
         self.httpd.auth_rejections = collections.deque(maxlen=256)  # internal reasons only
