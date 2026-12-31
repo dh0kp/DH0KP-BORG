@@ -3,6 +3,7 @@
 """Upstream registry (#46): shipped data valid, reuse gates enforced."""
 import copy
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -171,11 +172,25 @@ class UpstreamRegistryTests(unittest.TestCase):
         self.assertFalse(up.may_integrate(bad["entries"][0]))
 
 
+def _walk_files(root):
+    """Files under root without git: skips .git, caches and build output. Only for the real-tree test."""
+    skip = {".git", "__pycache__", "build", "managed_components", ".venv"}
+    out = []
+    for p in sorted(pathlib.Path(root).rglob("*")):
+        rel = p.relative_to(root)
+        if p.is_file() and not skip.intersection(rel.parts):
+            out.append(rel.as_posix())
+    return out
+
+
 class VendoredCodeTests(unittest.TestCase):
     """Vendored third-party directories must map to an integrable entry with a matching licence."""
 
     def test_shipped_tree_every_vendored_directory_covered(self):
-        files = up.tracked_files(ROOT)
+        try:
+            files = up.tracked_files(ROOT)
+        except (OSError, subprocess.SubprocessError):             # no git checkout (review copy, tarball)
+            files = _walk_files(ROOT)
         self.assertEqual(up.vendored_dirs(files), [UAC])         # detection must not go silently empty
         self.assertEqual(up.check_vendored(up.load(), ROOT, files), [])
         e = next(x for x in up.load()["entries"] if x["id"] == "espressif-esp-usb-uac")
