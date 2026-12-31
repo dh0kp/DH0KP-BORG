@@ -38,12 +38,22 @@ The hash only proves that the built text is the text that was approved. It is no
 - The site is written to a staging directory next to `--out`. Then the public gate (`borg.publicgate`, docs/PUBLIC_GATE.md) scans every source page as raw text and every output file. Escaping turns quotes into `&quot;`, so the raw source is scanned as well. The repository allowlist is not applied: the build has no exceptions.
 - Exit 1: any finding. The findings are printed masked, the staging directory is deleted and nothing is left at `--out`. An earlier build at `--out` is removed before the new build starts, so after a failure there is no stale site either.
 - Exit 3: an approved source changed since its release (see above). The staging directory is deleted and nothing is left at `--out`.
+- Exit 4: the link or accessibility checks below found a problem in a generated page. Each problem is printed (`build_site: check: PAGE[:LINE]: ...`), the staging directory is deleted and nothing is left at `--out`. The gate runs first: with gate findings the build exits 1 and does not print check messages, because they quote hrefs unmasked.
 - Each source is read once; the hash check, the page and the gate scan of the output all use those same bytes. The gate scans the source file once more as raw text.
 - Exit 0: the staging directory is renamed to `--out`.
 
 ## Output
 - `README.md` becomes `index.html`; any other `X.md` becomes `X.html` at the same path. Each page gets a navigation bar (manifest order), one shared `style.css` (light and dark mode, readable on a phone) and a footer with the project motto and the licence note (documentation CC-BY-SA-4.0 with attribution, software and data GPL-3.0-or-later, hardware CERN-OHL-S-2.0, see LICENSING.md).
 - No scripts, no images, no external assets, no tracking. Each page sets a Content Security Policy that allows only the local stylesheet.
+
+## Link and accessibility checks
+After the gate passes, `check_site` parses every generated `.html` page with `html.parser` (no regular expressions on HTML) and checks it. Preview builds (`--include-pending`) run the same checks and fail the same way. Everything is offline (Stage A): no link is fetched and no network request is made.
+- Internal links: every `href` of `<a>` and `<link>` that has no scheme is resolved relative to its page. It must name a generated file inside the output (a query, `..` out of the site, or a missing file is a finding). A `#fragment` must match an `id` on the target page; a fragment on a file that is not a page (for example `style.css#x`) is a finding.
+- External links: only `https:` with a host is allowed. They are never fetched, so a dead external link is not found. `http:`, protocol-relative `//host` and every other scheme are findings. The converter keeps `http://` links, so an `http://` link in a source fails the build; `mailto:`, `javascript:` and other schemes already become plain text in the converter and leave nothing to check.
+- Accessibility, a basic offline subset: `<html>` has a `lang` attribute (a BCP 47 shaped token, `en` for every page today); exactly one `<title>` with text; exactly one `<h1>`; no skipped heading levels (each heading is at most one level below the one before it, and the first one is `<h1>`, so h2 straight to h4 fails); every table has a header row (a row of `<th>` cells in `<thead>`, at least one with text); every link has text; no `id` occurs twice on a page.
+- No alt text check: images are never embedded (see below), so there is no `<img>` to check.
+- Headings map one to one: `#` becomes `<h1>`, `##` `<h2>` and so on. The generator does not renumber them, so a source with a skipped level or a second `#` heading fails until the Markdown is fixed. At the time of writing every page in `site/manifest.json` passes in a `--include-pending` preview.
+- Not checked: colour contrast, keyboard order, reading level, the wording of link text and anything that needs a browser or a person. These checks do not replace a human review.
 
 ## Markdown subset
 Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables with alignment, fenced and inline code, bold, italic, strikethrough, block quotes, rules and links.
@@ -52,4 +62,4 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 - Images are never embedded; only their alt text is shown. Photos need the separate review of #25 section 5.
 
 ## Not covered here
-Astro, DE/EN pages, journal, device profiles, GitHub status snapshot, link check, accessibility checks, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+Astro, DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.

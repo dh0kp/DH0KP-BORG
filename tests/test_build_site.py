@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Static site build (#25): manifest, Markdown converter, release rule, gate, links.
+"""Static site build (#25): manifest, Markdown converter, release rule, gate, links,
+offline link and accessibility checks.
 
 The private address used in the negative test is assembled at run time, so
 that this file itself passes the public gate.
@@ -11,9 +12,11 @@ import io
 import json
 import os
 import pathlib
+import socket
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -544,6 +547,200 @@ class ReleaseHashTest(unittest.TestCase):
                          hashlib.sha256((ROOT / p["source"]).read_bytes()).hexdigest())
 
 
+def frame(body, title="T", lang="en", head_extra=""):
+    """A minimal page in the shape render_page produces."""
+    lang_attr = f' lang="{lang}"' if lang is not None else ""
+    return (f"<!doctype html>\n<html{lang_attr}>\n<head>\n<title>{title}</title>\n{head_extra}</head>\n"
+            f"<body>\n<main>\n{body}\n</main>\n</body>\n</html>\n")
+
+
+class CheckSiteTest(unittest.TestCase):
+    """check_site on hand-written output trees: offline, nothing is fetched."""
+
+    def site(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def problems(self, body, **kw):
+        files = {"index.html": frame(body, **kw), "style.css": "",
+                 "docs/A.html": frame('<h1 id="a">A</h1>\n<h2 id="part-2">P</h2>')}
+        return B.check_site(self.site(files))
+
+    def assertProblem(self, body, needle, **kw):
+        found = self.problems(body, **kw)
+        self.assertTrue(any(needle in p for p in found), found)
+
+    def test_clean_page_passes(self):
+        body = ('<h1 id="t">T</h1>\n<h2 id="s">S</h2>\n<h3 id="u">U</h3>\n<h2 id="v">V</h2>\n'
+                '<p><a href="#s">s</a> <a href="docs/A.html">A</a> <a href="docs/A.html#part-2">P</a> '
+                '<a href="index.html#t">top</a> <a href="https://example.org/x">ext</a></p>\n'
+                '<table><thead><tr><th>A</th><th></th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>')
+        self.assertEqual(self.problems(body, head_extra='<link rel="stylesheet" href="style.css">\n'), [])
+
+    def test_internal_links(self):
+        for href, needle in (("docs/B.html", "not generated"), ("docs/A.md", "not generated"),
+                             ("#nope", "no matching id"), ("docs/A.html#nope", "no matching id"),
+                             ("style.css#x", "not a page"), ("../x.html", "leaves the site"),
+                             ("docs/../../x.html", "leaves the site"), ("docs/A.html?x=1", "query"),
+                             ("docs/", "not generated")):
+            with self.subTest(href=href):
+                self.assertProblem(f'<h1 id="t">T</h1><a href="{href}">x</a>', needle)
+
+    def test_relative_to_page_directory(self):
+        files = {"docs/A.html": frame('<h1 id="a">A</h1><a href="../index.html#t">h</a><a href="index.html">bad</a>'),
+                 "index.html": frame('<h1 id="t">T</h1>')}
+        found = B.check_site(self.site(files))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("docs/A.html:", found[0])
+        self.assertIn("not generated: index.html", found[0])
+
+    def test_link_stylesheet_must_exist(self):
+        self.assertProblem('<h1 id="t">T</h1>', "not generated: gone.css",
+                           head_extra='<link rel="stylesheet" href="gone.css">\n')
+
+    def test_external_only_https(self):
+        for href, needle in (("http://example.org/", "must be https: http:"),
+                             ("HTTP://example.org/", "must be https: HTTP:"),
+                             ("mailto:a@example.org", "must be https: mailto:"),
+                             ("javascript:alert(1)", "must be https: javascript:"),
+                             ("ftp://example.org/", "must be https: ftp:"),
+                             ("//example.org/x", "protocol-relative"),
+                             ("https:///path", "without a host")):
+            with self.subTest(href=href):
+                self.assertProblem(f'<h1 id="t">T</h1><a href="{href}">x</a>', needle)
+        self.assertEqual(self.problems('<h1 id="t">T</h1><a href="HTTPS://example.org/">x</a>'), [])
+
+    def test_external_links_are_never_fetched(self):
+        with mock.patch.object(socket, "socket", side_effect=AssertionError("network used")), \
+                mock.patch.object(socket, "create_connection", side_effect=AssertionError("network used")), \
+                mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("network used")):
+            self.assertEqual(self.problems('<h1 id="t">T</h1><a href="https://example.invalid/">x</a>'), [])
+
+    def test_lang(self):
+        self.assertProblem('<h1 id="t">T</h1>', "lang", lang=None)
+        self.assertProblem('<h1 id="t">T</h1>', "lang", lang="")
+        self.assertProblem('<h1 id="t">T</h1>', "lang", lang="en us")
+        self.assertEqual(self.problems('<h1 id="t">T</h1>', lang="de-DE"), [])
+
+    def test_title(self):
+        self.assertProblem('<h1 id="t">T</h1>', "<title>", title="")
+        self.assertProblem('<h1 id="t">T</h1>', "<title>", title="  ")
+
+    def test_exactly_one_h1(self):
+        self.assertProblem('<h2 id="s">S</h2>', "exactly one <h1>, found 0")
+        self.assertProblem('<h1 id="a">A</h1><h1 id="b">B</h1>', "exactly one <h1>, found 2")
+
+    def test_skipped_heading_levels(self):
+        self.assertProblem('<h1 id="t">T</h1><h2 id="s">S</h2><h4 id="u">U</h4>', "skipped: h2 to h4")
+        self.assertProblem('<h1 id="t">T</h1><h3 id="u">U</h3>', "skipped: h1 to h3")
+        self.assertProblem('<h2 id="s">S</h2><h1 id="t">T</h1>', "skipped: h- to h2")
+        self.assertEqual(self.problems('<h1 id="t">T</h1><h2 id="a">A</h2><h3 id="b">B</h3>'
+                                       '<h4 id="c">C</h4><h2 id="d">D</h2>'), [])
+
+    def test_table_header_row(self):
+        self.assertProblem('<h1 id="t">T</h1><table><tr><td>1</td></tr></table>', "table 1 has no header row")
+        self.assertProblem('<h1 id="t">T</h1><table><thead><tr><td>1</td></tr></thead></table>', "no header row")
+        self.assertProblem('<h1 id="t">T</h1><table><thead><tr><th> </th></tr></thead></table>', "no header row")
+        self.assertProblem('<h1 id="t">T</h1><table><tbody><tr><th>A</th></tr></tbody></table>', "no header row")
+
+    def test_link_text(self):
+        self.assertProblem('<h1 id="t">T</h1><a href="#t"></a>', "link without text")
+        self.assertProblem('<h1 id="t">T</h1><a href="#t">  <span> </span></a>', "link without text")
+        self.assertEqual(self.problems('<h1 id="t">T</h1><a href="#t"><code>x</code></a>'), [])
+
+    def test_duplicate_id(self):
+        self.assertProblem('<h1 id="t">T</h1><h2 id="t">S</h2>', "duplicate id t")
+
+
+class BuildCheckTest(unittest.TestCase):
+    """The checks inside build(): exit 4, output removed, the same in a preview."""
+
+    BASE = {"README.md": "# Home\n\nSee [A](docs/A.md).\n", "docs/A.md": "# A\n\n## Part 2\n\ntext\n"}
+
+    def make(self, readme=None, a=None):
+        files = dict(self.BASE)
+        files.update({k: v for k, v in (("README.md", readme), ("docs/A.md", a)) if v is not None})
+        repo = Repo(files, [page("README.md", "Home"), page("docs/A.md", "Page A")])
+        self.addCleanup(repo.cleanup)
+        return repo
+
+    def assertFails(self, repo, needle, include_pending=False):
+        code, err = repo.build(include_pending)
+        self.assertEqual(code, 4, err)
+        self.assertIn(needle, err)
+        self.assertIn("link/accessibility finding(s); output deleted", err)
+        self.assertFalse(repo.out.exists())
+        self.assertEqual(sorted(p.name for p in repo.out.parent.iterdir()), ["repo"])  # no staging left
+
+    def test_clean_build_passes(self):
+        repo = self.make(readme="# Home\n\n[A](docs/A.md#part-2) [ext](https://example.org/)\n")
+        code, err = repo.build()
+        self.assertEqual(code, 0, err)
+
+    def test_http_link_fails(self):
+        repo = self.make(readme="# Home\n\n[old](http://example.org/)\n")
+        self.assertFails(repo, "index.html:")
+        self.assertFails(repo, "external link must be https: http:", include_pending=True)
+
+    def test_converted_schemes_pass(self):
+        # mailto: and other schemes become plain text in the converter, so nothing is left to check.
+        repo = self.make(readme="# Home\n\n[m](mailto:a@example.org) [j](javascript:x)\n")
+        self.assertEqual(repo.build()[0], 0)
+
+    def test_broken_fragment_fails(self):
+        repo = self.make(readme="# Home\n\nSee [A](docs/A.md#no-such-part).\n")
+        self.assertFails(repo, "fragment has no matching id: docs/A.html#no-such-part")
+
+    def test_local_fragment_fails(self):
+        repo = self.make(a="# A\n\n[up](#nowhere)\n")
+        self.assertFails(repo, "docs/A.html:")
+
+    def test_skipped_heading_fails(self):
+        repo = self.make(a="# A\n\n## B\n\n#### D\n")
+        self.assertFails(repo, "docs/A.html: heading level skipped: h2 to h4")
+        self.assertFails(repo, "heading level skipped", include_pending=True)
+
+    def test_second_h1_fails(self):
+        repo = self.make(a="# A\n\n# Again\n")
+        self.assertFails(repo, "exactly one <h1>, found 2")
+
+    def test_empty_link_text_fails(self):
+        repo = self.make(readme="# Home\n\n[](docs/A.md)\n")
+        self.assertFails(repo, "link without text")
+
+    def test_failed_check_removes_earlier_output(self):
+        repo = self.make()
+        self.assertEqual(repo.build()[0], 0)
+        text = "# A\n\n### deep\n"
+        (repo.root / "docs/A.md").write_text(text, encoding="utf-8")
+        doc = json.loads((repo.root / B.MANIFEST).read_text(encoding="utf-8"))
+        doc["pages"][1]["sha256"] = sha(text)  # released again, so the check decides
+        repo.write_manifest(doc)
+        self.assertFails(repo, "h1 to h3")
+
+    def test_gate_finding_wins_and_hides_check_messages(self):
+        addr = ".".join(["192", "168", "7", "23"])
+        repo = self.make(readme=f"# Home\n\n[x](http://{addr}/)\n")
+        code, err = repo.build()
+        self.assertEqual(code, 1)
+        self.assertNotIn(addr, err)  # the check message would quote the href unmasked
+        self.assertNotIn("check:", err)
+        self.assertFalse(repo.out.exists())
+
+    def test_cli_exit_4(self):
+        repo = self.make(readme="# Home\n\n[old](http://example.org/)\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = B.main(["--root", str(repo.root), "--out", str(repo.out)])
+        self.assertEqual(code, 4)
+        self.assertFalse(repo.out.exists())
+
+
 class RepositorySiteTest(unittest.TestCase):
     def test_preview_of_repository_passes_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -553,6 +750,7 @@ class RepositorySiteTest(unittest.TestCase):
             self.assertEqual(code, 0, err.getvalue())
             for p in B.load_manifest(ROOT):
                 self.assertTrue((out / B.output_path(p["source"])).is_file())
+            self.assertEqual(B.check_site(out), [])  # links and accessibility subset of the real sources
 
     def test_no_deploy_workflow(self):
         workflows = ROOT / ".github" / "workflows"

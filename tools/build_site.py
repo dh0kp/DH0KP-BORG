@@ -12,9 +12,13 @@ An approved entry records the sha256 of the released source bytes; a source
 that no longer matches is not built (exit 3) until it is released again.
 Every source and every output file then goes through the public gate
 (``borg.publicgate``); on any finding the output is deleted.
+After the gate, every generated page is checked offline (``check_site``):
+internal links and fragments must resolve, external links must be https and
+are never fetched, plus a basic accessibility subset.
 Exit 0: built. 1: gate findings, nothing left at DIR. 2: invalid manifest,
 missing source or an unusable DIR. 3: an approved source changed since its
-release, nothing left at DIR. Publishes nothing, deploys nothing; ``--hash``
+release, nothing left at DIR. 4: link or accessibility findings, nothing
+left at DIR. Publishes nothing, deploys nothing; ``--hash``
 only prints and never edits the manifest.
 """
 import argparse
@@ -28,6 +32,8 @@ import re
 import shutil
 import sys
 import tempfile
+import urllib.parse
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -670,6 +676,171 @@ def gate(root, sources, dest):
     return findings
 
 
+# ---------------------------------------------------------------- checks
+
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_LANG = re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")
+_HEADING = re.compile(r"h[1-6]")
+
+
+class PageParser(HTMLParser):
+    """Collects what the offline checks need from one generated page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lang = None
+        self.ids = []
+        self.headings = []      # levels in document order
+        self.titles = []        # text of each <title>
+        self.links = []         # (tag, href, text or None for <link>), line
+        self.tables = []        # [has header row]
+        self._title = None
+        self._anchor = None     # [href, text parts, line]
+        self._table = []        # stack: [in thead, current row tags, header seen]
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "html" and self.lang is None:
+            self.lang = a.get("lang") or ""
+        if a.get("id") is not None:
+            self.ids.append(a["id"])
+        if _HEADING.fullmatch(tag):
+            self.headings.append(int(tag[1]))
+        elif tag == "title":
+            self._title = []
+        elif tag == "a" and "href" in a:
+            self._anchor = [a["href"] or "", [], self.getpos()[0]]
+        elif tag == "link" and "href" in a:
+            self.links.append(("link", a["href"] or "", None, self.getpos()[0]))
+        elif tag == "table":
+            self._table.append({"thead": False, "row": None, "header": False})
+        elif self._table:
+            t = self._table[-1]
+            if tag == "thead":
+                t["thead"] = True
+            elif tag == "tr":
+                t["row"] = []
+            elif tag in ("th", "td") and t["row"] is not None:
+                t["row"].append([tag, []])
+
+    def handle_endtag(self, tag):
+        if tag == "title" and self._title is not None:
+            self.titles.append("".join(self._title))
+            self._title = None
+        elif tag == "a" and self._anchor is not None:
+            href, text, line = self._anchor
+            self.links.append(("a", href, "".join(text), line))
+            self._anchor = None
+        elif tag == "table" and self._table:
+            self.tables.append(self._table.pop()["header"])
+        elif self._table:
+            t = self._table[-1]
+            if tag == "thead":
+                t["thead"] = False
+            elif tag == "tr" and t["row"] is not None:
+                row = t["row"]
+                if (t["thead"] and row and all(c[0] == "th" for c in row)
+                        and any("".join(c[1]).strip() for c in row)):
+                    t["header"] = True
+                t["row"] = None
+
+    def handle_data(self, data):
+        if self._title is not None:
+            self._title.append(data)
+        if self._anchor is not None:
+            self._anchor[1].append(data)
+        if self._table and self._table[-1]["row"]:
+            self._table[-1]["row"][-1][1].append(data)
+
+
+def parse_page(text):
+    parser = PageParser()
+    parser.feed(text)
+    parser.close()
+    return parser
+
+
+def _page_problems(rel, doc):
+    """Basic offline accessibility subset of one page (no images: no alt check)."""
+    out = []
+    if not doc.lang or not _LANG.fullmatch(doc.lang):
+        out.append(f"{rel}: <html> has no valid lang attribute")
+    if len(doc.titles) != 1 or not doc.titles[0].strip():
+        out.append(f"{rel}: needs exactly one non-empty <title>")
+    h1 = doc.headings.count(1)
+    if h1 != 1:
+        out.append(f"{rel}: needs exactly one <h1>, found {h1}")
+    prev = 0
+    for level in doc.headings:
+        if level > prev + 1:
+            out.append(f"{rel}: heading level skipped: h{prev or '-'} to h{level}")
+        prev = level
+    for k, has_header in enumerate(doc.tables, 1):
+        if not has_header:
+            out.append(f"{rel}: table {k} has no header row")
+    for tag, href, text, line in doc.links:
+        if tag == "a" and not text.strip():
+            out.append(f"{rel}:{line}: link without text ({href or 'empty href'})")
+    seen = set()
+    for i in doc.ids:
+        if i in seen:
+            out.append(f"{rel}: duplicate id {i}")
+        seen.add(i)
+    return out
+
+
+def _link_problem(rel, href, files, ids):
+    """None if ``href`` on page ``rel`` is fine, else the problem. Never fetches."""
+    head = href.split(":", 1)[0] if ":" in href else None
+    if head is not None and _SCHEME.fullmatch(head):
+        if head.lower() != "https":
+            return f"external link must be https: {head}:"
+        parts = urllib.parse.urlsplit(href)
+        return None if parts.netloc else "https link without a host"
+    if href.startswith("//"):
+        return "protocol-relative link; external links must be https"
+    path, _, frag = href.partition("#")
+    if "?" in path:
+        return f"internal link with a query: {href}"
+    path = urllib.parse.unquote(path)
+    here = posixpath.dirname(rel)
+    target = posixpath.normpath(posixpath.join(here, path)) if path else rel
+    if target == ".." or target.startswith("../") or target.startswith("/"):
+        return f"internal link leaves the site: {href}"
+    if target not in files:
+        return f"internal link to a file that was not generated: {href}"
+    if frag:
+        if target not in ids:
+            return f"fragment on a file that is not a page: {href}"
+        if urllib.parse.unquote(frag) not in ids[target]:
+            return f"fragment has no matching id: {href}"
+    return None
+
+
+def check_site(dest):
+    """Offline link and accessibility checks of every generated page in ``dest``.
+    Returns the list of problems (empty: all pass). Nothing is fetched."""
+    dest = Path(dest)
+    files, pages = set(), {}
+    for dirpath, dirs, names in os.walk(dest):
+        dirs.sort()
+        for name in sorted(names):
+            rel = Path(dirpath, name).relative_to(dest).as_posix()
+            files.add(rel)
+            if rel.endswith(".html"):
+                pages[rel] = parse_page((dest / rel).read_text(encoding="utf-8"))
+    ids = {rel: set(doc.ids) for rel, doc in pages.items()}
+    problems = []
+    for rel in sorted(pages):
+        doc = pages[rel]
+        problems.extend(_page_problems(rel, doc))
+        for _tag, href, _text, line in doc.links:
+            msg = _link_problem(rel, href, files, ids)
+            if msg:
+                problems.append(f"{rel}:{line}: {msg}")
+    return problems
+
+
 def prepare_out(out):
     """Refuse a non-empty DIR that is not an earlier build; remove an earlier build."""
     out = Path(out)
@@ -683,7 +854,7 @@ def prepare_out(out):
 
 
 def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
-    """Return the exit code (0, 1, 2 or 3)."""
+    """Return the exit code (0, 1, 2, 3 or 4)."""
     stream = stream or sys.stderr
     root = Path(root).resolve()
     try:
@@ -710,10 +881,17 @@ def build(root, out, include_pending=False, manifest=MANIFEST, stream=None):
             return 2
         findings = gate(root, [p["source"] for p in pages], stage)
         if findings:
+            # Check messages quote hrefs unmasked, so they are not printed here.
             for f in findings:
                 print(f.format(), file=stream)
             print(f"build_site: {len(findings)} gate finding(s); output deleted", file=stream)
             return 1
+        problems = check_site(stage)
+        if problems:
+            for msg in problems:
+                print(f"build_site: check: {msg}", file=stream)
+            print(f"build_site: {len(problems)} link/accessibility finding(s); output deleted", file=stream)
+            return 4
         stage.rename(out)
         stage = None
     finally:
