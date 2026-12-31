@@ -973,6 +973,319 @@ class BuildNoControlsTest(unittest.TestCase):
         self.assertFalse(repo.out.exists())
 
 
+def tree_hash(d):
+    """sha256 over "path NUL sha256(bytes)" lines of every file in ``d``, sorted."""
+    d = pathlib.Path(d)
+    h = hashlib.sha256()
+    for dirpath, dirs, names in os.walk(d):
+        dirs.sort()
+        for name in sorted(names):
+            p = pathlib.Path(dirpath, name)
+            h.update(f"{p.relative_to(d).as_posix()}\0{hashlib.sha256(p.read_bytes()).hexdigest()}\n".encode())
+    return h.hexdigest()
+
+
+def run(fn, *args, **kw):
+    err = io.StringIO()
+    code = fn(*args, stream=err, **kw)
+    return code, err.getvalue()
+
+
+class StageTest(unittest.TestCase):
+    """--stage DIR (ADR-0020 step 3): fragments and pages.json, approved pages only."""
+    FILES = {
+        "README.md": "# Home\n\nSee [A](docs/A.md), [P](docs/P.md).\n\n<b>raw</b>\n",
+        "docs/A.md": "# A\n\nBack [home](../README.md#home).\n",
+        "docs/P.md": "# Pending\n\nnot released yet\n",
+    }
+
+    def make(self, files=None, pages=None):
+        repo = Repo(files or self.FILES, pages or [
+            page("README.md", "Home"), page("docs/A.md", "Page <A>"),
+            page("docs/P.md", "Page P", release="pending")])
+        self.addCleanup(repo.cleanup)
+        repo.stage_dir = repo.out.parent / "stage"
+        return repo
+
+    def stage(self, repo):
+        return run(B.stage, repo.root, repo.stage_dir)
+
+    def test_format(self):
+        repo = self.make()
+        code, err = self.stage(repo)
+        self.assertEqual(code, 0, err)
+        self.assertIn("2 approved page(s) staged", err)
+        st = repo.stage_dir
+        files = sorted(p.relative_to(st).as_posix() for p in st.rglob("*") if p.is_file())
+        self.assertEqual(files, [B.STAGE_MARKER, "fragments/docs/A.html", "fragments/index.html", "pages.json"])
+        text = (st / "pages.json").read_text(encoding="utf-8")
+        doc = json.loads(text)
+        self.assertEqual(text, json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n")  # stable form
+        self.assertEqual(set(doc), {"version", "pages"})
+        self.assertEqual(doc["version"], 1)
+        manifest = json.loads((repo.root / B.MANIFEST).read_text(encoding="utf-8"))["pages"]
+        for nav, (rec, entry) in enumerate(zip(doc["pages"], manifest[:2])):
+            self.assertEqual(set(rec), {"path", "title", "nav", "source", "sha256", "approved_on",
+                                        "approved_by", "fragment", "fragment_sha256"})
+            self.assertEqual(rec["nav"], nav)
+            self.assertEqual(rec["path"], B.output_path(entry["source"]))
+            for key in ("title", "source", "sha256", "approved_on", "approved_by"):
+                self.assertEqual(rec[key], entry[key])
+            self.assertEqual(rec["fragment"], "fragments/" + rec["path"])
+            frag = (st / rec["fragment"]).read_bytes()
+            self.assertEqual(rec["fragment_sha256"], hashlib.sha256(frag).hexdigest())
+            self.assertNotIn(b"<html", frag)   # a body fragment, not a page
+        self.assertEqual(doc["pages"][1]["title"], "Page <A>")  # raw data; the layout escapes it
+        home = (st / "fragments/index.html").read_text(encoding="utf-8")
+        self.assertIn("&lt;b&gt;raw&lt;/b&gt;", home)          # escaped by the converter
+        self.assertIn('<a href="docs/A.html">A</a>', home)
+        self.assertNotIn("P.html", home)                        # pending page: plain text
+        self.assertNotIn("Pending", text)
+
+    def test_fragments_are_the_build_bodies(self):
+        """The same code path: the --out pages are the staged fragments in today's layout."""
+        repo = self.make()
+        self.assertEqual(self.stage(repo)[0], 0)
+        self.assertEqual(repo.build()[0], 0)
+        doc = json.loads((repo.stage_dir / "pages.json").read_text(encoding="utf-8"))
+        nav = [{"source": r["source"], "title": r["title"]} for r in sorted(doc["pages"], key=lambda r: r["nav"])]
+        for rec in doc["pages"]:
+            body = (repo.stage_dir / rec["fragment"]).read_text(encoding="utf-8")
+            page_ = {"source": rec["source"], "title": rec["title"]}
+            self.assertEqual(B.render_page(page_, body, nav, preview=False), repo.read(rec["path"]))
+
+    def test_deterministic(self):
+        repo = self.make()
+        self.assertEqual(self.stage(repo)[0], 0)
+        first = tree_hash(repo.stage_dir)
+        self.assertEqual(self.stage(repo)[0], 0)  # an earlier stage is replaced
+        self.assertEqual(tree_hash(repo.stage_dir), first)
+
+    def test_changed_source_is_never_staged(self):
+        repo = self.make()
+        (repo.root / "docs/A.md").write_text("# A\n\nedited\n", encoding="utf-8")
+        code, err = self.stage(repo)
+        self.assertEqual(code, 3)
+        self.assertIn("docs/A.md: source changed since release", err)
+        self.assertIn("nothing staged", err)
+        self.assertFalse(repo.stage_dir.exists())
+        self.assertEqual(sorted(p.name for p in repo.stage_dir.parent.iterdir()), ["repo"])  # no temp left
+
+    def test_only_pending_stages_nothing(self):
+        repo = self.make(pages=[page("README.md", release="pending")])
+        code, err = self.stage(repo)
+        self.assertEqual(code, 0)
+        self.assertIn("nothing staged", err)
+        self.assertFalse(repo.stage_dir.exists())
+
+    def test_stage_into_refuses_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(B.BuildError):
+                B.stage_into(tmp, [page("README.md", release="pending")], tmp)
+
+    def test_gate_finding_exit_1(self):
+        files = dict(self.FILES)
+        addr = ".".join(["192", "168", "7", "23"])
+        files["docs/A.md"] = f"# A\n\nat {addr}\n"
+        repo = self.make(files=files)
+        code, err = self.stage(repo)
+        self.assertEqual(code, 1)
+        self.assertNotIn(addr, err)
+        self.assertFalse(repo.stage_dir.exists())
+
+    def test_control_finding_exit_5(self):
+        files = dict(self.FILES)
+        files["docs/A.md"] = "# A\n\nsee [api](https://example.org/api/x)\n"
+        repo = self.make(files=files)
+        code, err = self.stage(repo)
+        self.assertEqual(code, 5)
+        self.assertIn("build_site: controls: docs/A.html:", err)
+        self.assertFalse(repo.stage_dir.exists())
+
+    def test_dir_protection(self):
+        repo = self.make()
+        repo.stage_dir.mkdir()
+        keep = repo.stage_dir / "important.txt"
+        keep.write_text("x", encoding="utf-8")
+        code, err = self.stage(repo)
+        self.assertEqual(code, 2)
+        self.assertIn("--stage", err)
+        self.assertTrue(keep.is_file())
+        # A site build is not a stage and a stage is not a site build.
+        self.assertEqual(repo.build()[0], 0)
+        self.assertEqual(run(B.stage, repo.root, repo.out)[0], 2)
+        keep.unlink()
+        self.assertEqual(self.stage(repo)[0], 0)
+        self.assertEqual(run(B.build, repo.root, repo.stage_dir)[0], 2)
+        self.assertTrue((repo.stage_dir / "pages.json").is_file())
+
+    def test_cli(self):
+        repo = self.make()
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = B.main(["--root", str(repo.root), "--stage", str(repo.stage_dir)])
+        self.assertEqual(code, 0)
+        self.assertTrue((repo.stage_dir / "pages.json").is_file())
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            B.main(["--root", str(repo.root), "--stage", str(repo.stage_dir), "--include-pending"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            B.main(["--stage", str(repo.stage_dir), "--out", str(repo.out)])
+
+
+class CheckDirTest(unittest.TestCase):
+    """--check DIR (ADR-0020 step 2): the output checks on an existing directory."""
+
+    def setUp(self):
+        self.repo = Repo(BuildTest.FILES, [page("README.md", "Home"), page("docs/A.md", "Page A")])
+        self.addCleanup(self.repo.cleanup)
+        self.assertEqual(self.repo.build()[0], 0)
+        self.site = self.repo.out
+
+    def check(self, dest=None):
+        return run(B.check, dest or self.site)
+
+    def test_clean_site_passes_and_is_untouched(self):
+        before = tree_hash(self.site)
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertIn("checks passed", err)
+        self.assertEqual(tree_hash(self.site), before)
+
+    def test_without_marker(self):
+        (self.site / B.MARKER).unlink()  # an Astro output has no build marker
+        self.assertEqual(self.check()[0], 0)
+
+    def test_missing_or_not_a_directory(self):
+        self.assertEqual(self.check(self.site.parent / "nope")[0], 2)
+        self.assertEqual(self.check(self.site / "index.html")[0], 2)
+        link = self.site.parent / "link"
+        link.symlink_to(self.site, target_is_directory=True)
+        code, err = self.check(link)
+        self.assertEqual(code, 2)
+        self.assertIn("not a directory", err)
+
+    def test_empty_directory_fails(self):
+        empty = self.site.parent / "empty"
+        empty.mkdir()
+        code, err = self.check(empty)
+        self.assertEqual(code, 4)
+        self.assertIn("no .html page", err)
+
+    def test_symlink_fails_before_anything_is_read(self):
+        secret = self.site.parent / "outside.css"
+        secret.write_text("a { b: c } /* " + ".".join(["10", "1", "2", "3"]) + " */\n", encoding="utf-8")
+        (self.site / "x.css").symlink_to(secret)
+        code, err = self.check()
+        self.assertEqual(code, 5)
+        self.assertIn("build_site: controls: x.css: symlink not allowed", err)
+        self.assertNotIn("private", err)  # the target was not scanned
+        (self.site / "x.css").unlink()
+        (self.site / "sub").symlink_to(self.site.parent, target_is_directory=True)
+        self.assertEqual(self.check()[0], 5)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
+    def test_fifo_fails_without_blocking(self):
+        os.mkfifo(self.site / "pipe.html")
+        code, err = self.check()
+        self.assertEqual(code, 5)
+        self.assertIn("pipe.html: not a regular file", err)
+
+    def test_unexpected_suffix_fails(self):
+        for name in ("app.js", "data.json", "icon.svg", "README"):
+            with self.subTest(name=name):
+                (self.site / name).write_text("x\n", encoding="utf-8")
+                code, err = self.check()
+                self.assertEqual(code, 5)
+                self.assertIn(f"{name}: file type not allowed", err)
+                (self.site / name).unlink()
+
+    def test_gate_finding_exit_1_and_dir_kept(self):
+        addr = ".".join(["192", "168", "7", "23"])
+        p = self.site / "docs/A.html"
+        p.write_text(p.read_text(encoding="utf-8").replace("</main>", f'<a href="#x">{addr}</a></main>'),
+                     encoding="utf-8")
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertNotIn(addr, err)
+        self.assertNotIn("build_site: check:", err)  # later stages do not run
+        self.assertIn("check failed", err)
+        self.assertTrue(p.is_file())  # --check never deletes
+
+    def test_control_finding_exit_5(self):
+        p = self.site / "index.html"
+        p.write_text(p.read_text(encoding="utf-8").replace("</main>", "<script></script></main>"), encoding="utf-8")
+        code, err = self.check()
+        self.assertEqual(code, 5)
+        self.assertIn("index.html:", err)
+        self.assertIn(": script", err)
+
+    def test_link_finding_exit_4(self):
+        p = self.site / "index.html"
+        p.write_text(p.read_text(encoding="utf-8").replace("</main>", '<p><a href="gone.html">x</a></p></main>'),
+                     encoding="utf-8")
+        code, err = self.check()
+        self.assertEqual(code, 4)
+        self.assertIn("not generated: gone.html", err)
+
+    def test_stage_dir_is_not_a_site(self):
+        st = self.site.parent / "stage"
+        self.assertEqual(run(B.stage, self.repo.root, st)[0], 0)
+        self.assertEqual(self.check(st)[0], 5)
+
+    def test_cli(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(B.main(["--check", str(self.site)]), 0)
+            self.assertEqual(B.main(["--check", str(self.site.parent / "nope")]), 2)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            B.main(["--check", str(self.site), "--include-pending"])
+
+
+class ByteIdentityTest(unittest.TestCase):
+    """--out shares convert_pages with --stage (ADR-0020 step 3). The tree hashes
+    were taken with tools/build_site.py before that refactor (main at f5c3058)."""
+    FILES = {
+        "README.md": ("<!-- SPDX -->\n# Home\n\nSee [A](docs/A.md#list), [P](docs/P.md), [sub](docs/sub/README.md)"
+                      " and [x](CONTRIBUTING.md).\n\n| a | b |\n|:--|--:|\n| `x|y` | **b** |\n"),
+        "docs/A.md": ("# A\n\n## List\n\n- one\n  - two\n1. three\n\n> quoted *text* <b>raw</b>\n\n```py\n"
+                      "x = '<tag>'\n```\n\n---\n\nBack [home](../README.md#home) ~~old~~.\n"),
+        "docs/sub/README.md": "# Sub & more\n\nUp [A](../A.md).\n",
+        "docs/P.md": "# Pending\n\nnot released yet\n",
+    }
+    FIXTURE = {
+        "approved": "de99fc41a0ff75d2f4a6b886f918bd3a03c8b492f7afe5a25f548b42d654a913",
+        "preview": "97a9f4ce1329852c7f502aa357f079a96b8af2d9d95f9e7467a71386f073ba1e",
+        "preview-changed": "5330b5c7f4da1a5fcfeffd2c9addae39cae69a5ba16f1b4cd8aae7f534d296c0",
+    }
+    # The repository build for exactly this manifest (its sha256 binds every source).
+    REPO_MANIFEST = "0b45ac0c189521c2dba1662d2772c32205d2e24fa550a93b7fead6833527b20f"
+    REPO = {
+        "approved": "f5e1716db4638b1845d5ce08b7c0ca95eb5961044ac55df88e69fa18a627ba01",
+        "preview": "ecdd8598b735f39384ab87f768f9195a1ddfa174a903921845fd64ef78c22aea",
+    }
+
+    def test_fixture_output_unchanged(self):
+        repo = Repo(dict(self.FILES), [page("README.md", "Home"), page("docs/A.md", "Page <A> & co"),
+                                       page("docs/sub/README.md", "Sub"), page("docs/P.md", "Page P", "pending")])
+        self.addCleanup(repo.cleanup)
+        for mode, pending in (("approved", False), ("preview", True)):
+            code, err = repo.build(include_pending=pending)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(tree_hash(repo.out), self.FIXTURE[mode], mode)
+        (repo.root / "docs/A.md").write_text(self.FILES["docs/A.md"] + "changed\n", encoding="utf-8")
+        self.assertEqual(repo.build(include_pending=True)[0], 0)
+        self.assertEqual(tree_hash(repo.out), self.FIXTURE["preview-changed"])
+
+    def test_repository_output_unchanged(self):
+        digest = hashlib.sha256((ROOT / B.MANIFEST).read_bytes()).hexdigest()
+        if digest != self.REPO_MANIFEST:
+            self.skipTest("site/manifest.json changed since the refactor; the fixture test still binds the output")
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode, pending in (("approved", False), ("preview", True)):
+                out = pathlib.Path(tmp) / mode
+                code, err = run(B.build, ROOT, out, pending)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(tree_hash(out), self.REPO[mode], mode)
+
+
 class RepositorySiteTest(unittest.TestCase):
     def test_preview_of_repository_passes_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
