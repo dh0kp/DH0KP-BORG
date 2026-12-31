@@ -49,7 +49,7 @@ import time
 
 from . import deck
 from .auth import CounterStore, KeyringError, NodeKeyring
-from .http import CoreServer
+from .http import CoreServer, check_allow_host
 from .k1_images import ImageDir
 from .log_view import LogReader
 from .radio_view import RigReader
@@ -116,7 +116,15 @@ def main(argv=None) -> int:
     ap.add_argument("--rx-monitor-url", metavar="URL",
                     help="link to the RX Monitor (separate application) shown in the deck; "
                     "http or https, no credentials; never requested by the core")
+    ap.add_argument("--allow-host", metavar="NAME[:PORT]",
+                    help="one extra Host header accepted for GET (a local reverse proxy that "
+                    "forwards its own name, #24); the bind stays loopback")
     args = ap.parse_args(argv)
+    if args.allow_host is not None:
+        try:
+            check_allow_host(args.allow_host)
+        except ValueError as e:
+            ap.error(f"--allow-host: {e}")
     if args.rx_monitor_url is not None:
         try:
             deck.check_link_url(args.rx_monitor_url)
@@ -161,7 +169,8 @@ def main(argv=None) -> int:
                      max_skew_s=args.max_skew, rig=rig,
                      radio_images=ImageDir(args.radio_images) if args.radio_images else None,
                      logbook=LogReader(args.logbook) if args.logbook else None,
-                     spectrum=spectrum, rx_monitor_url=args.rx_monitor_url).start()
+                     spectrum=spectrum, rx_monitor_url=args.rx_monitor_url,
+                     allow_host=args.allow_host).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address

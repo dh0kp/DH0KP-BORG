@@ -41,7 +41,7 @@ Open points:
 | `POST /v0/nodes/heartbeat` | Only with `--node-keys`: signed envelope, see below |
 | Anything else | 404, or 405 for any other non-GET method/path (incl. HEAD/OPTIONS). Without a keyring every POST is 405 as before. |
 
-- **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421. A reverse proxy must therefore set `Host` to the core's loopback address; see docs/COMMAND_DECK.md for the proxy configuration.
+- **DNS-Rebinding:** Requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` (optionally with port) get 421. A reverse proxy must therefore set `Host` to the core's loopback address; see docs/COMMAND_DECK.md for the proxy configuration. Alternatively the operator starts the core with `--allow-host NAME[:PORT]`: exactly that one extra `Host` is accepted, for GET only (#24). Node POSTs still need a loopback `Host`, and the bind stays loopback. The name is a start-up argument and never appears in the repository.
 - **Lock:** Registry responses are built under the registry lock and sent outside it. Gates, upstream, the radio, log, spectrum, academy and identity views and UI files do not touch the registry and are built without the lock.
 - **Headers:** every response carries a strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
