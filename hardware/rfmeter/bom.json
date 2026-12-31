@@ -1,0 +1,281 @@
+{
+  "format": "borg.rfmeter.bom",
+  "version": "1",
+  "issue": "dh0kp/DH0KP-BORG#191",
+  "status": "design",
+  "pool": "hardware/pool.json",
+  "note": "Stage A design BOM for docs/RF_METER_DESIGN.md. Status follows hardware/pool.json only: in-stock = the pool counts the lot physically (arrived-unverified, qualified, reserved or in-use), ordered = the pool books it as ordered, missing = not in the pool. In-stock is not qualified and not free: claimed_for_191 says whether the pool holds a claim for #191. Quantities are design assumptions for the three-module plan. No prices, no shop links, no purchase order: a missing item is a gap to report in #39/#144, not a purchase.",
+  "items": [
+    {
+      "id": "adc",
+      "role": "Simultaneous sampling of the conditioned detector voltages (FWD/REV per module), module ID and temperature; not RF",
+      "modules": [
+        "common"
+      ],
+      "quantity": 1,
+      "unit": "board",
+      "status": "in-stock",
+      "lot": "ADC-AD7606",
+      "claimed_for_191": true,
+      "notes": "Operator reservation 2026-12-28 (#144), provisional until electrical QA (board revision, interface, logic levels, supply, range jumpers)."
+    },
+    {
+      "id": "mcu",
+      "role": "Reads the ADC, applies calibration (borg.rfmeter), reports results; never drives PTT",
+      "modules": [
+        "common"
+      ],
+      "quantity": 1,
+      "unit": "board",
+      "status": "in-stock",
+      "lot": "MCU-S3-N16R8",
+      "claimed_for_191": false,
+      "notes": "The pool has the type, but both units are claimed elsewhere (churchedge#775, #23); no free unit for #191. A unit needs a claim in #144 first."
+    },
+    {
+      "id": "coupler-hf",
+      "role": "HF bidirectional coupler 1.8-30 MHz (transformer type, ferrite cores), shielded 50 ohm through-line",
+      "modules": [
+        "hf"
+      ],
+      "quantity": 1,
+      "unit": "module",
+      "status": "missing",
+      "notes": "Core material, turns ratio and termination resistors not chosen. PASS-IND (colour-band inductors) is no substitute for ferrite cores."
+    },
+    {
+      "id": "coupler-vhf",
+      "role": "VHF bidirectional coupler 30-200 MHz (coupled-line on an impedance-controlled board), shielded",
+      "modules": [
+        "vhf"
+      ],
+      "quantity": 1,
+      "unit": "module",
+      "status": "missing",
+      "notes": "First module (#7, 144 MHz). Board and layout do not exist; no breadboard in the RF path (#191)."
+    },
+    {
+      "id": "coupler-uhf",
+      "role": "UHF bidirectional coupler 200-500 MHz (coupled-line), shielded",
+      "modules": [
+        "uhf"
+      ],
+      "quantity": 1,
+      "unit": "module",
+      "status": "missing",
+      "notes": "Second module (#23, 430-440 MHz). Board and layout do not exist."
+    },
+    {
+      "id": "detector-log",
+      "role": "Logarithmic detector, one each for FWD and REV per module",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "AD8307 is the candidate named in #39; suitability at the upper band end is open (#191). Not in the pool."
+    },
+    {
+      "id": "detector-schottky",
+      "role": "Alternative Schottky diode detector per branch",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "PASS-MIX (ordered, contents not inventoried) may contain diodes, but no Schottky type is identified, so it is not counted here (#191: only after identification and assessment)."
+    },
+    {
+      "id": "pad-detector",
+      "role": "Fixed 50 ohm attenuator in front of each detector (protection and level setting)",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Value is a design assumption (10 dB, see the power budget); resistor type and RF suitability to be chosen."
+    },
+    {
+      "id": "coupler-termination",
+      "role": "Termination resistors of the coupled ports",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Non-inductive type needed; PASS-MIX contents are not identified, so not counted."
+    },
+    {
+      "id": "conn-n-chassis",
+      "role": "N female chassis connectors, IN and OUT per module",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "piece",
+      "status": "ordered",
+      "lot": "RF-N-FLANGE",
+      "notes": "Pool: one order unit, piece count pending receipt; may be fewer than 6. Connector qualification open."
+    },
+    {
+      "id": "conn-n-cable",
+      "role": "N male clamp connectors for short RG58 test leads",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 4,
+      "unit": "piece",
+      "status": "ordered",
+      "lot": "RF-N-CLAMP-RG58",
+      "notes": "Cable fit to be verified."
+    },
+    {
+      "id": "coax-test-lead",
+      "role": "50 ohm coax for test leads between radio, meter and load",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 2,
+      "unit": "metre",
+      "status": "ordered",
+      "lot": "RF-COAX-RG58CU",
+      "notes": "Loss and assembly to be verified; loss at 430 MHz enters the error budget."
+    },
+    {
+      "id": "adapter-pl259-n",
+      "role": "Adapter from a UHF (SO-239) radio socket to the meter's N connector",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 1,
+      "unit": "piece",
+      "status": "ordered",
+      "lot": "RF-UHF-M-N-F",
+      "notes": "That the first radio (#7) has a UHF socket is an assumption. UHF connectors are a known weak point above 300 MHz; prefer N on the UHF path."
+    },
+    {
+      "id": "adapter-set",
+      "role": "SMA/BNC/N adapters for bench setups",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 1,
+      "unit": "set",
+      "status": "ordered",
+      "lot": "RF-ADAPTER-SET-SMA-20",
+      "notes": "All properties unverified; F adapters are 75 ohm and never used as 50 ohm measurement adapters (#144)."
+    },
+    {
+      "id": "module-id",
+      "role": "Module identification divider per module (DC, read on one ADC channel)",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 3,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Ordinary resistors, DC only, not in the RF path. PASS-MIX (ordered) may cover them once its values are inventoried; until then not counted."
+    },
+    {
+      "id": "detector-buffer",
+      "role": "Op-amp buffer or level shift between detector output and ADC input",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 6,
+      "unit": "channel",
+      "status": "missing",
+      "notes": "IC-MIX (ordered) has no identified types yet, so not counted. Needed only if the detector output does not fit the AD7606 range."
+    },
+    {
+      "id": "temp-sensor",
+      "role": "Temperature sensor in each module next to the coupler, for the rating check (temp_c) and drift",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 3,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Without it, the rating check denies (no temperature given)."
+    },
+    {
+      "id": "enclosure",
+      "role": "Shielded metal housing per module",
+      "modules": [
+        "hf",
+        "vhf",
+        "uhf"
+      ],
+      "quantity": 3,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Shielded, impedance-controlled through path required (#191)."
+    },
+    {
+      "id": "load-50",
+      "role": "Known 50 ohm load rated above the module limit, for stage B/C",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 1,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Rating and return loss up to 500 MHz must be known; not in the pool."
+    },
+    {
+      "id": "mismatch-refs",
+      "role": "Defined mismatch references (for example SWR 1.5, 2 and 3), small-signal",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 3,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "Stage B/C only; Open/Short/Load only in the safe small-signal mode (#191)."
+    },
+    {
+      "id": "reference-vna",
+      "role": "Independent reference for coupling, directivity and insertion loss",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 1,
+      "unit": "piece",
+      "status": "missing",
+      "notes": "#39 names a NanoVNA as reference; it is not in the pool. An existing or borrowed instrument is preferred (#191)."
+    },
+    {
+      "id": "scope-lf",
+      "role": "LF/DC diagnosis of detector and ADC signals",
+      "modules": [
+        "lab"
+      ],
+      "quantity": 1,
+      "unit": "piece",
+      "status": "in-stock",
+      "lot": "LAB-SCOPE-CO601",
+      "claimed_for_191": false,
+      "notes": "Named in #191; qualification in #127. No claim for #191; not an RF reference."
+    }
+  ]
+}
