@@ -24,6 +24,7 @@ gates (#17) decide independently (ADR-0007). `now` is monotonic seconds.
 """
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from typing import Callable
@@ -58,7 +59,10 @@ def base_callsign(text: str) -> str:
     Splits on '/' and needs exactly one part with a callsign shape; anything
     else (no part, or two parts that could each be a callsign) is refused.
     """
-    parts = [p for p in str(text).upper().split("/") if CALLSIGN.match(p)]
+    text = str(text)
+    if not re.fullmatch(r"[A-Za-z0-9/]+", text):         # no whitespace, newline or other bytes
+        raise LeaseError(f"callsign {text!r} has characters other than letters, digits and '/'")
+    parts = [p for p in text.upper().split("/") if CALLSIGN.fullmatch(p)]
     if len(parts) != 1:
         raise LeaseError(f"no unambiguous base callsign in {text!r}")
     return parts[0]

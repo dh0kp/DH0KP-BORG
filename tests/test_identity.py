@@ -405,7 +405,8 @@ class LeaseTests(unittest.TestCase):
                     self.lm.acquire(OP, alias, "control", 1.0, 60, site="site-b")
                 self.assertTrue(self.lm.validate(alias, a.token, 1.0))
                 self.assertEqual(self.lm.current(alias, 1.0), a)
-        for bad in ("callsign:Q0TEST/Q1TEST", "callsign:TRAINEE", "callsign:/T"):
+        for bad in ("callsign:Q0TEST/Q1TEST", "callsign:TRAINEE", "callsign:/T",
+                    "callsign:Q0TEST\n", "callsign:Q0TEST/T\n", "callsign:Q0TEST ", "callsign:Q0TEST\t/T"):
             with self.subTest(bad), self.assertRaises(LeaseError):
                 self.lm.acquire(OP, bad, "control", 1.0, 60, site="site-b")
             self.assertIsNone(self.lm.current(bad, 1.0))
