@@ -4,11 +4,16 @@
 
     PYTHONPATH=src python3 -m borg.core --manifests contracts/examples [--port 8740]
     [--node-keys /path/outside/repo/node-keys.json [--node-counters /path/counters.json]]
-    [--rigctld-port 4532]
+    [--rigctld-port 4532] [--logbook /path/to/logbook.sqlite]
 
 --rigctld-port gives GET /v0/radio (COMMAND DECK RADIO, #275) a read-only
 backend: a rigctld on 127.0.0.1 that is asked only f, m and t. Without it the
 RADIO view shows UNKNOWN/RX.
+
+--logbook gives GET /v0/log (COMMAND DECK LOG, #275) a logbook (#31) to show.
+It is opened read-only (SQLite mode=ro) for each read and never created or
+changed. Without it, or when the file cannot be read, the LOG view reports
+available false.
 
 --node-keys enables authenticated POST /v0/nodes/register and /heartbeat
 (file format in borg.core.auth, mode 0600). Without it nothing changes.
@@ -24,6 +29,7 @@ import time
 
 from .auth import CounterStore, KeyringError, NodeKeyring
 from .http import CoreServer
+from .log_view import LogReader
 from .radio_view import RigReader
 from .registry import Registry
 from .sim import SimulatedNodes, load_manifests
@@ -64,6 +70,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rigctld-port", type=int, metavar="PORT",
                     help="read-only rig backend for the RADIO view: rigctld on 127.0.0.1:PORT "
                     "(only f, m, t are sent)")
+    ap.add_argument("--logbook", metavar="PATH",
+                    help="logbook (#31) for the LOG view, opened read-only (SQLite mode=ro); "
+                    "never created or changed")
     args = ap.parse_args(argv)
     if args.manifests is None and args.node_keys is None:
         ap.error("--manifests is required unless --node-keys is given")
@@ -89,7 +98,8 @@ def main(argv=None) -> int:
     manifests = load_manifests(args.manifests) if args.manifests is not None else []
     sim = SimulatedNodes(reg, manifests, time.monotonic, lock).run(args.beat)
     srv = CoreServer(reg, args.host, args.port, lock=lock, keyring=keyring, counters=counters,
-                     max_skew_s=args.max_skew, rig=rig).start()
+                     max_skew_s=args.max_skew, rig=rig,
+                     logbook=LogReader(args.logbook) if args.logbook else None).start()
     if keyring is not None and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: reload_keyring(srv.auth, args.node_keys))
     host, port = srv.address

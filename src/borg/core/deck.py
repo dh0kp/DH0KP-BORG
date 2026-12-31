@@ -14,7 +14,8 @@ scheme, host or leading slash, so the manifest stays valid under any prefix.
   * ``available``: a read-only view exists in this build.
   * ``planned``: on the roadmap only; nothing of it is implemented.
   * ``offline``: implemented, but its data source cannot be read right now
-    (ASSIMILATION: upstream registry unreadable; RADIO: no rig backend).
+    (ASSIMILATION: upstream registry unreadable; RADIO: no rig backend;
+    LOG: no logbook configured, or it cannot be read).
 ``role`` is the identity role (#51) a module needs. The deck has no login yet
 and docs/IDENTITY.md maps no role to a deck module, so it is null everywhere.
 """
@@ -39,7 +40,7 @@ _MODULES = (
     ("digital", "DIGITAL", (9, 19, 20, 46), None, ()),
     ("lab", "LAB", (15, 39), None, ()),
     ("world", "WORLD", (46,), None, ()),
-    ("log", "LOG", (31, 18), None, ()),
+    ("log", "LOG", (31, 18), "ui/#log", ("v0/log", "v0/deck/workspaces/log")),
     ("intelligence", "INTELLIGENCE", (19, 20), None, ()),
     ("shell", "Shell", (46,), None, ()),
 )
@@ -70,7 +71,7 @@ def manifest(offline: frozenset | set = frozenset()) -> dict:
 # polls, which panels and fields it shows (a JSON pointer into the source), the
 # fail-safe state and the actions it lists, all disabled. Schema:
 # contracts/deck-workspace.v1.schema.json; validate_workspace() enforces it.
-# SPECTRUM and LOG get their own descriptor with the same contract.
+# RADIO and LOG have one; SPECTRUM gets its own descriptor with the same contract.
 WORKSPACE_CONTRACT = "borg.deck-workspace"
 WORKSPACE_VERSION = 1
 WORKSPACE_KEYS = ("contract", "version", "id", "title", "stage", "read_only", "route", "issues",
@@ -86,8 +87,12 @@ STAGES = ("A",)
 _ID = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
-def _field(fid, label, pointer, fmt="text"):
-    return {"id": fid, "label": label, "source": "radio", "pointer": pointer, "format": fmt}
+def _field(fid, label, pointer, fmt="text", source="radio"):
+    return {"id": fid, "label": label, "source": source, "pointer": pointer, "format": fmt}
+
+
+def _lfield(fid, label, pointer, fmt="text"):
+    return _field(fid, label, pointer, fmt, source="log")
 
 
 RADIO_WORKSPACE = {
@@ -118,7 +123,37 @@ RADIO_WORKSPACE = {
                 {"id": "clone-write", "label": "Write K1 clone image", "kind": "write",
                  "enabled": False}],
 }
-WORKSPACES = {"radio": RADIO_WORKSPACE}
+# LOG (#275, #31): latest logbook entries with DXCC hint and counts; no write path.
+LOG_WORKSPACE = {
+    "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "log", "title": "LOG",
+    "stage": "A", "read_only": True, "route": "ui/#log", "issues": [275, 31, 18],
+    "sources": [{"id": "log", "path": "v0/log", "contract": "borg.core.log-view",
+                 "contract_version": "0.1", "every_ms": 10000}],
+    "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
+    "layout": {"kind": "stack", "panels": [
+        {"id": "log-status", "title": "Logbook", "fields": [
+            _lfield("state", "State", "/display_state"),
+            _lfield("source", "Source", "/source", "object"),
+            _lfield("schema", "Schema", "/schema"),
+            _lfield("total", "Entries", "/total"),
+            _lfield("page", "Page (offset, limit)", "/offset"),
+        ]},
+        {"id": "log-entries", "title": "Latest entries", "fields": [
+            _lfield("entries", "Entries", "/entries", "table")]},
+        {"id": "log-counts", "title": "Counts (whole logbook)", "fields": [
+            _lfield("band", "By band", "/counts/band", "table"),
+            _lfield("mode", "By mode", "/counts/mode", "table"),
+            _lfield("kind", "By kind", "/counts/kind", "table"),
+            _lfield("dxcc", "By DXCC check", "/counts/dxcc_check", "table"),
+        ]},
+        {"id": "log-actions", "title": "Actions (all disabled)", "fields": [
+            _lfield("actions", "Actions", "/actions", "table")]},
+    ]},
+    "actions": [{"id": "confirm-qso", "label": "Confirm QSO", "kind": "write", "enabled": False},
+                {"id": "correct", "label": "Correct entry", "kind": "write", "enabled": False},
+                {"id": "import-adif", "label": "Import ADIF", "kind": "write", "enabled": False}],
+}
+WORKSPACES = {"radio": RADIO_WORKSPACE, "log": LOG_WORKSPACE}
 
 
 def _rel_ok(ref) -> bool:

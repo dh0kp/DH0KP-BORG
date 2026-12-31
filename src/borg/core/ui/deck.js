@@ -22,6 +22,11 @@
     radio: { path: "v0/radio", every: 2000, render: renderRadio,
              clear: ["radio-gates-gates", "radio-k1-k1", "radio-actions-actions"] },
     workspace: { path: "v0/deck/workspaces/radio", every: 30000, render: renderWorkspace, clear: ["radio-layout"] },
+    // LOG workspace (#275, #31): read-only, stage A. No confirm, correct or import path.
+    log: { path: "v0/log", every: 10000, render: renderLog,
+           clear: ["log-entries-entries", "log-counts-band", "log-counts-mode", "log-counts-kind",
+                   "log-counts-dxcc", "log-actions-actions"] },
+    logws: { path: "v0/deck/workspaces/log", every: 30000, render: renderLogWorkspace, clear: ["log-layout"] },
   };
   const TIMEOUT_MS = 4000;
   const STALE_FACTOR = 3; // stale after 3 missed intervals
@@ -200,11 +205,77 @@
     }
   }
 
-  function renderWorkspace(d) {
+  function layoutLine(d) {
     if (d.contract !== "borg.deck-workspace" || d.version !== 1) throw new Error("unsupported descriptor");
     const panels = ((d.layout || {}).panels || []).map((p) => p.title);
-    $("radio-layout").textContent = "Layout " + d.contract + " " + d.version + ", stage " + text(d.stage) +
+    return "Layout " + d.contract + " " + d.version + ", stage " + text(d.stage) +
       (d.read_only === true ? ", read-only" : "") + ", panels: " + text(panels);
+  }
+
+  function renderWorkspace(d) { $("radio-layout").textContent = layoutLine(d); }
+  function renderLogWorkspace(d) { $("log-layout").textContent = layoutLine(d); }
+
+  // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
+  // with every value removed; actions are always listed as DISABLED.
+  const UNAVAILABLE_RX = "UNAVAILABLE/RX";
+  const LOG_FIELDS = ["source", "schema", "total", "page"];
+  const LOG_COUNTS = [["band", "band"], ["mode", "mode"], ["kind", "kind"], ["dxcc", "dxcc_check"]];
+
+  function logUnavailable(reason) {
+    const st = $("log-status-state");
+    st.textContent = UNAVAILABLE_RX;
+    st.className = "stale";
+    for (const f of LOG_FIELDS) $("log-status-" + f).textContent = "\u2014";
+    if (reason) $("log-status-source").textContent = reason;
+    for (const [id] of LOG_COUNTS) clearEl("log-counts-" + id);
+    clearEl("log-entries-entries");
+    clearEl("log-actions-actions");
+    $("log-actions-actions").appendChild(row([cell("all actions"), cell("write"), cell("DISABLED", "muted"),
+                        cell("read-only workspace; the logbook is changed only through its CLI/API", "muted")]));
+  }
+
+  function fmtMhz(e) {
+    const v = typeof e.tx_mhz === "number" ? e.tx_mhz : e.rx_mhz;
+    return typeof v === "number" && isFinite(v) ? v.toFixed(6) : "\u2014";
+  }
+
+  function renderLog(d) {
+    if (d.contract !== "borg.core.log-view") throw new Error("unexpected contract");
+    const src = d.source || {};
+    const srcText = text(src.kind) + ": " + text(src.status) + (src.error ? " (" + src.error + ")" : "");
+    if (d.available !== true) {
+      logUnavailable(srcText);
+      return;
+    }
+    const st = $("log-status-state");
+    st.textContent = "AVAILABLE";
+    st.className = "ok";
+    $("log-status-source").textContent = srcText;
+    $("log-status-schema").textContent = text(d.schema);
+    $("log-status-total").textContent = text(d.total);
+    $("log-status-page").textContent = text(d.offset) + ", " + text(d.limit) +
+      (d.next_offset === null || d.next_offset === undefined ? "" : " (more from offset " + d.next_offset + ")");
+    clearEl("log-entries-entries");
+    for (const e of d.entries || []) {
+      const h = e.dxcc || null;
+      const conf = e.kind === "qso" && e.operator_confirmed === true ? "operator" :
+        e.call_checked === true ? "call checked" : "\u2014";
+      $("log-entries-entries").appendChild(row([cell(e.start_utc, "mono"), cell(e.kind), cell(e.call),
+        cell(e.band), cell(e.mode), cell(fmtMhz(e)), cell(e.path), cell(conf),
+        cell(h ? text(h.entity) + (h.prefix ? " (" + h.prefix + ")" : "") : "\u2014", "muted"),
+        h && h.mismatch === true ? cell("MISMATCH", "stale") : cell(h ? h.adif_check : null, "muted")]));
+    }
+    const counts = d.counts || {};
+    for (const [id, key] of LOG_COUNTS) {
+      clearEl("log-counts-" + id);
+      for (const c of counts[key] || []) $("log-counts-" + id).appendChild(row([cell(c.value), cell(c.count)]));
+    }
+    clearEl("log-actions-actions");
+    for (const a of d.actions || []) {
+      // Always DISABLED: the deck has no write path, whatever the data says.
+      $("log-actions-actions").appendChild(row([cell(a.label), cell(a.kind),
+        cell(a.enabled === false ? "DISABLED" : "DISABLED (invalid flag ignored)", "muted"), cell(a.reason, "muted")]));
+    }
   }
 
   // -- feeds --------------------------------------------------------------
@@ -217,6 +288,7 @@
     if (key === "snapshot") setState($("core-state"), "UNKNOWN", "unknown");
     if (key === "gates") setState($("gates-state"), "UNKNOWN", "unknown");
     if (key === "radio") radioUnknown();
+    if (key === "log") logUnavailable(null);
     state[key].shown = false;
   }
 
@@ -274,9 +346,9 @@
   }
 
   // -- views and keyboard -------------------------------------------------
-  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio"].map((id) => $(id));
+  const tabs = ["tab-nodes", "tab-gates", "tab-assim", "tab-catalog", "tab-radio", "tab-log"].map((id) => $(id));
   // Fragment per view; the manifest routes (ui/#nodes ...) point here.
-  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio"];
+  const HASHES = ["#nodes", "#gates", "#assimilation", "#catalog", "#radio", "#log"];
 
   function select(i, focus) {
     tabs.forEach((t, j) => {
@@ -302,7 +374,7 @@
 
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    const i = ["1", "2", "3", "4", "5"].indexOf(ev.key);
+    const i = ["1", "2", "3", "4", "5", "6"].indexOf(ev.key);
     if (i >= 0) { ev.preventDefault(); select(i, true); }
   });
 
@@ -314,6 +386,7 @@
   fromHash();
 
   radioUnknown(); // fail-safe state until the first radio view arrives
+  logUnavailable(null); // and until the first log view arrives
   for (const key of Object.keys(FEEDS)) {
     poll(key);
     setInterval(() => poll(key), FEEDS[key].every);

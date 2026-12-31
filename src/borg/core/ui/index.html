@@ -24,12 +24,13 @@
   </dl>
   <p class="ro">READ-ONLY PROTOTYPE &middot; NO TX / PTT / ROTOR AUTHORITY &middot; DEVELOPMENT DATA</p>
 </header>
-<nav class="tabs" role="tablist" aria-label="Views (keys 1-5)">
+<nav class="tabs" role="tablist" aria-label="Views (keys 1-6)">
   <button type="button" role="tab" id="tab-nodes" aria-controls="view-nodes" aria-selected="true"><kbd>1</kbd> NODES / SYSTEM</button>
   <button type="button" role="tab" id="tab-gates" aria-controls="view-gates" aria-selected="false" tabindex="-1"><kbd>2</kbd> RELEASE GATES</button>
   <button type="button" role="tab" id="tab-assim" aria-controls="view-assim" aria-selected="false" tabindex="-1"><kbd>3</kbd> ASSIMILATION</button>
   <button type="button" role="tab" id="tab-catalog" aria-controls="view-catalog" aria-selected="false" tabindex="-1"><kbd>4</kbd> CATALOG</button>
   <button type="button" role="tab" id="tab-radio" aria-controls="view-radio" aria-selected="false" tabindex="-1"><kbd>5</kbd> RADIO</button>
+  <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1"><kbd>6</kbd> LOG</button>
 </nav>
 <main id="main" tabindex="-1">
   <section id="view-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0">
@@ -103,6 +104,50 @@
         <tbody id="radio-actions-actions"></tbody></table>
     </div>
     <p class="note">Stage A, read-only: this workspace has no TX, PTT, tune or write controls. Keying only through the local guard (#5) with its own GO (#30).</p>
+  </section>
+  <!-- LOG workspace (#275, #31), stage A, read-only. Layout: v0/deck/workspaces/log
+       (borg.deck-workspace 1); element id = panel id + "-" + field id. No controls:
+       confirm, correct and import stay with the logbook CLI; actions are listed as text. -->
+  <section id="view-log" role="tabpanel" aria-labelledby="tab-log" tabindex="0" hidden>
+    <p class="feed" id="feed-log">v0/log: waiting</p>
+    <p class="feed" id="feed-logws">v0/deck/workspaces/log: waiting</p>
+    <p class="summary" id="log-layout"></p>
+    <div id="log-status">
+      <h2>Logbook</h2>
+      <table><tbody>
+        <tr><th scope="row">State</th><td id="log-status-state" class="stale">UNAVAILABLE/RX</td></tr>
+        <tr><th scope="row">Source</th><td id="log-status-source">&mdash;</td></tr>
+        <tr><th scope="row">Schema</th><td id="log-status-schema">&mdash;</td></tr>
+        <tr><th scope="row">Entries</th><td id="log-status-total">&mdash;</td></tr>
+        <tr><th scope="row">Page (offset, limit)</th><td id="log-status-page">&mdash;</td></tr>
+      </tbody></table>
+      <p class="note">UNAVAILABLE/RX: no logbook is configured or it cannot be read; nothing is shown instead of old data. The LOG workspace has no TX path; the station default stays RX.</p>
+    </div>
+    <div id="log-entries">
+      <h2>Latest entries</h2>
+      <table><thead><tr><th scope="col">Start (UTC)</th><th scope="col">Kind</th><th scope="col">Call</th>
+        <th scope="col">Band</th><th scope="col">Mode</th><th scope="col">MHz</th><th scope="col">Path</th>
+        <th scope="col">Confirmed</th><th scope="col">DXCC hint</th><th scope="col">ADIF check</th></tr></thead>
+        <tbody id="log-entries-entries"></tbody></table>
+      <p class="note">The DXCC hint comes from the callsign prefix (CTY.DAT): a hint, not a verified country. MISMATCH means the file's DXCC/COUNTRY and the hint differ, have a look.</p>
+    </div>
+    <div id="log-counts">
+      <h2>Counts (whole logbook)</h2>
+      <table><thead><tr><th scope="col">Band</th><th scope="col">Entries</th></tr></thead>
+        <tbody id="log-counts-band"></tbody></table>
+      <table><thead><tr><th scope="col">Mode</th><th scope="col">Entries</th></tr></thead>
+        <tbody id="log-counts-mode"></tbody></table>
+      <table><thead><tr><th scope="col">Kind</th><th scope="col">Entries</th></tr></thead>
+        <tbody id="log-counts-kind"></tbody></table>
+      <table><thead><tr><th scope="col">DXCC check</th><th scope="col">Hints</th></tr></thead>
+        <tbody id="log-counts-dxcc"></tbody></table>
+    </div>
+    <div id="log-actions">
+      <h2>Actions (all disabled)</h2>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="log-actions-actions"></tbody></table>
+    </div>
+    <p class="note">Stage A, read-only: the logbook is opened read-only and never changed from this page. Only the operator confirms a QSO, through the logbook CLI/API (#31).</p>
   </section>
 </main>
 </body>
