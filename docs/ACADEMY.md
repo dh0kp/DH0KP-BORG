@@ -1,6 +1,6 @@
 # BORG ACADEMY (#52), first increment: offline building blocks
 
-Python standard library only, works offline. This increment does not depend on IDENTITY (#51): there are no profiles, roles or supervisor functions yet. The Virtual Radio, the Supervisor Console in COMMAND DECK (#49) and the UI are not part of this increment.
+Python standard library only, works offline. There are no profiles, roles or supervisor functions yet. The only use of IDENTITY (#51) is the trainee suffix rule `suffix_for()` in the QSO simulation. The Virtual Radio, the Supervisor Console in COMMAND DECK (#49) and the UI are not part of this increment.
 
 ## Building blocks
 | Module | Content |
@@ -9,6 +9,7 @@ Python standard library only, works offline. This increment does not depend on I
 | `borg.academy.phonetic` | ICAO/NATO spelling alphabet, digits (plain or ICAO pronunciation), callsign spelling (`Q1TEST` → `Quebec One Tango Echo Sierra Tango`), reverse lookup |
 | `borg.academy.questions` | Catalogue format `borg.question-catalog` v1, `validate()`/`load()`, exam simulation, Leitner review plan |
 | `borg.academy.progress` | Separate statistics `practice`, `simulation` and `real_confirmed`, badges as an internal learning status |
+| `borg.academy.qso_sim` | Synthetic QSO scenarios (voice, CW) and a grader for the trainee's typed turns: identification at the start and end, partner called, signal report given, no wrong identifier. Results are marked as simulation only |
 | `contracts/question-catalogs/synthetic-demo.v1.json` | Small self-written synthetic catalogue (class N, 11 questions) |
 
 ### Morse timing
@@ -32,6 +33,13 @@ Python standard library only, works offline. This increment does not depend on I
 - **Leitner plan:** boxes 1 to 5 with review intervals of 1, 2, 4, 8 and 16 days (a BORG choice). A correct answer moves a card up one box, at most to box 5. A wrong answer sends it back to box 1. The caller passes the dates in, and nothing reads the clock.
 
 - **Persistence:** `save(progress, path)` writes `borg.academy.progress` v1 atomically (temporary file in the same directory, fsync, rename) with mode 0600; a failed save leaves the old file as it was. The three kinds are separate lists (A2), real contacts are logbook ids only (A3). `load(path, logbook=None)` returns `(progress, skipped_ids)`: every record goes through the same checks as a new one (unknown fields such as `ptt` are refused, A5), strict JSON (no duplicate keys, no NaN, at most 4 MiB, at most 10 000 records per list). Real contacts come back only through `link_real_qso()` against the logbook; without a logbook, or for an entry that is no longer a confirmed QSO, the id is skipped and returned, never taken on trust. Where the file lives is the operator's choice, per profile (#51); it holds no personal data (A8).
+
+### Simulated QSOs
+- **Scenario:** id, title, emission (`voice` or `cw`), the trainee's own callsign, the partner's callsign, whether the trainee operates under supervision, and the partner's scripted lines. Both callsigns must be synthetic: `Q` + digit + 1 to 4 letters (the ITU Q series is not issued as callsigns) or `N0CALL` (A8). Three demo scenarios are in `SCENARIOS`.
+- **Identifier:** under supervision the callsign plus `borg.identity.session.suffix_for(emission)` (`/Trainee` for voice, `/T` for CW; #51), without supervision the bare callsign. The academy has no suffix rule of its own. As in `TrainingSession.check_identity()`, the identifier has to match exactly, including case.
+- **Checks:** `opening_identification` (first turn has the identifier), `partner_called` (first turn has the partner's callsign), `report_given` (a turn has a report: voice two digits such as `59`, CW three such as `599` or `5NN`), `closing_identification` (last turn has the identifier), `no_wrong_identifier` (no turn has the own callsign in another form: bare, the other suffix, other case, an extra part). Words are split on whitespace, and `,.;:!?` around a word are ignored.
+- **Score:** the share of passed checks, but **0** if any of the three identification checks fails, so a wrongly identified contact never counts towards WORLD EXPLORER. `passed` is true only if every check holds.
+- **Marking:** every result carries `simulated: true`, `real_operation: false`, `transmitted: false` and a note that it is not a real contact, not a logbook entry and no TX permission. `record(progress, result, on)` stores it only as a `qso_sim` simulation record and refuses anything not marked that way (A2, A3).
 
 ### Badges (internal learning status)
 | Badge | Basis | Rule |
@@ -61,4 +69,4 @@ Python standard library only, works offline. This increment does not depend on I
 
 ## Limits and open work
 - No official exam readiness, no transmission, no external services or accounts, no children's data.
-- Still open: Virtual Radio and QSO scenarios, the Supervisor Console and roles (needs #51), the UI in COMMAND DECK (#49), and a checked official catalogue.
+- Still open: the Virtual Radio (simulated VFO/SDR/audio/PTT UI), scenarios beyond the three demos (repeater, contest, emergency training), the Supervisor Console and roles (needs #51), the UI in COMMAND DECK (#49), and a checked official catalogue.

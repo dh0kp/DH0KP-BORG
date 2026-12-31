@@ -17,7 +17,9 @@ from borg import upstream as up  # noqa: E402
 from borg.academy import morse as M  # noqa: E402
 from borg.academy import phonetic as P  # noqa: E402
 from borg.academy import progress as G  # noqa: E402
+from borg.academy import qso_sim as QS  # noqa: E402
 from borg.academy import questions as Q  # noqa: E402
+from borg.identity import session as IS  # noqa: E402
 from borg.logbook import Entry, Kind, Logbook, Path  # noqa: E402
 
 DEMO = ROOT / "contracts" / "question-catalogs" / "synthetic-demo.v1.json"
@@ -535,6 +537,127 @@ class ProgressPersistenceTests(unittest.TestCase):
                     G.save(G.Progress(), path)
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(sorted(p.name for p in pathlib.Path(d).iterdir()), ["progress.json"])
+
+
+class QsoSimTests(unittest.TestCase):
+    """Simulated QSO scenarios (#52): identification per #51, simulation only."""
+    VOICE = ["Q1TEST this is Q0TEST/Trainee, good evening",
+             "Thanks, you are 59 here, over",
+             "73, Q0TEST/Trainee, out"]
+
+    def test_full_score_and_marked_as_simulation(self):
+        r = QS.grade(QS.SCENARIOS["simplex-voice-trainee"], self.VOICE)
+        self.assertEqual(r["score"], 1.0)
+        self.assertTrue(r["passed"])
+        self.assertEqual(r["faults"], [])
+        self.assertEqual(r["identifier"], "Q0TEST/Trainee")
+        self.assertIs(r["simulated"], True)
+        self.assertIs(r["real_operation"], False)
+        self.assertIs(r["transmitted"], False)
+        self.assertIn("not a real contact", r["note"])
+        cw = QS.grade(QS.SCENARIOS["cw-trainee"], ["Q1TEST DE Q0TEST/T K", "UR 5NN 5NN",
+                                                   "TU 73 DE Q0TEST/T SK"])
+        self.assertEqual(cw["score"], 1.0)
+        lic = QS.grade(QS.SCENARIOS["simplex-voice"], ["N0CALL this is Q2TEST", "you are 57",
+                                                       "Q2TEST out"])
+        self.assertEqual(lic["score"], 1.0)
+
+    def test_suffix_comes_from_identity(self):
+        for s in QS.SCENARIOS.values():
+            with self.subTest(s.id):
+                want = s.own_call + IS.suffix_for(s.emission) if s.trainee else s.own_call
+                self.assertEqual(s.own_identifier, want)
+
+    def test_wrong_identifier_forms_are_faults(self):
+        sc = QS.SCENARIOS["simplex-voice-trainee"]
+        for bad in ("Q0TEST", "Q0TEST/T", "Q0TEST/TRAINEE", "q0test/Trainee", "Q0TEST/Trainee/P",
+                    "Q9/Q0TEST/Trainee"):
+            with self.subTest(bad):
+                turns = [f"Q1TEST this is {bad}", "you are 59", f"73 {bad} out"]
+                r = QS.grade(sc, turns)
+                self.assertFalse(r["checks"]["opening_identification"])
+                self.assertFalse(r["checks"]["closing_identification"])
+                self.assertFalse(r["checks"]["no_wrong_identifier"])
+                self.assertEqual(r["score"], 0.0)
+                self.assertIn(f"wrong identifier {bad!r}, expected 'Q0TEST/Trainee'", r["faults"])
+        # A correct identifier does not hide a wrong one in another turn.
+        r = QS.grade(sc, self.VOICE[:1] + ["Q0TEST you are 59"] + self.VOICE[2:])
+        self.assertTrue(r["checks"]["opening_identification"])
+        self.assertFalse(r["checks"]["no_wrong_identifier"])
+        self.assertEqual(r["score"], 0.0)   # 4 of 5 checks, still no WORLD EXPLORER credit
+        # CW suffix in a voice scenario and the voice suffix in a CW one.
+        r = QS.grade(QS.SCENARIOS["cw-trainee"], ["Q1TEST DE Q0TEST/Trainee K", "5NN",
+                                                  "Q0TEST/Trainee SK"])
+        self.assertFalse(r["checks"]["opening_identification"])
+        self.assertFalse(r["checks"]["no_wrong_identifier"])
+
+    def test_missing_elements(self):
+        sc = QS.SCENARIOS["simplex-voice-trainee"]
+        r = QS.grade(sc, ["this is Q0TEST/Trainee", "good evening", "out"])
+        self.assertEqual({k for k, v in r["checks"].items() if not v},
+                         {"partner_called", "report_given", "closing_identification"})
+        self.assertEqual(r["score"], 0.0)
+        self.assertFalse(r["passed"])
+        # Identification complete: the other checks are graded.
+        r = QS.grade(sc, ["this is Q0TEST/Trainee", "you are 59", "Q0TEST/Trainee out"])
+        self.assertEqual((r["score"], r["passed"]), (0.8, False))
+        r = QS.grade(sc, ["this is Q0TEST/Trainee", "Q0TEST/Trainee out"])
+        self.assertEqual(r["score"], 0.6)
+        # A voice report is two digits; 599 or 5NN is not one, nor is 0 in the first place.
+        for rep in ("599", "5NN", "09", "60"):
+            with self.subTest(rep):
+                r = QS.grade(sc, [self.VOICE[0], f"you are {rep}", self.VOICE[2]])
+                self.assertFalse(r["checks"]["report_given"])
+        r = QS.grade(QS.SCENARIOS["cw-trainee"], ["Q1TEST DE Q0TEST/T", "UR 59",
+                                                  "Q0TEST/T SK"])
+        self.assertFalse(r["checks"]["report_given"])
+
+    def test_scenarios_are_synthetic_and_checked(self):
+        ok = dict(id="x", title="t", emission="voice", own_call="Q0TEST", partner_call="Q1TEST",
+                  trainee=True)
+        QS.Scenario(**ok)
+        for k, v in (("own_call", "DL1ABC"), ("own_call", "DN0TST"), ("partner_call", "Q1test"),
+                     ("partner_call", "Q1TEST\n"), ("partner_call", "Q0TEST"),
+                     ("emission", "digital"), ("emission", "ssb"), ("trainee", 1),
+                     ("id", "X"), ("id", "x\n"), ("title", " "), ("partner_turns", ["a"]),
+                     ("partner_turns", ("",))):
+            with self.subTest((k, v)):
+                with self.assertRaises(QS.SimulationError):
+                    QS.Scenario(**dict(ok, **{k: v}))
+        with self.assertRaises(QS.SimulationError):
+            QS.grade(QS.SCENARIOS["cw-trainee"], "Q1TEST DE Q0TEST/T")
+        for bad in ([], [" "], [None], ["x" * (QS.MAX_TURN_LEN + 1)]):
+            with self.subTest(bad):
+                with self.assertRaises(QS.SimulationError):
+                    QS.grade(QS.SCENARIOS["cw-trainee"], bad)
+        with self.assertRaises(QS.SimulationError):
+            QS.grade(QS.SCENARIOS["cw-trainee"], ["x"] * (QS.MAX_TURNS + 1))
+        with self.assertRaises(QS.SimulationError):
+            QS.grade("cw-trainee", [])
+
+    def test_record_only_as_simulation(self):
+        g = G.Progress()
+        r = QS.grade(QS.SCENARIOS["simplex-voice-trainee"], self.VOICE)
+        a = QS.record(g, r, DAY)
+        self.assertEqual((a.kind, a.skill, a.score, a.get("scenario")),
+                         ("simulation", "qso_sim", 1.0, "simplex-voice-trainee"))
+        self.assertEqual(g.stats(), {"practice": 0, "simulation": 1, "real_confirmed": 0})
+        self.assertFalse(G.evaluate(g, Logbook())["FIRST CONTACT"]["earned"])
+        for k, v in (("simulated", False), ("real_operation", True), ("transmitted", True),
+                     ("scenario", None)):
+            with self.subTest(k):
+                with self.assertRaises(QS.SimulationError):
+                    QS.record(g, dict(r, **{k: v}), DAY)
+        with self.assertRaises(QS.SimulationError):
+            QS.record(g, {k: v for k, v in r.items() if k != "transmitted"}, DAY)
+        self.assertEqual(g.stats()["simulation"], 1)
+
+    def test_no_hardware_or_network_imports(self):
+        src = (ROOT / "src" / "borg" / "academy" / "qso_sim.py").read_text(encoding="utf-8")
+        imports = {line.split()[1] for line in src.splitlines()
+                   if line.startswith(("import ", "from "))}
+        self.assertEqual(imports, {"__future__", "datetime", "re", "dataclasses",
+                                   "borg.identity.session"})
 
 
 if __name__ == "__main__":
