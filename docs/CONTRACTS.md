@@ -82,12 +82,13 @@ before it acts. The check fails closed:
   If the receiver lists one of them, that is a configuration error and every op is refused. **An envelope is never a TX or motion permission.**
 - **E4:** The safe direction (`stop`, `release_ptt`, `disable`, `safe_state`) is never blocked by lease state.
 - **E5:** The principal must hold the live control lease, and the token must be that lease's current token. A stale or foreign token is refused.
+  For a `callsign:` resource the receiver also passes `day=` (its current UTC date, see [IDENTITY](IDENTITY.md)); without one the envelope is refused, and the lease manager checks the assignment on that date. Other resources ignore `day`.
 - **E6:** `seq` must strictly increase per principal, resource and token. A replayed or out-of-order envelope is refused.
 - **E7:** `issued_at` may be at most `max_age_s` old (default 5 s) and at most `max_skew_s` in the future (default 1 s).
 
 Limits:
 - The envelope is not signed. The transport is authenticated per node (#2). An end-to-end signature is still open.
-- Adapters and nodes do not call `check()` yet.
+- Only the rig and rotor command services (`src/borg/adapters/rig_service.py`) call `check()` so far; nodes and other adapters do not.
 
 ## Logbook aggregate (`borg.logbook.aggregate` v1)
 

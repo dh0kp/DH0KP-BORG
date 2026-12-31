@@ -49,7 +49,10 @@ class _EnvelopeService:
                 and env["lease"]["resource"] != self.resource:
             self._log(now, env, "refused")
             return {"ok": False, "reason": "envelope is for another resource"}
-        v = ev.check(env, self.leases, now, allowed_ops=self.allowed_ops, replay=self.replay)
+        # The UTC date from the same clock; only callsign: envelopes use it, and this
+        # service accepts its own radio:/rotor: resource only.
+        v = ev.check(env, self.leases, now, allowed_ops=self.allowed_ops, replay=self.replay,
+                     day=ev.utc_day(now))
         if not v:
             self._log(now, env, "refused")
             return {"ok": False, "reason": v.reason}

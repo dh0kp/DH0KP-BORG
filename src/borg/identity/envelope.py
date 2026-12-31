@@ -16,10 +16,15 @@ closed and never grants TX or motion:
 
 Clock model: `issued_at` and `now` are wall-clock UNIX seconds (sender and
 receiver respectively). A small forward skew is tolerated (`max_skew_s`).
-Lease bookkeeping uses the receiver's `now` only.
+Lease bookkeeping uses the receiver's `now` only. For `callsign:` resources the
+caller also passes `day`, the receiver's current UTC date (a `datetime.date`, a
+timezone-aware `datetime` or a UNIX timestamp, see `utc_day()`); `check()` never
+reads a clock itself. Without a usable `day` a `callsign:` envelope is refused.
+`radio:`, `rfpath:` and `rotor:` envelopes ignore `day`.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import threading
 from dataclasses import dataclass
@@ -71,6 +76,27 @@ def forbidden(op: str) -> bool:
         return True
     return bool(FORBIDDEN_PARTS & set(_PARTS.split(op))) \
         or any(sub in op for sub in FORBIDDEN_SUBSTRINGS)
+
+
+def utc_day(day) -> _dt.date | None:
+    """UTC date for `check(day=...)`: a `date` as is, an aware `datetime` converted
+    to UTC, a finite UNIX timestamp (int/float seconds) converted to its UTC date.
+    Anything else (None, a naive `datetime`, text, bool, NaN, out of range) -> None."""
+    if isinstance(day, _dt.datetime):
+        if day.tzinfo is None or day.utcoffset() is None:
+            return None
+        try:
+            return day.astimezone(_dt.timezone.utc).date()
+        except (OverflowError, ValueError):
+            return None
+    if isinstance(day, _dt.date):
+        return day
+    if isinstance(day, (int, float)) and not isinstance(day, bool):
+        try:
+            return _dt.datetime.fromtimestamp(day, _dt.timezone.utc).date()
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
 
 
 @dataclass(frozen=True)
@@ -144,8 +170,14 @@ def validate(env) -> list[str]:
 
 
 def check(env, leases: LeaseManager, now: float, *, allowed_ops: frozenset,
-          replay: ReplayGuard, max_age_s: float = 5.0, max_skew_s: float = 1.0) -> Verdict:
-    """Receiver-side gate. Fails closed; never a TX or motion permission."""
+          replay: ReplayGuard, max_age_s: float = 5.0, max_skew_s: float = 1.0,
+          day=None) -> Verdict:
+    """Receiver-side gate. Fails closed; never a TX or motion permission.
+
+    `day` (keyword) is the receiver's current UTC date for `callsign:` resources,
+    as accepted by `utc_day()`; the lease manager checks the assignment on it.
+    Other resources ignore it.
+    """
     if not isinstance(allowed_ops, frozenset) or not allowed_ops:
         return Verdict(False, "receiver must declare a non-empty allowed_ops")
     if not isinstance(replay, ReplayGuard):
@@ -167,10 +199,19 @@ def check(env, leases: LeaseManager, now: float, *, allowed_ops: frozenset,
     if age < -max_skew_s or age > max_age_s:
         return Verdict(False, "envelope too old or from the future")
     res, token = env["lease"]["resource"], env["lease"]["token"]
+    is_call = res.startswith("callsign:")
+    d = utc_day(day) if is_call else None
+    if is_call and d is None:
+        return Verdict(False, "callsign envelope needs the receiver's UTC date (day: a date, "
+                              "an aware datetime or a UNIX timestamp)")
     current = leases.current(res, now)
     if current is None or current.holder_id != env["principal_id"]:
         return Verdict(False, "principal holds no live control lease on this resource")
-    if not leases.validate(res, token, now):
+    if is_call:
+        if not leases.validate(res, token, now, d):
+            return Verdict(False, "stale fencing token or no valid callsign assignment on "
+                                  f"{d.isoformat()}")
+    elif not leases.validate(res, token, now):
         return Verdict(False, "stale fencing token")
     if not replay.accept(env["principal_id"], res, token, env["seq"]):
         return Verdict(False, "replayed or out-of-order seq")
