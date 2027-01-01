@@ -350,7 +350,8 @@ canvas{display:block;margin-top:1em;background:#000}td{padding:0 1em 0 0}.warn{c
 <div id="tx" hidden style="margin-top:1em;padding:.6em;border:1px solid #844">
 <b>Senden</b> (nur mit dir am Gerät; jeder Druck ist dein GO, #30). <button id="mic">Mikrofon freigeben</button>
 <label>TX-Pegel <input id="lvl" type="range" min="-60" max="-6" step="1" value="-40"> <span id="lv">−40</span> dBFS</label><br>
-<label><input id="txf" type="checkbox" checked> TX-Filter (300 Hz–3 kHz, Kerben 1–4 kHz)</label>
+<label><input id="txf" type="checkbox" checked> TX-Bandpass (300 Hz–3 kHz)</label>
+<label><input id="txk" type="checkbox" checked> TX-Kammfilter (Kerben 1, 2, 3, 4 kHz)</label>
 <label><input id="mute" type="checkbox"> Mikro stumm (Prüfung: nur Träger, kein Ton)</label><br>
 <button id="t1750" style="margin-top:.5em;touch-action:none">1750 Hz (halten)</button>
 <button id="ptt" disabled style="margin-top:.5em;padding:1em 2em;user-select:none;touch-action:none">Sprechen (gedrückt halten)</button>
@@ -392,11 +393,16 @@ lvl.oninput=()=>{lv.textContent=lvl.value.replace('-','−');if(mic)mic.g.gain.v
 document.getElementById('mic').onclick=async e=>{const ac=ctx||new AudioContext({sampleRate:RATE});ctx=ctx||ac;
 const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
 const s=ac.createMediaStreamSource(st),g=ac.createGain(),sp=ac.createScriptProcessor(2048,1,1);g.gain.value=Math.pow(10,lvl.value/20);
-// TX chain: mic -> (filter) -> level -> sender. The filter keeps rumble, hiss and the 1 kHz comb off the air.
-const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=300;let fp=hp;
-for(let f=1000;f<=4000;f+=1000){const n=ac.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;fp.connect(n);fp=n;}
-const lp2=ac.createBiquadFilter();lp2.type='lowpass';lp2.frequency.value=3000;fp.connect(lp2);
-const txroute=()=>{s.disconnect();lp2.disconnect();if(txf.checked){s.connect(hp);lp2.connect(g);}else s.connect(g);};txf.onchange=txroute;txroute();
+// TX chain: mic -> (band-pass) -> (comb) -> level -> sender, each switchable on its own (#23). The band-pass
+// keeps rumble and hiss off the air, the comb the 1 kHz raster in the browser audio. A tone that arises after
+// the browser (node, sound card, ground, RF) is not reached by either.
+const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=300;
+const lp2=ac.createBiquadFilter();lp2.type='lowpass';lp2.frequency.value=3000;hp.connect(lp2);
+const kf=[];for(let f=1000;f<=4000;f+=1000){const n=ac.createBiquadFilter();n.type='notch';n.frequency.value=f;n.Q.value=30;if(kf.length)kf[kf.length-1].connect(n);kf.push(n);}
+const k0=kf[0],k1=kf[kf.length-1];
+const txroute=()=>{s.disconnect();lp2.disconnect();k1.disconnect();let o=s;
+if(txf.checked){o.connect(hp);o=lp2;}if(txk.checked){o.connect(k0);o=k1;}o.connect(g);};
+txf.onchange=txroute;txk.onchange=txroute;txroute();
 g.connect(sp);sp.connect(ac.destination);mic={g,sp};e.target.disabled=true;ptt.disabled=false;
 sp.onaudioprocess=ev=>{ev.outputBuffer.getChannelData(0).fill(0);if(!held)return;const x=ev.inputBuffer.getChannelData(0);
 const a=new Int16Array(x.length);if(!mute.checked)for(let i=0;i<x.length;i++)a[i]=Math.max(-1,Math.min(1,x[i]))*32767;
