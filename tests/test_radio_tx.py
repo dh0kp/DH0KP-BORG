@@ -456,6 +456,10 @@ class HttpTests(unittest.TestCase):
             self.assertIn(ev, page)                                  # the tone stops on every release
         self.assertNotIn("t1750.onclick", page)
         self.assertIn('id="txf" type="checkbox" checked', page)   # TX filter on by default
+        self.assertIn('id="txk" type="checkbox" checked', page)   # TX comb on by default, own switch
+        self.assertIn("txf.onchange=txroute;txk.onchange=txroute;", page)
+        for f in ("if(txf.checked){o.connect(hp);o=lp2;}", "if(txk.checked){o.connect(k0);o=k1;}", "o.connect(g);"):
+            self.assertIn(f, page)                                   # either filter alone, both or none
         self.assertIn("if(!mute.checked)", page)
 
     def test_sigterm_releases(self):
