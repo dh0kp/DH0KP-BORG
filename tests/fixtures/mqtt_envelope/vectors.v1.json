@@ -1,0 +1,62 @@
+{
+  "format": "borg.node.mqtt-envelope-vectors",
+  "version": 1,
+  "note": "Fixed test vectors for ADR-0022 point 5 (#276). The key is bytes 0x00..0x1f, a public test value that no node may use. Shared with the later firmware test (migration step 6).",
+  "domain": "borg.node.mqtt-envelope/1\n",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "vectors": [
+    {
+      "name": "live-first",
+      "boot_count": 1,
+      "seq": 1,
+      "counter": 4294967297,
+      "topic": "borg/v1/node/borg-01/health",
+      "retain": false,
+      "body": {
+        "heap": 201344,
+        "uptime_ms": 2000
+      },
+      "mac": "0a258e14d952a746a10e4ab6a3702af1fd0c52100ae2d488fa57aa6cc63958d5",
+      "payload": "{\"body\":{\"heap\":201344,\"uptime_ms\":2000},\"counter\":4294967297,\"mac\":\"0a258e14d952a746a10e4ab6a3702af1fd0c52100ae2d488fa57aa6cc63958d5\",\"node_id\":\"borg-01\",\"retain\":false,\"topic\":\"borg/v1/node/borg-01/health\"}"
+    },
+    {
+      "name": "live-next-boot",
+      "boot_count": 2,
+      "seq": 1,
+      "counter": 8589934593,
+      "topic": "borg/v1/node/borg-01/health",
+      "retain": false,
+      "body": {
+        "heap": 201344,
+        "uptime_ms": 2000
+      },
+      "mac": "1a0daf72d59916e8d39a56c74ef874d99ac93bd8e36aa22b383a4da9e2bcd526",
+      "payload": "{\"body\":{\"heap\":201344,\"uptime_ms\":2000},\"counter\":8589934593,\"mac\":\"1a0daf72d59916e8d39a56c74ef874d99ac93bd8e36aa22b383a4da9e2bcd526\",\"node_id\":\"borg-01\",\"retain\":false,\"topic\":\"borg/v1/node/borg-01/health\"}"
+    },
+    {
+      "name": "retained-discovery",
+      "boot_count": 7,
+      "seq": 3,
+      "counter": 30064771075,
+      "topic": "borg/v1/node/borg-01/discovery",
+      "retain": true,
+      "body": {
+        "contract": "borg.node-discovery",
+        "version": 1
+      },
+      "mac": "a46a173b9b1881fbeae4da9195bba6c37553c7d3ff06969c35c4d5ee0acd9224",
+      "payload": "{\"body\":{\"contract\":\"borg.node-discovery\",\"version\":1},\"counter\":30064771075,\"mac\":\"a46a173b9b1881fbeae4da9195bba6c37553c7d3ff06969c35c4d5ee0acd9224\",\"node_id\":\"borg-01\",\"retain\":true,\"topic\":\"borg/v1/node/borg-01/discovery\"}"
+    },
+    {
+      "name": "max-counter",
+      "boot_count": 2147483647,
+      "seq": 4294967295,
+      "counter": 9223372036854775807,
+      "topic": "borg/v1/node/borg-01/health",
+      "retain": false,
+      "body": {},
+      "mac": "3f88678db3c780c3a3596ea27a989543e389cca1369f60237d78bed187414fcc",
+      "payload": "{\"body\":{},\"counter\":9223372036854775807,\"mac\":\"3f88678db3c780c3a3596ea27a989543e389cca1369f60237d78bed187414fcc\",\"node_id\":\"borg-01\",\"retain\":false,\"topic\":\"borg/v1/node/borg-01/health\"}"
+    }
+  ]
+}

@@ -19,6 +19,17 @@ Status: **stage A, document check only.** A node profile describes one ESP32 nod
 | P7 | **No station location, no device identity:** `node_id` and every topic level are refused if they look like a Maidenhead locator (`jo62`, `jo62qm`), a number (a coordinate), contain words such as `qth`, `locator`, `gps`, `lat`, `lon`, or a long hex string (MAC, serial). Every string in the profile is scanned like an HQF report (MAC, raw dump, device path, USB serial) plus IPv4 addresses and `by-id`/`by-path`. |
 | P8 | **Discovery:** `discovery_payload(profile, firmware_version)` builds the retained `borg.node-discovery` v1 message (node, node and board profile, firmware version, topics with interface and safety class, peripherals, `control: none`). `validate_discovery()` checks a received one. A discovery message is the node's claim, not evidence (gate E1). |
 
+## Payload envelope (ADR-0022 point 5, #276)
+`borg.node.mqtt_envelope` signs and checks MQTT payloads, with the standard library only. Nothing uses it yet. There is no broker, no subscriber and no firmware.
+- **Envelope:** `{node_id, counter, topic, retain, body, mac}`. The mac is HMAC-SHA256(node key, `borg.node.mqtt-envelope/1\n` + canonical JSON of the other fields), with the same canonical JSON as `borg.core.auth`. The topic must pass rule P6 for its `node_id`. The payload is at most 16 KiB.
+- **Counter:** `boot_count · 2^32 + seq`, with `boot_count` 1 to 2^31−1 and `seq` 1 to 2^32−1. So the counter rises across reboots and stays within the core's counter range.
+- **Checking (`Verifier.verify(raw, topic, retained)`):**
+  - The delivered topic must be the signed one.
+  - A signed `retain: true` is a claim. It neither consumes nor checks the counter and never counts as liveness.
+  - A signed `retain: false` must have a counter above the last accepted one. It is consumed in a `borg.core.auth.CounterStore`, fail closed.
+  - A delivery marked retained with a signed `retain: false` is refused.
+- **Test vectors:** `tests/fixtures/mqtt_envelope/vectors.v1.json` holds fixed test vectors for the later firmware. Their key (bytes 0x00 to 0x1f) is public and must not be used by any node.
+
 ## Limits
 - A passing profile proves only that the document is consistent with the board profile. Wiring, pulls, reset levels, bus speeds and the presence of any peripheral need bench evidence (AGENTS.md).
 - No broker, client or firmware component is part of this increment. Broker choice, authentication and TLS are proposed in [ADR-0022](adr/0022-node-mqtt-transport.md) (status proposed); no node connects before it is accepted and its host steps have an operator GO.
