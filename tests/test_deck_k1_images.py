@@ -82,8 +82,11 @@ class ImageListTest(_Dir):
     def test_name_filter_uses_the_monitor_pattern(self):
         self.assertIs(k1_images.radio_clone.IMAGE_NAME, radio_clone.IMAGE_NAME)
         good = self.put(1)
-        data = os.urandom(SIZE)
-        sha8 = hashlib.sha256(data).hexdigest()[:8]
+        while True:   # sha8 needs a letter, or sha8.upper() is the same valid name (about 2 % of draws)
+            data = os.urandom(SIZE)
+            sha8 = hashlib.sha256(data).hexdigest()[:8]
+            if sha8 != sha8.upper():
+                break
         for bad in (f"20261201T010000Z-{sha8}.img.bak", f"x20261201T010000Z-{sha8}.img",
                     f"20261201T010000Z-{sha8.upper()}.img", f"20261201T010000Z-{sha8}.json",
                     "notes.txt", f"20261201T0100Z-{sha8}.img"):
