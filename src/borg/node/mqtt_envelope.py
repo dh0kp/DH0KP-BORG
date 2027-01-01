@@ -183,7 +183,10 @@ class Verifier:
             raise EnvelopeError("format") from None
         node_id = env["node_id"]
         key = self._keys.get(node_id)
-        expected = compute_mac(key if key is not None else _DUMMY_KEY, env)
+        try:
+            expected = compute_mac(key if key is not None else _DUMMY_KEY, env)
+        except (ValueError, TypeError):   # e.g. 1e400 parses as inf, canonical() refuses it
+            raise EnvelopeError("format") from None
         mac_ok = hmac.compare_digest(expected.encode("ascii"), env["mac"].encode("utf-8", "replace"))
         if key is None:
             raise EnvelopeError("unknown-node")

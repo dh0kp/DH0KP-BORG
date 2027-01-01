@@ -155,7 +155,7 @@ class Verify(unittest.TestCase):
                auth.canonical(dict(env, counter=5)), auth.canonical(dict(env, counter=True)),
                auth.canonical(dict(env, mac="00")), auth.canonical(dict(env, retain="no")),
                auth.canonical(dict(env, body=[])), auth.canonical(dict(env, topic="borg/v1/node/borg-01/#")),
-               b'{"counter":NaN}']
+               b'{"counter":NaN}', auth.canonical(dict(env, body={})).replace(b'"body":{}', b'"body":{"x":1e400}')]
         for raw in bad:
             with self.subTest(raw):
                 self.assertEqual(self.reason(verifier(), raw), "format")
