@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Callsign -> DXCC entity hint from a local CTY.DAT file (#31).
+"""Callsign -> DXCC entity hint from a local CTY.DAT or CTY.CSV file (#31).
 
 Source: the AD1C "Country Files" (https://www.country-files.com/, CTY.DAT
 format). The file is NOT part of this repository; the operator or host keeps a
@@ -16,6 +16,15 @@ Format (one record per entity):
 Alias overrides in (cq) [itu] <lat/lon> {cont} ~tz~ are accepted and ignored
 except the CQ/ITU zone. A primary prefix starting with '*' is not a DXCC entity
 (e.g. WAE-only); such records are reported with dxcc=False.
+
+CTY.CSV (the same data with the DXCC entity number; operator decision
+2027-01-02, #31), one record per line, read strictly because its format page
+could not be read from here:
+    primary,name,dxcc,continent,cq,itu,lat,lon,utc offset,alias alias =CALL ...;
+The DXCC number must be a whole number from 1 to 999, the continent one of
+AF AN AS EU NA OC SA, the zones whole numbers from 1 to 40 (CQ) and 1 to 90
+(ITU). Any line that does not fit refuses the whole file: no guessed numbers.
+A '*' record keeps dxcc=False and gets no number.
 """
 from __future__ import annotations
 
@@ -31,8 +40,38 @@ _NO_ENTITY = {"MM", "AM"}    # maritime / aeronautical mobile: no DXCC entity
 _VERSION = re.compile(r"^VER(\d{8})$")
 
 
+_CONTINENTS = {"AF", "AN", "AS", "EU", "NA", "OC", "SA"}
+_CSV_PRIMARY = re.compile(r"\*?[A-Z0-9/]{1,12}")
+_CSV_FIRST = re.compile(r"^\*?[A-Z0-9/]{1,12},[^,:]*,\d+,")
+
+
 class CtyError(ValueError):
     pass
+
+
+def _add_aliases(aliases, ent, prefixes, exact):
+    """Enter the aliases of one entity; returns the =VERyyyymmdd version if one is among them."""
+    version = None
+    for raw in aliases:
+        a = raw.strip()
+        if not a:
+            continue
+        cqo = itu_o = None
+        for m in _OVERRIDE.finditer(a):
+            if m.group(1):
+                cqo = int(m.group(1))
+            if m.group(2):
+                itu_o = int(m.group(2))
+        core = _OVERRIDE.sub("", a).strip().upper()
+        value = (ent, cqo or ent.cq_zone, itu_o or ent.itu_zone)
+        if core.startswith("="):
+            m = _VERSION.match(core[1:])
+            if m:
+                version = m.group(1)
+            exact.setdefault(core[1:], value)
+        elif core:
+            prefixes.setdefault(core, value)
+    return version
 
 
 @dataclass(frozen=True)
@@ -43,6 +82,7 @@ class Entity:
     cq_zone: int
     itu_zone: int
     dxcc: bool           # False for '*' records (not a DXCC entity)
+    dxcc_number: int | None = None   # only from CTY.CSV; CTY.DAT carries none
 
 
 @dataclass(frozen=True)
@@ -52,20 +92,24 @@ class Hint:
     exact: bool          # matched an =CALL entry
     cq_zone: int
     itu_zone: int
-    source: str          # CTY.DAT version (=VERyyyymmdd) and sha256 of the file
-    basis: str = "callsign prefix (CTY.DAT); a hint, not proof of location"
+    source: str          # CTY version (=VERyyyymmdd) and sha256 of the file
+    basis: str = "callsign prefix (CTY data); a hint, not proof of location"
+
+    @property
+    def dxcc_number(self) -> int | None:
+        return self.entity.dxcc_number
 
 
 class CtyTable:
     def __init__(self, prefixes: dict, exact: dict, version: str | None = None,
-                 sha256: str | None = None):
+                 sha256: str | None = None, fmt: str = "CTY.DAT"):
         self._prefixes, self._exact = prefixes, exact
         self._maxlen = max((len(p) for p in prefixes), default=0)
-        self.version, self.sha256 = version, sha256
+        self.version, self.sha256, self.format = version, sha256, fmt
 
     @property
     def source(self) -> str:
-        return (f"CTY.DAT version {self.version or 'unknown'}"
+        return (f"{self.format} version {self.version or 'unknown'}"
                 + (f", sha256 {self.sha256}" if self.sha256 else ""))
 
     def _hint(self, v, matched, exact):
@@ -95,28 +139,43 @@ class CtyTable:
                 raise CtyError(f"record {n + 1}: CQ/ITU zone not a number") from None
             dxcc = not primary.startswith("*")
             ent = Entity(name, primary.lstrip("*").upper(), cont, cq_i, itu_i, dxcc)
-            for raw in aliases.replace("\n", " ").split(","):
-                a = raw.strip()
-                if not a:
-                    continue
-                cqo = itu_o = None
-                for m in _OVERRIDE.finditer(a):
-                    if m.group(1):
-                        cqo = int(m.group(1))
-                    if m.group(2):
-                        itu_o = int(m.group(2))
-                core = _OVERRIDE.sub("", a).strip().upper()
-                value = (ent, cqo or cq_i, itu_o or itu_i)
-                if core.startswith("="):
-                    m = _VERSION.match(core[1:])
-                    if m:
-                        version = m.group(1)
-                    exact.setdefault(core[1:], value)
-                elif core:
-                    prefixes.setdefault(core, value)
+            version = _add_aliases(aliases.replace("\n", " ").split(","), ent, prefixes, exact) or version
         if not prefixes and not exact:
             raise CtyError("no entities found")
         return cls(prefixes, exact, version, sha256)
+
+    @classmethod
+    def parse_csv(cls, text: str, sha256: str | None = None) -> "CtyTable":
+        """CTY.CSV: one entity per line with its DXCC number (see the module doc). Strict."""
+        prefixes, exact, version = {}, {}, None
+        for n, line in enumerate(text.splitlines(), 1):
+            line = line.strip()
+            if not line:
+                continue
+            if any(not ch.isprintable() for ch in line):
+                raise CtyError(f"line {n}: control character")
+            f = line.split(",")
+            if len(f) != 10 or not f[9].endswith(";"):
+                raise CtyError(f"line {n}: expected 10 comma-separated fields ending with ';'")
+            primary, name, num, cont, cq, itu, lat, lon, tz = (x.strip() for x in f[:9])
+            if not _CSV_PRIMARY.fullmatch(primary) or not name:
+                raise CtyError(f"line {n}: bad primary prefix or empty name")
+            if cont not in _CONTINENTS:
+                raise CtyError(f"line {n}: continent {cont!r} is not one of {sorted(_CONTINENTS)}")
+            try:
+                num_i, cq_i, itu_i = int(num), int(cq), int(itu)
+                float(lat), float(lon), float(tz)
+            except ValueError:
+                raise CtyError(f"line {n}: DXCC number, zone or position not a number") from None
+            if not (num.isdigit() and 1 <= num_i <= 999 and 1 <= cq_i <= 40 and 1 <= itu_i <= 90):
+                raise CtyError(f"line {n}: DXCC number or zone out of range")
+            dxcc = not primary.startswith("*")
+            ent = Entity(name, primary.lstrip("*").upper(), cont, cq_i, itu_i, dxcc,
+                         num_i if dxcc else None)
+            version = _add_aliases(f[9][:-1].split(), ent, prefixes, exact) or version
+        if not prefixes and not exact:
+            raise CtyError("no entities found")
+        return cls(prefixes, exact, version, sha256, "CTY.CSV")
 
     @classmethod
     def load(cls, path) -> "CtyTable":
@@ -127,7 +186,11 @@ class CtyTable:
             data = f.read(MAX_BYTES + 1)      # bounded even if the file grows
         if len(data) > MAX_BYTES:
             raise CtyError(f"{p}: larger than {MAX_BYTES} bytes")
-        return cls.parse(data.decode("latin-1"), hashlib.sha256(data).hexdigest())
+        text, digest = data.decode("latin-1"), hashlib.sha256(data).hexdigest()
+        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+        if _CSV_FIRST.match(first):        # CTY.CSV: third field is the DXCC number
+            return cls.parse_csv(text, digest)
+        return cls.parse(text, digest)
 
     def lookup(self, call: str) -> Hint | None:
         """Hint for a callsign, or None. Exact entries win, then the longest prefix.

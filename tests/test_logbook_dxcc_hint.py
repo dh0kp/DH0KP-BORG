@@ -263,7 +263,7 @@ class AdifCompareTests(unittest.TestCase):
         self.assertNotIn("APP_BORG_DXCC", plain)               # without hints: as before
         out = adif.export(self.lb.entries(), hints=self.lb.dxcc_hints())
         for f in ("<COUNTRY:9>Otherland", "<DXCC:3>999", "<APP_BORG_DXCC_HINT:8>Testland",
-                  "<APP_BORG_DXCC_HINT_PREFIX:2>QA", "<APP_BORG_DXCC_HINT_SOURCE:16>CTY.DAT 20261224",
+                  "<APP_BORG_DXCC_HINT_PREFIX:2>QA", "<APP_BORG_DXCC_HINT_SOURCE:12>CTY 20261224",
                   "<APP_BORG_DXCC_CHECK:8>mismatch"):
             self.assertIn(f, out)
         # Re-import: the APP_BORG_DXCC_* copies stay in extra but are never re-exported.
