@@ -35,6 +35,18 @@ class RoleNoteTests(unittest.TestCase):
         self.assertEqual([e.call for e in es], ["DB0SE", "DL1ABC", "DH0KP"])
         self.assertTrue(all(getattr(e, "repeater_id", None) is None for e in es))
 
+    def test_ambiguous_same_role_is_named(self):
+        [e] = heard.entries_from_transcript("five nine Delta Lima one Alfa Bravo Charlie", AT,
+                                            own_calls=["DH0KP"])
+        self.assertTrue(e.notes.startswith("callsign unknown (ambiguous); role station; readings"))
+
+    def test_segment_tag_keeps_the_role(self):
+        c = Candidate(None, 0, 9, 0.1, True, tuple(f"Q{i}AAA Q{i}BBB" for i in range(10)))
+        tag = "asr whisper.cpp 1.9.6, model ggml-base sha256 0123456789ab, segment 12: "
+        note = heard._cut(tag + heard._note(c, (("DH0KP",), ())))
+        self.assertLessEqual(len(note), heard.MAX_NOTE)
+        self.assertIn("role unclear; readings", note)
+
     def test_ambiguous_role_survives_the_cut(self):
         text = " ".join(["Nine Alfa one Alfa Alfa Delta Lima one Alfa Bravo Charlie I"])
         [e] = heard.entries_from_transcript(text, AT, own_calls=["DH0KP"])
@@ -225,6 +237,15 @@ class AddHeardCliTests(unittest.TestCase):
                                     "--repeaters", str(prof) + ".missing", "--text", CLEAR)
         self.assertEqual(code, 1)
         self.assertIn("repeater profile", err)
+        for body in ("[]", "{}", '{"contract": "borg.station.repeaters", "repeaters": [{"id": 5}]}',
+                     '{"contract": "borg.station.repeaters", "repeaters": 3}', "not json"):
+            prof.write_text(body)
+            with self.subTest(body=body):
+                code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                            "--repeaters", str(prof), "--text", CLEAR)
+                self.assertEqual(code, 1, err)
+                self.assertIn("error: repeater profile", err)
+                self.assertNotIn("Traceback", err)
 
     def test_stdin_and_dry_run(self):
         code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin",
