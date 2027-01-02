@@ -164,4 +164,9 @@ python3 ../../tools/build_site.py --check dist
 ```
 
 - **Result on 2027-01-02:** Astro built the 9 released pages. They are the same bytes as `--out` except one line: Astro writes `<!DOCTYPE html>` where `render_page` writes `<!doctype html>`. HTML does not care about the case of the doctype. `--check dist` passes (gate, controls, links and accessibility).
-- **Open:** a licence check of the lockfile (step 5: it lists MPL-2.0 and LGPL-3.0-or-later packages besides the permissive ones), the CI build (step 6), and switching `pages.yml` over (step 7).
+- **Licence check of the lockfile (step 5):** `tests/test_npm_licences.py` runs `borg.npm_licences.check` on `package-lock.json`. Every package needs a `license`, and it must be one of the permissive licences in `ALLOWED` (MIT, ISC, BSD-2/3-Clause, Apache-2.0, 0BSD, BlueOak-1.0.0, CC0-1.0 …) or match a decision in `DECISIONS`. A decision covers one package-name pattern and one exact licence expression, with its reason. Today there are two groups:
+  - sharp/libvips under LGPL-3.0-or-later: optional, and the site uses no image pipeline.
+  - lightningcss under MPL-2.0: a build-time CSS tool, not modified or redistributed.
+
+  A changed licence or a new package outside the list fails the test, and so does a decision that no package needs any more. The lockfile field is npm metadata, a hint and not a verified licence (ADR-0005).
+- **Open:** the CI build (step 6) and switching `pages.yml` over (step 7).
