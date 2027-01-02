@@ -564,7 +564,7 @@ LOG_WORKSPACE = {
     "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "log", "title": "LOG",
     "stage": "A", "read_only": True, "route": "ui/#log", "issues": [275, 31, 18],
     "sources": [{"id": "log", "path": "v0/log", "contract": "borg.core.log-view",
-                 "contract_version": "0.2", "every_ms": 10000}],
+                 "contract_version": "0.3", "every_ms": 10000}],
     "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
     "layout": {"kind": "stack", "panels": [
         {"id": "log-status", "title": "Logbook", "fields": [
@@ -580,6 +580,7 @@ LOG_WORKSPACE = {
             _lfield("band", "By band", "/counts/band", "table"),
             _lfield("mode", "By mode", "/counts/mode", "table"),
             _lfield("kind", "By kind", "/counts/kind", "table"),
+            _lfield("country", "By country", "/counts/country", "table"),
             _lfield("dxcc", "By DXCC check", "/counts/dxcc_check", "table"),
         ]},
         {"id": "log-actions", "title": "Actions (all disabled)", "fields": [

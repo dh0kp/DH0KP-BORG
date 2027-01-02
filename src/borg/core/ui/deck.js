@@ -353,7 +353,8 @@
     if (!f) return "none (whole logbook)";
     return LOG_SEARCH_KEYS.filter((k) => f[k] !== null && f[k] !== undefined).map((k) => k + "=" + f[k]).join(", ");
   }
-  const LOG_COUNTS = [["band", "band"], ["mode", "mode"], ["kind", "kind"], ["dxcc", "dxcc_check"]];
+  const LOG_COUNTS = [["band", "band"], ["mode", "mode"], ["kind", "kind"], ["country", "country"],
+    ["dxcc", "dxcc_check"]];
 
   function logUnavailable(reason) {
     const st = $("log-status-state");
@@ -396,7 +397,7 @@
       const conf = e.kind === "qso" && e.operator_confirmed === true ? "operator" :
         e.call_checked === true ? "call checked" : "\u2014";
       $("log-entries-entries").appendChild(row([cell(e.start_utc, "mono"), cell(e.kind), cell(e.call),
-        cell(e.band), cell(e.mode), cell(fmtMhz(e)), cell(e.path), cell(conf),
+        cell(e.band), cell(e.mode), cell(fmtMhz(e)), cell(e.path), cell(conf), cell(e.country),
         cell(h ? text(h.entity) + (h.prefix ? " (" + h.prefix + ")" : "") : "\u2014", "muted"),
         h && h.mismatch === true ? cell("MISMATCH", "stale") : cell(h ? h.adif_check : null, "muted")]));
     }
