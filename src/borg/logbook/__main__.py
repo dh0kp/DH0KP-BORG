@@ -403,7 +403,7 @@ def _stats(lb: Logbook, args) -> int:
 
 
 def _aggregate(lb: Logbook, args) -> int:
-    """Counts-only document (contract borg.logbook.aggregate v1). Not a publication."""
+    """Counts-only document (contract borg.logbook.aggregate v2). Not a publication."""
     doc = aggregate.build(_owner_filter(lb.entries(), args.owner),
                           generated_utc=datetime.now(timezone.utc), min_cell=args.min_cell)
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"

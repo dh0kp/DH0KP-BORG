@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Aggregate export, contract borg.logbook.aggregate v1 (#31, #25): counts only,
+"""Aggregate export, contract borg.logbook.aggregate v2 (#31, #25): counts only,
 never approved for publication by itself."""
 import json
 import os
@@ -73,9 +73,12 @@ class AggregateTests(unittest.TestCase):
         self.assertNotIn("12:0", text)                     # no times of entries
         self.assertEqual(self.doc["period"], {"first_month": "2027-04", "last_month": "2027-05"})
 
-    def test_never_approved_and_countries_unknown(self):
+    def test_never_approved_and_no_country_without_a_recorded_one(self):
         self.assertIs(self.doc["publication"]["approved"], False)
-        self.assertEqual(self.doc["countries"]["status"], "unknown")
+        c = self.doc["countries"]
+        self.assertEqual((c["catalog"], c["catalog_version"], c["denominator"]),
+                         ("borg.logbook.countries", 1, 195))
+        self.assertEqual((c["reached"], c["qsl_received"], c["qso_without_country"]), ([], [], 3))
 
     def test_validate_catches_tampering(self):
         cases = {
@@ -86,7 +89,12 @@ class AggregateTests(unittest.TestCase):
             "cell key": lambda d: d["cells"][0].__setitem__("call", "Q0TEST"),
             "reached": lambda d: d["reached"].__setitem__("qso_operator_confirmed", 4),
             "sum": lambda d: d["suppressed"].__setitem__("entries", 0),
-            "country": lambda d: d["countries"].__setitem__("status", "known"),
+            "country key": lambda d: d["countries"].__setitem__("status", "known"),
+            "country not in catalog": lambda d: d["countries"].__setitem__("reached", ["XX"]),
+            "denominator": lambda d: d["countries"].__setitem__("denominator", 194),
+            "more countries than QSOs": lambda d: d["countries"].__setitem__(
+                "reached", ["AT", "BE", "CH", "DE"]),
+            "qsl not reached": lambda d: d["countries"].__setitem__("qsl_received", ["DE"]),
             "day": lambda d: d["period"].__setitem__("first_month", "2027-04-01"),
             "qsl": lambda d: d["reached"].__setitem__("qsl_received", 9),
         }
@@ -155,7 +163,14 @@ class AggregateTests(unittest.TestCase):
             "period month 13": lambda d: d["period"].__setitem__("last_month", "2027-13"),
             "period reversed": lambda d: d.__setitem__(
                 "period", {"first_month": "2027-05", "last_month": "2027-04"}),
-            "country reason": lambda d: d["countries"].__setitem__("reason", "Q3LEAK at JO31"),
+            "country free text": lambda d: d["countries"].__setitem__("reached", ["Q3LEAK"]),
+            "country unsorted": lambda d: d["countries"].update(
+                reached=["DE", "AT"], qso_without_country=0),
+            "country twice": lambda d: d["countries"].update(
+                reached=["DE", "DE"], qso_without_country=0),
+            "country counter bool": lambda d: d["countries"].__setitem__(
+                "qso_not_counted_code", True),
+            "countries list": lambda d: d.__setitem__("countries", []),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -186,7 +201,10 @@ class AggregateTests(unittest.TestCase):
             aggregate.build([], generated_utc=datetime(2027, 5, 1))
 
     def test_schema_file_matches(self):
-        schema = json.loads((ROOT / "contracts/logbook-aggregate.v1.schema.json").read_text())
+        schema = json.loads((ROOT / "contracts/logbook-aggregate.v2.schema.json").read_text())
+        self.assertEqual(schema["properties"]["version"]["const"], aggregate.VERSION)
+        self.assertEqual(set(schema["properties"]["countries"]["required"]),
+                         set(self.doc["countries"]))
         self.assertEqual(set(schema["required"]), set(self.doc))
         self.assertFalse(schema["additionalProperties"])
         self.assertIs(schema["properties"]["publication"]["properties"]["approved"]["const"],
@@ -197,6 +215,68 @@ class AggregateTests(unittest.TestCase):
         self.assertEqual(set(items["band"]["enum"]), aggregate.BANDS)
         self.assertEqual(set(items["mode"]["enum"]), aggregate.MODES)
         self.assertEqual(set(items["path"]["enum"]), aggregate.PATHS)
+
+
+def _qso(lb, country, *, qsl=False, minute=0):
+    eid = lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=T0 + timedelta(minutes=minute),
+                       call_raw="Q2TEST", tx_mhz=144.3, rx_mhz=144.3, mode="SSB",
+                       path=Path.DIRECT, country=country))
+    lb.confirm_qso(eid, operator="op-1", own_call="Q9OWN", at=T0 + timedelta(hours=1))
+    if qsl:
+        lb.correct(eid, by="operator", reason="QSL card", qsl_rcvd=True)
+
+
+class AggregateCountryTests(unittest.TestCase):
+    """v2 (ADR-0009 amendment 1): countries only from operator-confirmed QSOs and only
+    from the country the operator recorded."""
+
+    def test_reached_and_qsl_by_country(self):
+        lb = Logbook()
+        _qso(lb, "DE", minute=0)
+        _qso(lb, "DE", qsl=True, minute=1)
+        _qso(lb, "AT", minute=2)
+        _qso(lb, None, minute=3)
+        for i, c in enumerate(("FR", "IT")):      # receptions and candidates never count
+            lb.add(Entry(kind=Kind.SWL, start_utc=T0 + timedelta(minutes=10 + i),
+                         call_raw="Q1TEST", rx_mhz=145.6, mode="FM", country=c))
+        lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=T0 + timedelta(minutes=20),
+                     call_raw="Q2TEST", rx_mhz=144.3, mode="SSB", country="ES"))
+        d = aggregate.build(lb.entries(), generated_utc=GEN)
+        self.assertEqual(d["countries"]["reached"], ["AT", "DE"])
+        self.assertEqual(d["countries"]["qsl_received"], ["DE"])
+        self.assertEqual(d["countries"]["qso_without_country"], 1)
+        self.assertEqual(d["countries"]["qso_not_counted_code"], 0)
+        self.assertEqual(aggregate.validate(d), [])
+        self.assertNotIn("FR", json.dumps(d["countries"]))
+
+    def test_a_callsign_prefix_never_gives_a_country(self):
+        lb = Logbook()
+        eid = lb.add(Entry(kind=Kind.QSO_CANDIDATE, start_utc=T0, call_raw="DL1ABC",
+                           tx_mhz=144.3, rx_mhz=144.3, mode="SSB"))
+        lb.confirm_qso(eid, operator="op-1", own_call="Q9OWN", at=T0 + timedelta(hours=1))
+        d = aggregate.build(lb.entries(), generated_utc=GEN, min_cell=1)
+        self.assertEqual(d["countries"]["reached"], [])
+        self.assertEqual(d["countries"]["qso_without_country"], 1)
+        self.assertNotIn("DL1ABC", json.dumps(d))
+
+    def test_edge_case_code_is_counted_apart(self):
+        from borg.logbook import countries
+        cat = countries.load()
+        edge = cat["not_counted"][0]["code"]
+        lb = Logbook()
+        _qso(lb, edge)
+        d = aggregate.build(lb.entries(), generated_utc=GEN)
+        self.assertEqual((d["countries"]["reached"], d["countries"]["qso_not_counted_code"]),
+                         ([], 1))
+        self.assertEqual(aggregate.validate(d), [])
+
+    def test_catalog_mismatch_is_reported(self):
+        from borg.logbook import countries
+        cat = countries.load()
+        d = aggregate.build([], generated_utc=GEN)
+        other = dict(cat, version=cat["version"] + 1)
+        self.assertNotEqual(aggregate.validate(d, catalog=other), [])
+        self.assertEqual(aggregate.validate(d, catalog=cat), [])
 
 
 class AggregateCliTests(unittest.TestCase):

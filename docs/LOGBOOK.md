@@ -130,7 +130,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - `adif_check` (also for any entry whose `extra` has these fields): empty if the file has neither; per field `unchecked` when there is nothing to compare (no hint, no DXCC number in the CTY data, or a non-numeric `DXCC`), else `match`/`mismatch`. Overall `mismatch` if any field differs, else `match` if one matched, else `unchecked`. With CTY.DAT a `DXCC` number is therefore always `unchecked`; with CTY.CSV it is compared as a number (`match`/`mismatch`).
 - `COUNTRY` is compared with the entity name ignoring case and runs of whitespace only. ADIF uses the ARRL entity names and CTY.DAT its own short names, so a `mismatch` means "they differ, have a look", not "one is wrong".
 - **Where the flag shows:** `list-dxcc [--check match|mismatch|unchecked] [--kind] [--owner]` (TSV: id, kind, call, hint entity, prefix, hint DXCC number, file `DXCC`, file `COUNTRY`, check, CTY version); `stats` adds a line with stored hints and the counts per result when at least one hint is stored; `export-adif` writes `APP_BORG_DXCC_HINT`, `APP_BORG_DXCC_HINT_PREFIX`, `APP_BORG_DXCC_HINT_SOURCE` (`CTY <version>`) and `APP_BORG_DXCC_CHECK` for entries with a stored hint (the hint fields only if entity and prefix are ASCII). These four fields are never exported from `extra`, so a copy from an imported file is kept but not passed on. `adif.export()` writes them only when given `hints=`.
-- The aggregate is unchanged: `countries` stays `unknown`.
+- DXCC hints do not go into the aggregate. Its `countries` block (v2) comes only from the country the operator recorded.
 
 ## Not yet included
 DXCC numbers (CTY.DAT has none); a run with the real AD1C file; correcting `path`, `repeater_id`, `own_call` or `extra` fields from the CLI; a UI that writes (the CLI has `correct` above), and search fields on the COMMAND DECK LOG page (#275; `GET /v0/log` already takes the criteria of the search filter above, read-only: docs/COMMAND_DECK.md); ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
@@ -205,14 +205,19 @@ This says nothing about iGates.
 
 Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md). Common submodes (FT4, JS8, USB, PSK31, DMR, C4FM, …) are counted under their ADIF mode.
 
-The aggregate export is the counts-only input for the public status and WORLD MAP pages (#25). Contract: `contracts/logbook-aggregate.v1.schema.json`. The cross-field rules are checked by `borg.logbook.aggregate.validate`.
+The aggregate export is the counts-only input for the public status and WORLD MAP pages (#25). Contract: `contracts/logbook-aggregate.v2.schema.json` (v1 until 2027-01-02, without countries). The cross-field rules are checked by `borg.logbook.aggregate.validate`.
 
 **What it contains:**
 - **Totals:** one per kind (`rx_event`, `swl`, `qso_candidate`, `qso`).
 - **Cells:** counts per (kind, band, mode, path). A cell with fewer than `min_cell` entries (default 3) is not shown; it is only counted in `suppressed`.
 - **`reached`:** counts **operator-confirmed QSOs** only, and QSLs among them. Receptions and candidates are never counted as reached.
 - **`period`:** the first and last **month** only.
-- **`countries`:** `unknown` until a country/DXCC catalogue with a clear licence exists.
+- **`countries` (v2):** the ISO codes of the 195-country catalog (`borg.logbook.countries`, with its version and denominator).
+  - **`reached`:** countries reached by operator-confirmed QSOs.
+  - **`qsl_received`:** the countries among them with a QSL received.
+  - **Counters:** the QSOs without a country (`qso_without_country`) and with a code the catalog lists as an edge case (`qso_not_counted_code`).
+  - **Source:** only the `country` the operator recorded on the entry, never a callsign prefix or a DXCC hint. Receptions and candidates never count.
+  - **No count per country.** A country reached by a single QSO is still listed, because that is the mission count. Whether that may be published is decided in the #25 gate.
 
 **What it never contains:** callsigns, locators, notes, ids, owners, repeater ids, APP fields or times of entries. Band and mode are **closed lists**: ADIF band names plus `unknown`, and ADIF modes plus `OTHER`/`unknown`. Free text from typed input or a foreign ADIF file (e.g. a `BAND` without frequency) therefore cannot carry a callsign or locator into the document. `validate` checks the same lists, and it reports malformed documents instead of raising.
 

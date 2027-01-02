@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Aggregate export of the logbook: data contract `borg.logbook.aggregate` v1 (#31, #25).
+"""Aggregate export of the logbook: data contract `borg.logbook.aggregate` v2 (#31, #25).
 
 What it is for: the input of the public WORLD MAP / status pages (#25). What it
 is not: a publication. Every document says `publication.approved: false`; only
@@ -14,8 +14,14 @@ and only added to `suppressed`, so a single rare contact cannot be singled out.
 
 "Reached" means an operator-confirmed QSO (kind `qso`, which the model only
 allows with operator and confirmation time). Receptions (rx_event, swl) and QSO
-candidates are counted separately and never as reached. Countries and DXCC
-entities are `unknown` until a catalogue with clear licence exists (#31).
+candidates are counted separately and never as reached.
+
+Countries (v2, ADR-0009 amendment 1): the countries of the catalog
+`borg.logbook.countries` reached by operator-confirmed QSOs, taken only from the
+country the operator recorded on the entry (`country`), never from a callsign prefix
+or a DXCC hint. The document lists ISO codes, reached and with QSL received, with no
+count per country. QSOs without a country, or with a code the catalog lists as an
+edge case, are only counted. DXCC entities are not part of the document.
 """
 from __future__ import annotations
 
@@ -23,9 +29,10 @@ import re
 from collections import Counter
 from datetime import datetime, timezone
 
+from . import countries as _countries
 from .model import _BANDS, Entry, Kind, Path
 
-CONTRACT, VERSION = "borg.logbook.aggregate", 1
+CONTRACT, VERSION = "borg.logbook.aggregate", 2
 # Closed value sets: band and mode come from typed input or foreign ADIF files, so
 # only known names may reach the document (a free-text BAND/MODE could carry a
 # callsign or locator). Anything else becomes "unknown" / "OTHER".
@@ -47,7 +54,8 @@ SUBMODES = {
     "DMR": "DIGITALVOICE", "DSTAR": "DIGITALVOICE", "C4FM": "DIGITALVOICE",
     "FREEDV": "DIGITALVOICE", "M17": "DIGITALVOICE",
 }
-COUNTRIES_REASON = "no country/DXCC catalogue with clear licence yet (#31)"
+_COUNTRIES_KEYS = {"catalog", "catalog_version", "denominator", "reached", "qsl_received",
+                   "qso_without_country", "qso_not_counted_code"}
 _MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
@@ -71,12 +79,34 @@ def _month(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m")
 
 
-def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL) -> dict:
-    """Aggregate `entries` (Entry objects) into a v1 document."""
+def _country_block(qsos, catalog: dict) -> dict:
+    counted = {c["code"] for c in catalog["countries"]}
+    reached, qsl, without, edge = set(), set(), 0, 0
+    for e in qsos:
+        code = (e.country or "").strip().upper()
+        if not code:
+            without += 1
+        elif code in counted:
+            reached.add(code)
+            if e.qsl_rcvd:
+                qsl.add(code)
+        else:   # the model only admits catalog codes: this is a listed edge case
+            edge += 1
+    return {"catalog": catalog["contract"], "catalog_version": catalog["version"],
+            "denominator": catalog["denominator"], "reached": sorted(reached),
+            "qsl_received": sorted(qsl), "qso_without_country": without,
+            "qso_not_counted_code": edge}
+
+
+def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL,
+          catalog: dict | None = None) -> dict:
+    """Aggregate `entries` (Entry objects) into a v2 document. `catalog` is the
+    country catalog (default: the shipped `borg.logbook.countries`)."""
     if not isinstance(min_cell, int) or isinstance(min_cell, bool) or min_cell < 1:
         raise ValueError("min_cell must be a positive integer")
     if generated_utc.tzinfo is None:
         raise ValueError("generated_utc must be timezone-aware")
+    cat = _countries.load() if catalog is None else catalog
     es: list[Entry] = [e.validated() for e in entries]
     totals = Counter({k: 0 for k in _KINDS})
     cells: Counter = Counter()
@@ -107,10 +137,9 @@ def build(entries, *, generated_utc: datetime, min_cell: int = DEFAULT_MIN_CELL)
         "reached": {"qso_operator_confirmed": totals["qso"], "qsl_received": qsl},
         "cells": shown,
         "suppressed": {"cells": hidden_cells, "entries": hidden_entries},
-        "countries": {"status": "unknown",
-                      "reason": COUNTRIES_REASON},
+        "countries": _country_block([e for e in es if e.kind is Kind.QSO], cat),
     }
-    errors = validate(doc)
+    errors = validate(doc, catalog=cat)
     if errors:   # a bug here must never produce a document
         raise AssertionError(errors)
     return doc
@@ -120,16 +149,22 @@ def _nat(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 
 
-def validate(doc) -> list[str]:
-    """Structural and privacy checks of a v1 document. Empty list = valid.
-    Never raises on malformed input; it reports it."""
+def validate(doc, *, catalog: dict | None = None) -> list[str]:
+    """Structural and privacy checks of a v2 document against the country catalog
+    (default: the shipped one). Empty list = valid. Never raises on malformed input;
+    it reports it."""
     try:
-        return _validate(doc)
+        return _validate(doc, _countries.load() if catalog is None else catalog)
     except (TypeError, AttributeError, KeyError, ValueError, IndexError) as exc:
         return [f"malformed document: {type(exc).__name__}: {exc}"]
 
 
-def _validate(doc) -> list[str]:
+def _codes(v) -> bool:
+    return (isinstance(v, list) and all(isinstance(c, str) for c in v)
+            and v == sorted(set(v)))
+
+
+def _validate(doc, catalog: dict) -> list[str]:
     err: list[str] = []
     if not isinstance(doc, dict):
         return ["document must be an object"]
@@ -148,7 +183,7 @@ def _validate(doc) -> list[str]:
         err.append("generated_utc must be YYYY-MM-DDTHH:MM:SSZ")
     for name, keys in (("reached", {"qso_operator_confirmed", "qsl_received"}),
                        ("suppressed", {"cells", "entries"}),
-                       ("countries", {"status", "reason"}),
+                       ("countries", _COUNTRIES_KEYS),
                        ("publication", {"approved", "gate"})):
         if not isinstance(doc[name], dict) or set(doc[name]) != keys:
             err.append(f"{name} must have exactly the keys {sorted(keys)}")
@@ -198,9 +233,7 @@ def _validate(doc) -> list[str]:
         err.append("suppressed cells and entries must both be zero or both be positive")
     elif shown + s["entries"] != sum(doc["totals"].values()):
         err.append("cells plus suppressed entries must add up to the totals")
-    if doc["countries"] != {"status": "unknown", "reason": COUNTRIES_REASON}:
-        err.append("countries must stay 'unknown' with the fixed reason until a licensed "
-                   "catalogue exists")
+    err += _validate_countries(doc["countries"], doc["totals"]["qso"], catalog)
     p = doc["period"]
     if (p is None) != (sum(doc["totals"].values()) == 0):
         err.append("period is given exactly when there are entries")
@@ -209,4 +242,23 @@ def _validate(doc) -> list[str]:
         err.append("period must be months YYYY-MM only")
     elif p is not None and p["first_month"] > p["last_month"]:
         err.append("period.first_month must not be after last_month")
+    return err
+
+
+def _validate_countries(c: dict, qsos: int, catalog: dict) -> list[str]:
+    err: list[str] = []
+    if (c["catalog"], c["catalog_version"], c["denominator"]) != (
+            catalog["contract"], catalog["version"], catalog["denominator"]):
+        err.append("countries must name the catalog, its version and its denominator")
+    counted = {x["code"] for x in catalog["countries"]}
+    if not _codes(c["reached"]) or not set(c["reached"]) <= counted:
+        err.append("countries.reached must be sorted, distinct codes of the catalog")
+        return err
+    if not _codes(c["qsl_received"]) or not set(c["qsl_received"]) <= set(c["reached"]):
+        err.append("countries.qsl_received must be sorted, distinct codes among reached")
+    w, n = c["qso_without_country"], c["qso_not_counted_code"]
+    if not (_nat(w) and _nat(n)):
+        err.append("countries counters must be non-negative integers")
+    elif len(c["reached"]) + w + n > qsos:
+        err.append("countries cannot come from more QSOs than there are")
     return err
