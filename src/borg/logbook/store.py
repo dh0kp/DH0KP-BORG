@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from datetime import datetime, timezone
 
 from . import dxcc
-from .model import ADIF_CORE_FIELDS, Entry, Kind, Path, parse_utc
+from .model import ADIF_CORE_FIELDS, SOURCED_FIELDS, Entry, Kind, Path, parse_utc
 
 SCHEMA_VERSION = 2
 # Oldest schema verify() and restore() accept; restore migrates it to SCHEMA_VERSION.
@@ -339,6 +339,8 @@ class Logbook:
                 raise LogbookError(f"{k} cannot be changed by a correction; use confirm_swl()")
         if "owner_id" in changes:
             raise LogbookError("owner_id cannot be changed by a correction")
+        if "field_sources" in changes:
+            raise LogbookError("field_sources is derived: a corrected field becomes 'manual'")
         old = _load(old_row[0])
         if "source" in changes and changes["source"] != old.source:
             # The origin of an entry is a fact, not a correction; it also decides the
@@ -353,6 +355,12 @@ class Logbook:
         if old.call_checked_by and "call_raw" in changes and changes["call_raw"] != old.call_raw:
             # A changed callsign is no longer the one the operator checked.
             changes = dict(changes, call_checked_by=None, call_checked_at=None)
+        # A field the operator corrected is no longer what a machine or a file said (#31).
+        changed = {k for k in changes if k in SOURCED_FIELDS and getattr(old, k) != changes[k]}
+        if changed:
+            fs = dict(old.field_sources or {})
+            fs.update({k: {"source": "manual", "confidence": None} for k in changed})
+            changes = dict(changes, field_sources=fs)
         return self._apply(entry_id, old_row[0], by, reason, changes)
 
     def retract_qso(self, entry_id: str, operator: str, reason: str) -> Entry:

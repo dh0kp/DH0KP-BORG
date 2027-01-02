@@ -21,6 +21,15 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - The worked station's callsign is stored as typed (`call_raw`) and normalized (`call`); the own callsign only normalized. The shape check says nothing about licence, country or location.
 - Core fields of a confirmed QSO (call, times, frequencies, mode, path, repeater, reports) cannot be corrected directly: `retract_qso()` returns it to a candidate, then correct and `confirm_qso()` again. Frequencies must be positive and finite; SWL/RX events have no TX frequency; a confirmation cannot precede the contact.
 
+## Source and confidence per field (#31)
+- **What it records:** `field_sources` maps an attribute to `{"source", "confidence"}`, for example `{"rx_mhz": {"source": "manual", "confidence": null}}`.
+- **Inheritance:** a field without its own entry has the entry's `source` and `confidence`. `model.field_source(entry, name)` returns the effective value, with `per_field` saying whether it came from the field's own entry.
+- **Fields that can carry one (`SOURCED_FIELDS`):** callsign, own callsign, times, frequencies, mode, reports, path, repeater id, locators, rig, antenna and transmit power.
+- **Validation:** the source is ASCII of at most 32 characters without control characters, and the confidence lies within 0..1 or is empty. Anything else is refused.
+- **Corrections:** `correct()` marks every field whose value changes as `manual` with no confidence. The entry's `source` stays unchanged, since the origin is a fact. `field_sources` cannot be set by a correction.
+- **Transcripts:** `heard` keeps the callsign as the machine's reading (`asr` with its confidence). The frequency and mode that the caller gives become `manual`.
+- **Storage:** kept in the database only. It is not exported to ADIF yet, and it needs no schema migration because entries are JSON. An older version of the code cannot read entries that carry `field_sources`; there is no downgrade path.
+
 ## ADIF (ADI)
 - Export: only `qso` and `swl` (with `SWL:Y`). Candidates and RX events are never exported, so no unconfirmed contact leaves the log. An `swl` entry from a transcript (`source: asr`) is exported only after the operator checked its callsign with `confirm_swl()` (fields `call_checked_by`/`call_checked_at`, not a QSO confirmation); `export(..., include_unconfirmed_machine=True)` overrides that. The `source` of an entry cannot be changed by `correct()`, so a machine-derived entry cannot be relabelled to skip that check. Entries with `call_checked_*` cannot be read by an older version of the code; there is no downgrade path. `FREQ` is TX, `FREQ_RX` is RX (MHz).
 - The path is always exported (`APP_BORG_PATH`, plus `PROP_MODE`), so a network-linked contact is never passed off as direct RF. `APP_BORG_REPEATER_ID` carries the repeater.
