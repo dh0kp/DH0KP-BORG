@@ -34,6 +34,7 @@ EVALUATED = {
     "drowe67-codec2": "LGPL-2.1-only", "f4exb-sdrangel": "GPL-3.0-or-later",
     "scikit-rf-scikit-rf": "BSD-3-Clause", "nanovna-saver-nanovna-saver": "GPL-3.0-or-later",
     "qlog": "GPL-3.0-or-later",
+    "w1hkj-flrig": "GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later",
 }
 
 

@@ -1170,14 +1170,14 @@
     2,
     7
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/w1hkj/flrig",
    "listed_as": "https://github.com/w1hkj/flrig",
    "license": {
-    "spdx_detected": "GPL-2.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later",
+    "source": "the licence notices of all 363 C/C++ source files in the tarball of tag v2.0.00 (lightweight tag, commit 915d98c5781fc8a39b37699a23d63bea4a235451), read via the GitHub API on 2027-01-02: 344 say GPL 'either version 3 of the License, or (at your option) any later version' (src/main.cxx sha256 dfa963f525746c7c75c7cda021bb5fdda166a1b0c4d6abf4afc9feefbfadf0ba); the 23 files of the bundled src/xmlrpcpp say LGPL 'either version 3 ... or any later version'; the 8 bundled HIDAPI files (src/cmedia/hid*.cxx, src/include/hid*.h; src/cmedia/hid.cxx sha256 6ff09d699058ecfc5227803a7e8739897d6ad59ed12f5accd8ef45f15f83db67) say 'GNU General Public License v3' without 'or later'; 18 files carry no notice. COPYING (sha256 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4) is the GPL-2.0 text and disagrees with the notices; the notices are taken as the licence",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
@@ -1186,9 +1186,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "Licence read on 2026-12-31 via the GitHub API at the newest tag v2.0.00 (lightweight tag, commit 915d98c5781fc8a39b37699a23d63bea4a235451; the repository is a SourceForge mirror, no GitHub releases, last push 2023-05-15): COPYING (sha256 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4) is the GPL-2.0 text, but src/main.cxx (sha256 dfa963f525746c7c75c7cda021bb5fdda166a1b0c4d6abf4afc9feefbfadf0ba) says 'either version 3 of the License, or (at your option) any later version'. The licence file and the source notice disagree, so the licence is unclear and the entry stays discovered (#46). Next: check the notices of the other source files and the current SourceForge release before a decision."
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/w1hkj/flrig/blob/915d98c5781fc8a39b37699a23d63bea4a235451/src/main.cxx https://github.com/w1hkj/flrig/blob/915d98c5781fc8a39b37699a23d63bea4a235451/src/xmlrpcpp/XmlRpcClient.cpp https://github.com/w1hkj/flrig/blob/915d98c5781fc8a39b37699a23d63bea4a235451/src/cmedia/hid.cxx https://github.com/w1hkj/flrig/blob/915d98c5781fc8a39b37699a23d63bea4a235451/COPYING (tag v2.0.00, commit 915d98c5781fc8a39b37699a23d63bea4a235451). Count over all 363 .cxx/.c/.cpp/.h files: 344 GPL-3.0-or-later, 23 (src/xmlrpcpp) LGPL-3.0-or-later, 8 (HIDAPI) GPL-3.0-only, 18 without a notice (src/include/gettext.h also quotes GPL-2.0-or-later). All are compatible with GPL-3.0-or-later; the combined work can be distributed under GPL-3.0. COPYING is the GPL-2.0 text, a packaging mismatch against the notices."
+    }
+   ],
+   "notes": "Rig control program by W1HKJ (#2, #7), companion to fldigi. Integration path api-cli: run flrig as its own program and talk to it through its XML-RPC server on loopback, never linked or copied. Caveats: the GitHub repository is a stale SourceForge mirror (newest tag v2.0.00, last push 2023-05-15, no GitHub releases); current releases are on SourceForge and need the licence checked again before pinning. COPYING is the GPL-2.0 text while 344 of 363 source files say GPL-3.0-or-later; the file notices are taken as the licence, and the bundled HIDAPI files are GPL-3.0-only. evaluated (#46) on 2027-01-02; no pinned_version. Nothing was built or run. Live rig control stays behind the TX and hardware gates."
   },
   {
    "id": "wavelog-wavelog",
