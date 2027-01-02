@@ -13,7 +13,7 @@
     PYTHONPATH=src python3 -m borg.logbook --db PATH export-adif [--out FILE] [--include-unconfirmed-asr] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH backfill-dxcc --cty FILE [--refresh]
     PYTHONPATH=src python3 -m borg.logbook --db PATH list-dxcc [--check match|mismatch|unchecked] [FILTER]
-    PYTHONPATH=src python3 -m borg.logbook --db PATH stats [--by-month] [--cty FILE] [FILTER]
+    PYTHONPATH=src python3 -m borg.logbook --db PATH stats [--by-month] [--by-country] [--cty FILE] [FILTER]
     PYTHONPATH=src python3 -m borg.logbook --db PATH import-adif FILE [--owner ...] [--cty FILE] [--dry-run]
 
 FILTER (search.Filter): [--call CALL|PATTERN] [--band BAND] [--mode MODE] [--path PATH]
@@ -45,8 +45,8 @@ from datetime import datetime, timezone
 
 from borg.ear import ident
 
-from . import (Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, correction, heard,
-               search, stats)
+from . import (Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, correction,
+               countries, heard, search, stats)
 from .model import is_valid_owner
 
 MAX_TRANSCRIPT = 10_000
@@ -65,7 +65,7 @@ def _add(lb: Logbook, args, kind: Kind) -> int:
               mode=args.mode.upper(), call_raw=args.call or None, path=Path(args.path),
               repeater_id=args.repeater_id, notes=args.note, source="manual",
               owner_id=args.owner, locator=args.locator, own_locator=args.own_locator,
-              my_rig=args.my_rig, my_antenna=args.my_antenna)
+              my_rig=args.my_rig, my_antenna=args.my_antenna, country=args.country)
     e = e.validated()
     dup = lb.find_duplicate(e)
     if dup and not args.allow_duplicate:
@@ -364,6 +364,20 @@ def _stats(lb: Logbook, args) -> int:
     print(f"# received (rx_event+swl): {s['received']}  candidates: "
           f"{s['totals']['qso_candidate']}  confirmed QSOs: {s['qso_operator_confirmed']}  "
           f"QSL received: {s['qsl_received']}")
+    if args.by_country:
+        cat = countries.load()
+        print()
+        print("\t".join(stats.COUNTRY_HEADER))
+        for r in stats.country_rows(es):
+            print("\t".join(map(str, r)))
+        cov = stats.country_coverage(es, cat)
+        for name, c in cov.items():
+            extra = ""
+            if c["not_counted_seen"]:
+                extra = f"  not counted: {','.join(c['not_counted_seen'])}"
+            print(f"# countries {name}: {c['counted']} of {c['denominator']}{extra}")
+        print(f"# country as recorded by the operator, catalog version {cat['version']}; "
+              "a DXCC entity is not a country")
     if table is not None:
         print()
         print("\t".join(stats.ENTITY_HEADER))
@@ -412,6 +426,8 @@ def main(argv=None) -> int:
         p.add_argument("--own-locator", help="own locator, 4/6 characters")
         p.add_argument("--my-rig", help="own receiver as logged (ADIF MY_RIG), only if known")
         p.add_argument("--my-antenna", help="own antenna as logged (ADIF MY_ANTENNA), only if known")
+        p.add_argument("--country", help="country of the heard station, ISO code of the country "
+                       "catalog (swl only), only if known; never taken from the prefix")
         p.add_argument("--note")
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")
@@ -468,6 +484,8 @@ def main(argv=None) -> int:
                                      "(for the operator; not an export)")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--by-month", action="store_true", help="group by UTC month as well")
+    p.add_argument("--by-country", action="store_true",
+                   help="also count by the recorded country and show coverage of the catalog")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
     p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file: also count by DXCC entity hint")
     _add_filter_args(p)

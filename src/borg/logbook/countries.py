@@ -13,6 +13,7 @@ fact the operator records; a callsign prefix is a hint, not proof (#31).
 """
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import re
@@ -70,6 +71,14 @@ def load(path=DEFAULT_PATH) -> dict:
     if problems:
         raise ValueError("country catalog: " + "; ".join(problems))
     return doc
+
+
+@functools.lru_cache(maxsize=1)
+def known_codes() -> frozenset:
+    """Codes of the shipped catalog that an entry may carry: counted or edge case."""
+    cat = load()
+    return frozenset([c["code"] for c in cat["countries"]]
+                     + [e["code"] for e in cat.get("not_counted", [])])
 
 
 def coverage(codes, catalog: dict) -> dict:

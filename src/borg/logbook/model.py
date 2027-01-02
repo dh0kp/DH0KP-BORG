@@ -35,7 +35,7 @@ ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 SOURCED_FIELDS = frozenset({
     "call_raw", "own_call", "start_utc", "end_utc", "rx_mhz", "tx_mhz", "mode", "rst_sent",
     "rst_rcvd", "path", "repeater_id", "locator", "own_locator", "my_rig", "my_antenna",
-    "tx_pwr_w"})
+    "tx_pwr_w", "country"})
 MAX_SOURCE_TEXT = 32
 
 
@@ -151,6 +151,18 @@ def parse_utc(value) -> datetime:
     return value.astimezone(timezone.utc).replace(microsecond=0)
 
 
+def _checked_country(v) -> str:
+    """An ISO code of the country catalog, counted or listed as an edge case."""
+    from .countries import known_codes          # late: the catalog module reads a file
+    if not isinstance(v, str) or not v.strip():
+        raise ValueError("country must be an ISO 3166-1 alpha-2 code")
+    code = v.strip().upper()
+    if code not in known_codes():
+        raise ValueError(f"country {code!r} is not in the country catalog "
+                         "(contracts/logbook-countries.v1.json)")
+    return code
+
+
 def _checked_sources(fs) -> dict:
     """Validated copy of Entry.field_sources (see SOURCED_FIELDS)."""
     if fs is None:
@@ -193,6 +205,9 @@ class Entry:
     my_rig: str | None = None            # own radio as logged (ADIF MY_RIG), only if known
     my_antenna: str | None = None        # own antenna as logged (ADIF MY_ANTENNA), only if known
     tx_pwr_w: float | None = None        # own transmit power in W (ADIF TX_PWR); qso only
+    # Country of the other station, ISO 3166-1 alpha-2 from the country catalog (#31),
+    # recorded by the operator; never derived from a callsign prefix.
+    country: str | None = None
     source: str = "manual"               # manual | adif-import | asr (#20) | ...
     confidence: float | None = None      # 0..1 for machine-derived fields
     operator_confirmed_by: str | None = None
@@ -258,6 +273,10 @@ class Entry:
         if kind is Kind.RX_EVENT and e.locator is not None:
             raise ValueError("an rx_event has no identified station, so no station locator")
         e = replace(e, field_sources=_checked_sources(e.field_sources))
+        if e.country is not None:
+            if kind is Kind.RX_EVENT:
+                raise ValueError("an rx_event has no identified station, so no country")
+            e = replace(e, country=_checked_country(e.country))
         for name in ("my_rig", "my_antenna"):
             v = getattr(e, name)
             if v is not None:

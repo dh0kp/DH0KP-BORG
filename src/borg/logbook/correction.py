@@ -44,6 +44,7 @@ CORRECTABLE = {
     "my_rig": "my_rig",
     "my_antenna": "my_antenna",
     "tx_pwr_w": "tx_pwr_w",
+    "country": "country",
     "notes": "notes",
 }
 # An empty value clears a field (None); these cannot be cleared.
