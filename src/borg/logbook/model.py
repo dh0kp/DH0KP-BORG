@@ -31,6 +31,25 @@ ADIF_ATTRIBUTE_FIELDS = frozenset({
 ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 
 
+# Fields that can carry their own source and confidence (#31, Entry.field_sources).
+SOURCED_FIELDS = frozenset({
+    "call_raw", "own_call", "start_utc", "end_utc", "rx_mhz", "tx_mhz", "mode", "rst_sent",
+    "rst_rcvd", "path", "repeater_id", "locator", "own_locator", "my_rig", "my_antenna",
+    "tx_pwr_w"})
+MAX_SOURCE_TEXT = 32
+
+
+def field_source(e, name: str) -> dict:
+    """{"source", "confidence", "per_field"} of one attribute: its own entry in
+    `field_sources`, else the entry's `source` and `confidence` (per_field False)."""
+    if name not in SOURCED_FIELDS:
+        raise ValueError(f"{name} has no per-field source")
+    fs = (e.field_sources or {}).get(name)
+    if fs is not None:
+        return {"source": fs["source"], "confidence": fs.get("confidence"), "per_field": True}
+    return {"source": e.source, "confidence": e.confidence, "per_field": False}
+
+
 # Own station profile per entry (#31): short logged text, not a device inventory.
 MAX_STATION_TEXT = 64
 MAX_TX_PWR_W = 10_000       # a plausibility bound for a logged value, not a licence limit
@@ -132,6 +151,29 @@ def parse_utc(value) -> datetime:
     return value.astimezone(timezone.utc).replace(microsecond=0)
 
 
+def _checked_sources(fs) -> dict:
+    """Validated copy of Entry.field_sources (see SOURCED_FIELDS)."""
+    if fs is None:
+        return {}
+    if not isinstance(fs, dict):
+        raise ValueError("field_sources must be a mapping")
+    out = {}
+    for name, v in fs.items():
+        if name not in SOURCED_FIELDS:
+            raise ValueError(f"field_sources: {name!r} cannot carry a source")
+        if not isinstance(v, dict) or set(v) - {"source", "confidence"}:
+            raise ValueError(f"field_sources[{name}] must be {{source, confidence}}")
+        src, conf = v.get("source"), v.get("confidence")
+        if (not isinstance(src, str) or not src.strip() or len(src) > MAX_SOURCE_TEXT
+                or not src.isascii() or _CTRL.search(src)):
+            raise ValueError(f"field_sources[{name}].source must be short ASCII text")
+        if conf is not None and (not isinstance(conf, (int, float)) or isinstance(conf, bool)
+                                 or not 0.0 <= conf <= 1.0):
+            raise ValueError(f"field_sources[{name}].confidence must be within 0..1")
+        out[name] = {"source": src.strip(), "confidence": conf}
+    return out
+
+
 @dataclass(frozen=True)
 class Entry:
     kind: Kind
@@ -166,6 +208,9 @@ class Entry:
     owner_id: str | None = None
     id: str | None = None
     extra: dict = field(default_factory=dict)  # unknown ADIF fields, kept verbatim
+    # Per-field origin (#31): {attribute: {"source": str, "confidence": float | None}}.
+    # A field without an entry here has the entry's own source and confidence.
+    field_sources: dict = field(default_factory=dict)
 
     @property
     def call(self) -> str | None:
@@ -212,6 +257,7 @@ class Entry:
                     raise ValueError(f"{name}: {err}") from None
         if kind is Kind.RX_EVENT and e.locator is not None:
             raise ValueError("an rx_event has no identified station, so no station locator")
+        e = replace(e, field_sources=_checked_sources(e.field_sources))
         for name in ("my_rig", "my_antenna"):
             v = getattr(e, name)
             if v is not None:

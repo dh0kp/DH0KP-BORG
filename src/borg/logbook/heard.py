@@ -69,9 +69,13 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
                 call = normalize_call(c.call)
             except ValueError:
                 call = None          # a shape the logbook refuses stays unknown
+        # the callsign is the machine's reading; frequency and mode come from the caller
+        given = {k: {"source": "manual", "confidence": None}
+                 for k, v in (("rx_mhz", rx_mhz), ("mode", mode)) if v is not None}
         e = Entry(kind=Kind.SWL if call else Kind.RX_EVENT, start_utc=heard_at,
                   call_raw=call, rx_mhz=rx_mhz, mode=mode, path=path, source=SOURCE,
-                  confidence=c.confidence, notes=_note(c, lists), owner_id=owner_id)
+                  confidence=c.confidence, notes=_note(c, lists), owner_id=owner_id,
+                  field_sources=given)
         out.append(e.validated())
     return out
 
