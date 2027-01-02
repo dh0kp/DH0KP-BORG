@@ -33,7 +33,7 @@ Testland:                 14:  28:  EU:   50.00:    -8.00:    -1.0:  QA:
 """
 TABLE = CtyTable.parse(SAMPLE, sha256="ab" * 32)
 VIEW_KEYS = {"contract", "version", "stage", "read_only", "tx_authority", "available",
-             "display_state", "source", "schema", "total", "limit", "offset", "next_offset",
+             "display_state", "source", "schema", "total", "logbook_total", "filter", "limit", "offset", "next_offset",
              "entries", "counts", "actions"}
 EMPTY_COUNTS = {"band": [], "mode": [], "kind": [], "dxcc_check": []}
 
@@ -115,7 +115,7 @@ class _Server(unittest.TestCase):
         self.assertEqual(code, 200, body)
         d = json.loads(body)
         self.assertEqual(set(d), VIEW_KEYS)
-        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.1", "A"))
+        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.2", "A"))
         self.assertIs(d["read_only"], True)
         self.assertIs(d["tx_authority"], False)
         self.assertEqual([a["id"] for a in d["actions"]], [a["id"] for a in deck.LOG_WORKSPACE["actions"]])
@@ -284,6 +284,57 @@ class LogViewTests(_Server):
         for q in ("?limit=201", "?limit=0", "?offset=-1", "?owner=station", "?limit=abc"):
             with self.subTest(q=q):
                 self.assertEqual(self.get(srv, "/v0/log" + q)[0], 400)
+
+    def test_search_filters_like_the_cli(self):
+        path = self.tmp / "log.sqlite"
+        ids = make_logbook(path)
+        before = _digest(path)
+        srv = self.server(logbook=log_view.LogReader(path))
+        calls = lambda q: [e["call"] for e in self.log(srv, q)["entries"]]
+        self.assertEqual(calls("?call=QA*"), ["QA3EF", "QA1AB"])
+        self.assertEqual(calls("?call=qa1ab"), ["QA1AB"])
+        self.assertEqual(calls("?call=Q%3F2CD"), ["QB2CD"])
+        self.assertEqual(calls("?band=20m"), ["QA3EF", "QB2CD"])
+        self.assertEqual(calls("?mode=ft8"), ["ZZ9ZZ", "QB2CD"])
+        self.assertEqual(calls("?band=20m&mode=FT8"), ["QB2CD"])
+        self.assertEqual(calls("?path=unknown"), [None])          # the rx_event
+        since = (T0 + timedelta(minutes=2)).isoformat().replace("+", "%2B")
+        self.assertEqual(calls("?since=" + since), ["QA3EF", None, "ZZ9ZZ"])
+        self.assertEqual(calls("?until=" + since), ["QB2CD", "QA1AB"])
+        self.assertEqual(calls("?since=2027-01-01"), [])
+        d = self.log(srv, "?mode=FT8&limit=1")
+        self.assertEqual((d["total"], d["logbook_total"], len(d["entries"]), d["next_offset"]), (2, 5, 1, 1))
+        self.assertEqual(d["filter"], {"call": None, "band": None, "mode": "FT8", "path": None,
+                                       "since": None, "until": None})
+        self.assertEqual(self.log(srv, "?mode=FT8&limit=1&offset=1")["next_offset"], None)
+        self.assertEqual(sum(c["count"] for c in d["counts"]["kind"]), 5)   # counts stay whole
+        full = self.log(srv)
+        self.assertIsNone(full["filter"])
+        self.assertEqual((full["total"], full["logbook_total"]), (5, 5))
+        self.assertEqual([e["id"] for e in full["entries"]], ids)
+        self.assertEqual(_digest(path), before)                   # searching writes nothing
+
+    def test_search_refuses_bad_criteria(self):
+        path = self.tmp / "log.sqlite"
+        make_logbook(path)
+        srv = self.server(logbook=log_view.LogReader(path))
+        self.assertIsNone(self.log(srv, "?call=&band=")["filter"])   # empty fields: no criterion
+        for q in ("?call=QA%25", "?band=21m", "?path=radio", "?since=2026-12-27T18:00",
+                  "?since=2027-01-02&until=2027-01-01", "?mode=" + "A" * 65, "?call=%C3%84",
+                  "?mode=%0A", "?kind=qso", "?owner=station"):
+            with self.subTest(q=q):
+                self.assertEqual(self.get(srv, "/v0/log" + q)[0], 400)
+
+    def test_search_without_logbook_is_unavailable(self):
+        srv = self.server()
+        d = self.log(srv, "?call=QA*")
+        self.assertFalse(d["available"])
+        self.assertEqual((d["entries"], d["total"], d["logbook_total"]), ([], 0, 0))
+
+    def test_parse_query(self):
+        self.assertEqual(log_view.parse_query({}), (50, 0, None))
+        limit, offset, flt = log_view.parse_query({"limit": "5", "band": "20M", "path": "direct"})
+        self.assertEqual((limit, offset, flt.band, flt.path), (5, 0, "20m", Path.DIRECT))
 
     def test_missing_path_is_unavailable_and_never_created(self):
         cases = [self.tmp / "missing.sqlite", self.tmp / "nodir" / "missing.sqlite", self.tmp]
