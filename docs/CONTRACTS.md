@@ -91,9 +91,9 @@ Limits:
 - Only the rig and rotor command services (`src/borg/adapters/rig_service.py`) call `check()` so far; nodes and other adapters do not.
 - `session_id` and `args.identity` are read only by the rig command service: with a `sessions` lookup it refuses a trainee's envelope unless it names the trainee's registered session and an identity that passes `TrainingSession.check_identity()` ([IDENTITY](IDENTITY.md), I9). `check()` itself does not read them.
 
-## Logbook aggregate (`borg.logbook.aggregate` v1)
+## Logbook aggregate (`borg.logbook.aggregate` v2)
 
-This is the only logbook data meant to leave the station: counts only, in closed vocabularies, and never approved by itself. Details are in [LOGBOOK.md](LOGBOOK.md#aggregate-export-python--m-borglogbook-aggregate-31-25). Schema: [`contracts/logbook-aggregate.v1.schema.json`](../contracts/logbook-aggregate.v1.schema.json). Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md).
+This is the only logbook data meant to leave the station: counts only, in closed vocabularies, and never approved by itself. Details are in [LOGBOOK.md](LOGBOOK.md#aggregate-export-python--m-borglogbook-aggregate-31-25). Schema: [`contracts/logbook-aggregate.v2.schema.json`](../contracts/logbook-aggregate.v2.schema.json). v2 adds the countries of the catalog reached by operator-confirmed QSOs; v1 ([schema](../contracts/logbook-aggregate.v1.schema.json)) had `countries: unknown`. Decision record: [ADR-0009](adr/0009-logbook-aggregate-contract.md).
 
 ## ASR transcript segment (`borg.asr-transcript-segment` v1, #277)
 
