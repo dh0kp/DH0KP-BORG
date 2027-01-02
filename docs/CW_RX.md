@@ -122,6 +122,12 @@ Tested (`tests/test_ear_segclass.py`, `tests/test_rx_monitor.py`, synthetic only
 
 **To the logbook (#31).** `borg.logbook.repeater_heard.entry_from_match(match)` makes at most one unsaved `rx_event` with source `cw`, kept apart from SWL entries of other stations and from QSOs. Only `observed` sets `repeater_id` and path `repeater`; a `candidate` or `conflict` is an `rx_event` without `repeater_id`, with the word read and the reason in the note; `unknown` gives no entry. Nothing is operator-confirmed, there is no confidence value, and a receive frequency is taken only from a named configuration the caller gives (`rx_mhz_source`), never from the repeater profile; never a transmit frequency. Other callsign-like words are named in the note, not logged as SWL. `record(logbook, match)` writes the one entry, once per decode event (the entry id comes from the event id); nothing records automatically. Limit: entries written before this rule (#188) have random ids, so recording such an event again adds a second entry.
 
+**Over time.** `borg.ear.ident_history.summarize(matches)` reads a series of such results and gives per expected id:
+- **Counts:** how many distinct events were `observed` and `candidate` (by basis), with first and last `utc_start`.
+- **`support`:** a rank, not a probability: `repeated` (observed in two or more events), `single`, `partial` (candidates only, two or more), `weak` (one candidate), `none`. No number is given, because nothing is calibrated.
+
+Conflicting callsign-like words are listed with their counts. They do not cancel an observation, because a station may name another call on the channel. `unknown` events are only counted. The same event id twice counts once; one event id with two different results is refused. It sets no `confirmed`, writes nothing to the logbook and uses no frequency. The two live readings of 30.12. (`IB0SE`, `B0SE`) give `partial`, not `observed`.
+
 ## CW to and from WAV files
 `tools/cw_wav.py encode "CQ DE DB0XX" out.wav --wpm 20 [--effective-wpm 12] [--pitch 700] [--rate 16000] [--level 0.5] [--ramp-ms 5]` writes text as an ITU Morse tone (raised-cosine edges, PARIS timing, optional Farnsworth spacing) into a mono PCM16 WAV file. `tools/cw_wav.py decode in.wav [--json]` reads one back with the BORG decoder; the text is a candidate. Together they are the first acceptance of CW encoding from #20: a roundtrip through a real file, tested for 12 to 30 WPM, Farnsworth, 550 to 800 Hz and 8 and 16 kHz.
 
