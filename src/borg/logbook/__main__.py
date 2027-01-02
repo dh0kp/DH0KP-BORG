@@ -427,7 +427,8 @@ def main(argv=None) -> int:
         p.add_argument("--my-rig", help="own receiver as logged (ADIF MY_RIG), only if known")
         p.add_argument("--my-antenna", help="own antenna as logged (ADIF MY_ANTENNA), only if known")
         p.add_argument("--country", help="country of the heard station, ISO code of the country "
-                       "catalog (swl only), only if known; never taken from the prefix")
+                       "catalog, only if known; never taken from the prefix (refused for add-rx: "
+                       "an rx_event has no identified station)")
         p.add_argument("--note")
         p.add_argument("--by", default="operator")
         p.add_argument("--allow-duplicate", action="store_true")

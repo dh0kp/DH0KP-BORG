@@ -39,7 +39,7 @@ from borg.logbook import dxcc, search
 from borg.logbook.store import MIN_VERIFY_VERSION, SCHEMA_VERSION, _load
 
 CONTRACT = "borg.core.log-view"
-VERSION = "0.2"
+VERSION = "0.3"
 UNAVAILABLE_RX = "UNAVAILABLE/RX"
 AVAILABLE = "AVAILABLE"
 DEFAULT_LIMIT = 50
@@ -48,9 +48,9 @@ MAX_OFFSET = 10**9
 FILTER_KEYS = ("call", "band", "mode", "path", "since", "until")
 MAX_FILTER_VALUE = 64
 ENTRY_FIELDS = ("id", "kind", "start_utc", "call", "band", "mode", "rx_mhz", "tx_mhz", "path",
-                "source", "operator_confirmed", "call_checked", "qsl_rcvd", "dxcc")
+                "source", "operator_confirmed", "call_checked", "qsl_rcvd", "country", "dxcc")
 HINT_FIELDS = ("entity", "prefix", "is_dxcc", "adif_check", "mismatch", "cty_version")
-COUNT_KEYS = ("band", "mode", "kind", "dxcc_check")
+COUNT_KEYS = ("band", "mode", "kind", "country", "dxcc_check")
 DECK_REASON = ("COMMAND DECK is read-only (stage A, #275): the logbook is changed only "
                "through its CLI/API by the operator (#31)")
 ACTIONS = (
@@ -146,6 +146,10 @@ class LogReader:
             for key in ("band", "mode", "kind"):
                 rows = con.execute(f"SELECT {key}, COUNT(*) FROM entries GROUP BY {key}")
                 counts[key] = _count_rows(rows)
+            # country as recorded by the operator (#31), kept in the entry's JSON
+            counts["country"] = _count_rows(con.execute(
+                "SELECT json_extract(data, '$.country'), COUNT(*) FROM entries GROUP BY 1"),
+                none="none")
             logbook_total = total
             if flt is None:
                 rows = con.execute("SELECT id, data FROM entries ORDER BY start_utc DESC, id DESC"
@@ -201,7 +205,7 @@ def _entry(e, hint) -> dict:
            "path": e.path.value, "source": e.source,
            "operator_confirmed": e.operator_confirmed_at is not None,
            "call_checked": e.call_checked_at is not None, "qsl_rcvd": e.qsl_rcvd is True,
-           "dxcc": h}
+           "country": e.country, "dxcc": h}
 
 
 def available(reader) -> bool:

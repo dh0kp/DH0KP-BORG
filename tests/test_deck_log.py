@@ -35,7 +35,7 @@ TABLE = CtyTable.parse(SAMPLE, sha256="ab" * 32)
 VIEW_KEYS = {"contract", "version", "stage", "read_only", "tx_authority", "available",
              "display_state", "source", "schema", "total", "logbook_total", "filter", "limit", "offset", "next_offset",
              "entries", "counts", "actions"}
-EMPTY_COUNTS = {"band": [], "mode": [], "kind": [], "dxcc_check": []}
+EMPTY_COUNTS = {"band": [], "mode": [], "kind": [], "country": [], "dxcc_check": []}
 
 
 def _swl(call, minutes, **kw):
@@ -53,7 +53,8 @@ def make_logbook(path, n_extra=0):
         ids = [
             lb.add(_swl("QA1AB", 0, owner_id="u-trainee-1", notes="private note",
                         locator="JO31")),
-            lb.add(_swl("QB2CD", 1, rx_mhz=14.074, mode="FT8", extra={"COUNTRY": "Elsewhere"})),
+            lb.add(_swl("QB2CD", 1, rx_mhz=14.074, mode="FT8", extra={"COUNTRY": "Elsewhere"},
+                        country="FR")),
             lb.add(_swl("ZZ9ZZ", 2, rx_mhz=7.074, mode="FT8")),
             lb.add(Entry(kind=Kind.RX_EVENT, start_utc=T0 + timedelta(minutes=3), rx_mhz=145.5,
                          mode="FM")),
@@ -115,7 +116,7 @@ class _Server(unittest.TestCase):
         self.assertEqual(code, 200, body)
         d = json.loads(body)
         self.assertEqual(set(d), VIEW_KEYS)
-        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.2", "A"))
+        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.3", "A"))
         self.assertIs(d["read_only"], True)
         self.assertIs(d["tx_authority"], False)
         self.assertEqual([a["id"] for a in d["actions"]], [a["id"] for a in deck.LOG_WORKSPACE["actions"]])
@@ -257,6 +258,8 @@ class LogViewTests(_Server):
         self.assertEqual(c["kind"], [{"value": "qso", "count": 1}, {"value": "rx_event", "count": 1},
                                      {"value": "swl", "count": 3}])
         self.assertEqual(c["dxcc_check"], [{"value": "mismatch", "count": 1}, {"value": "none", "count": 3}])
+        self.assertEqual(c["country"], [{"value": "FR", "count": 1}, {"value": "none", "count": 4}])
+        self.assertEqual((by_call["QB2CD"]["country"], by_call["QA1AB"]["country"]), ("FR", None))
         modules = {m["id"]: m["state"] for m in json.loads(self.get(srv, "/v0/deck/modules")[1])["modules"]}
         self.assertEqual(modules["log"], "available")
 
