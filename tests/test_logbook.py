@@ -260,8 +260,9 @@ class AdifTests(unittest.TestCase):
         adif.import_into(lb, text)
         e = lb.entries()[0]
         self.assertIs(e.kind, Kind.QSO_CANDIDATE)
-        self.assertEqual(e.extra, {"BAND": "70cm", "MY_RIG": "TEST", "QSL_RCVD": "Y"})
+        self.assertEqual(e.extra, {"BAND": "70cm", "QSL_RCVD": "Y"})
         self.assertEqual(e.own_locator, "AA00")  # MY_GRIDSQUARE is mapped (#31)
+        self.assertEqual(e.my_rig, "TEST")       # MY_RIG is mapped (#31)
         self.assertFalse(e.qsl_rcvd)  # a foreign QSL flag does not confirm anything here
         lb.close()
 
