@@ -102,5 +102,35 @@ class Cli(unittest.TestCase):
             self.assertIn("country catalog", err)
 
 
+
+class Search(unittest.TestCase):
+    def test_filter_by_country(self):
+        from borg.logbook import search
+        es = [entry(country="DE").validated(), entry(call="Q4TEST", country="FR").validated(),
+              entry(call="Q5TEST").validated()]
+        pick = lambda c: [e.call for e in search.select(es, search.Filter(country=c))]  # noqa: E731
+        self.assertEqual(pick("de"), ["Q3TEST"])
+        self.assertEqual(pick("NONE"), ["Q5TEST"])
+        self.assertEqual(search.Filter(country="xk").checked().country, "XK")
+        for bad in ("ZZ", "", "DEU"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                search.Filter(country=bad).checked()
+
+    def test_cli_list_and_stats_by_country(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(pathlib.Path(tmp) / "log.sqlite")
+            for call, c in (("Q3TEST", "DE"), ("Q4TEST", "FR")):
+                code, _, err = Cli.run_cli(self, "--db", db, "add-swl", "--utc", AT, "--freq-mhz",
+                                           "438.95", "--mode", "FM", "--call", call, "--country", c)
+                self.assertEqual(code, 0, err)
+            code, out, _ = Cli.run_cli(self, "--db", db, "stats", "--country", "FR")
+            self.assertEqual(code, 0)
+            self.assertIn("all\tswl\t70cm\tFM\tunknown\t1\t0", out)
+            with self.assertRaises(SystemExit) as cm, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                main(["--db", db, "stats", "--country", "ZZ"])     # usage error, as --band
+            self.assertEqual(cm.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
