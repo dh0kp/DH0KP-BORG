@@ -222,7 +222,7 @@ First slice of #275: a **read-only** RADIO view. #275 lists RADIO first; LOG and
 - `rig`: `frequency_hz`, `mode`, `passband_hz` and `ptt` (`rx`, `tx` or `unknown`) **as the backend reports them**.
 - `display_state`: `RX`, `TX (reported)` or `UNKNOWN/RX`.
 - `backend`: `{kind, status, error}`. `kind` is `rigctld` or `none`, `status` is `ok`, `none` or `error`, and `error` holds only the exception type, no detail.
-- `gates`: the `hf-tx` gates of the register with the fail-closed `check()` result (docs/RELEASE_GATES.md), and `gate_summary`. An open gate (today `remote/hf-tx`) is shown as "OPEN (precondition only)".
+- `gates`: the `hf-tx` gates of the register with the fail-closed `check()` result (docs/RELEASE_GATES.md), and `gate_summary`. An open gate (today `remote/hf-tx` and `assisted-attended/hf-tx`) is shown as "OPEN (precondition only)".
 - `k1_image`: the read-only list of saved K1 clone images (`borg.core.k1_images`, #6, #207, #252), see below. Without `--radio-images DIR` it is `available: false`, as before. It never changes `backend`, `rig`, `display_state` or the data status of the RADIO module, which come from the rig backend only.
 - `actions`: `ptt`, `tune` and `clone-write`, each with `enabled: false` and its reason. For `ptt` the reason includes the gate summary.
 - `read_only: true` and `tx_authority: false`, always.

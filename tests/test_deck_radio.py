@@ -242,7 +242,7 @@ class RadioViewTests(_Server):
         d = self.radio(self.server())
         self.assertEqual({g["purpose"] for g in d["gates"]}, {"hf-tx"})
         opened = [g["mode"] for g in d["gates"] if g["open"]]
-        self.assertEqual(opened, ["remote"])  # released by the operator (#17)
+        self.assertEqual(opened, ["assisted-attended", "remote"])  # released by the operator (#17)
         self.assertIn("only a precondition", d["gate_summary"])
         ptt = next(a for a in d["actions"] if a["id"] == "ptt")
         self.assertIn(d["gate_summary"], ptt["reason"])

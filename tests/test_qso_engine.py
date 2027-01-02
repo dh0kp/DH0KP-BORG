@@ -581,9 +581,21 @@ class RestartTests(unittest.TestCase):
         new.handle(OperatorApprove(2))
         self.assertEqual(g2.count("request_ptt"), 0)
 
-    def test_assisted_never_keys_with_shipped_closed_gates(self):
+    def test_assisted_keys_with_shipped_register_only_after_approval(self):
+        # operator released assisted-attended/hf-tx on 2027-01-02 (#17); the single GO stays (#30)
         g = MockGuard()
         eng, clock = engine(guard=g, gate_check=None)   # default: contracts/release-gates.v1.json
+        eng.handle(OperatorStartCQ())
+        self.assertEqual(g.count("request_ptt"), 0)     # a proposal alone never keys
+        eng.handle(OperatorApprove(eng.pending.tx_id))
+        self.assertEqual(g.count("request_ptt"), 1)
+
+    def test_assisted_never_keys_with_a_closed_register(self):
+        reg = rg.load()
+        closed = dict(reg, gates=[dict(x, status="closed") if x["mode"] == "assisted-attended" else x
+                                  for x in reg["gates"]])
+        g = MockGuard()
+        eng, clock = engine(guard=g, gate_check=lambda m, p: rg.check(m, p, closed))
         eng.handle(OperatorStartCQ())
         eng.handle(OperatorApprove(eng.pending.tx_id))
         self.assertEqual(g.count("request_ptt"), 0)

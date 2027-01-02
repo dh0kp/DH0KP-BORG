@@ -24,13 +24,14 @@ class ExperimentationFirst(unittest.TestCase):
         self.assertIn("single-GO principle of #30 is unchanged", ADR)
         gates = json.loads((ROOT / "contracts/release-gates.v1.json").read_text())["gates"]
         self.assertTrue(gates)
-        # the ADR releases nothing; the only released gate is the operator's decision in #17
+        # the ADR releases nothing; the released gates are the operator's decisions in #17
+        opened = [("assisted-attended", "hf-tx"), ("remote", "hf-tx")]
         released = [g for g in gates if g.get("status") == "released"]
-        self.assertEqual([(g["mode"], g["purpose"]) for g in released], [("remote", "hf-tx")])
+        self.assertEqual([(g["mode"], g["purpose"]) for g in released], opened)
         self.assertTrue(all("issues/17#" in e for g in released for e in g["evidence"]))
         for mode in release_gates.MODES:
             for purpose in release_gates.PURPOSES:
-                self.assertEqual(release_gates.check(mode, purpose).open, (mode, purpose) == ("remote", "hf-tx"),
+                self.assertEqual(release_gates.check(mode, purpose).open, (mode, purpose) in opened,
                                  (mode, purpose))
 
     def test_operator_orders_are_not_voluntary(self):
