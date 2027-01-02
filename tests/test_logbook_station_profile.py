@@ -43,6 +43,14 @@ class Model(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.qso_candidate(tx_pwr_w=bad).validated()
         self.assertEqual(self.qso_candidate(tx_pwr_w=0.5).validated().tx_pwr_w, 0.5)
+        with self.assertRaises(ValueError):
+            self.qso_candidate(tx_pwr_w=0.0000001).validated()
+
+    def test_export_never_uses_an_exponent(self):
+        for w, text in ((0.000001, "0.000001"), (0.00001, "0.00001"), (5, "5"), (2.5, "2.5"),
+                        (1500, "1500"), (10_000, "10000"), (123.4567891, "123.456789")):
+            with self.subTest(w=w):
+                self.assertEqual(adif._adif_number(w), text)
 
     def test_no_power_without_transmission(self):
         for kind, call in ((Kind.SWL, "Q3TEST"), (Kind.RX_EVENT, None)):
