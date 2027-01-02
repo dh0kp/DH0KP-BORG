@@ -60,7 +60,7 @@ REG1TEST text, as far as the format is publicly documented. Lines end with CRLF.
   - any contact is not `valid` or `dupe`
   - the profile does not score
 
-  With the shipped register every gate is closed (docs/RELEASE_GATES.md), so a submission export is always refused at the moment.
+  With the shipped register every `contest-scoring` gate is closed (docs/RELEASE_GATES.md), so a submission export is always refused at the moment.
 
 - **Reading (`parse_edi(text)`, #18):** gives `(header, entries, info)` for replay and round trips.
   - **Entries:** Every QSO line becomes a logbook `Entry` of kind `qso_candidate` with source `edi-import`. An EDI file is no operator confirmation, as with ADIF import.

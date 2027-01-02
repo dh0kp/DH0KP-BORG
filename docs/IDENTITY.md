@@ -2,7 +2,7 @@
 
 Status: **simulation only.** The package is `src/borg/identity/`, with tests in `tests/test_identity.py`. It uses only the standard library and has no I/O, no network access and no hardware. Decision record: ADR-0007.
 
-**Safety boundary.** Nothing in this package permits transmission or rotor movement. A login, a role, a training session or a lease is no TX permission. Keying stays with the local guard (#5, docs/GUARD.md), the release gates (#17, all closed) and the operator GO for each transmission.
+**Safety boundary.** Nothing in this package permits transmission or rotor movement. A login, a role, a training session or a lease is no TX permission. Keying stays with the local guard (#5, docs/GUARD.md), the release gates (#17; `remote/hf-tx` and `assisted-attended/hf-tx` released by the operator, the others closed) and the operator GO for each transmission.
 
 ## Model (`model.py`)
 | Record | Content | Counts when |
