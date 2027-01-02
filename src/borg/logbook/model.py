@@ -31,6 +31,10 @@ ADIF_ATTRIBUTE_FIELDS = frozenset({
 ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 
 
+# Own station profile per entry (#31): short logged text, not a device inventory.
+MAX_STATION_TEXT = 64
+MAX_TX_PWR_W = 10_000       # a plausibility bound for a logged value, not a licence limit
+
 _OWNER = re.compile(r"station|u-[a-z0-9-]{1,64}")
 STATION_OWNER = "station"
 
@@ -143,6 +147,9 @@ class Entry:
     repeater_id: str | None = None
     locator: str | None = None           # other station, Maidenhead 4/6 (ADIF GRIDSQUARE)
     own_locator: str | None = None       # own station, Maidenhead 4/6 (ADIF MY_GRIDSQUARE)
+    my_rig: str | None = None            # own radio as logged (ADIF MY_RIG), only if known
+    my_antenna: str | None = None        # own antenna as logged (ADIF MY_ANTENNA), only if known
+    tx_pwr_w: float | None = None        # own transmit power in W (ADIF TX_PWR); qso only
     source: str = "manual"               # manual | adif-import | asr (#20) | ...
     confidence: float | None = None      # 0..1 for machine-derived fields
     operator_confirmed_by: str | None = None
@@ -204,6 +211,23 @@ class Entry:
                     raise ValueError(f"{name}: {err}") from None
         if kind is Kind.RX_EVENT and e.locator is not None:
             raise ValueError("an rx_event has no identified station, so no station locator")
+        for name in ("my_rig", "my_antenna"):
+            v = getattr(e, name)
+            if v is not None:
+                if not isinstance(v, str) or not v.strip():
+                    raise ValueError(f"{name} must be non-empty text")
+                v = v.strip()
+                if len(v) > MAX_STATION_TEXT or not v.isascii() or _CTRL.search(v):
+                    raise ValueError(f"{name} must be ASCII text of at most "
+                                     f"{MAX_STATION_TEXT} characters without control characters")
+                e = replace(e, **{name: v})
+        if e.tx_pwr_w is not None:
+            v = e.tx_pwr_w
+            if (not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v)
+                    or not 0 < v <= MAX_TX_PWR_W):
+                raise ValueError(f"tx_pwr_w must be a number above 0 and at most {MAX_TX_PWR_W} W")
+            if kind in (Kind.SWL, Kind.RX_EVENT):
+                raise ValueError(f"{kind.value} has no transmission, so no transmit power")
         for name in ("rx_mhz", "tx_mhz"):
             v = getattr(e, name)
             if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool)

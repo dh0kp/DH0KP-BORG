@@ -41,6 +41,9 @@ CORRECTABLE = {
     "rst_rcvd": "rst_rcvd",
     "locator": "locator",
     "own_locator": "own_locator",
+    "my_rig": "my_rig",
+    "my_antenna": "my_antenna",
+    "tx_pwr_w": "tx_pwr_w",
     "notes": "notes",
 }
 # An empty value clears a field (None); these cannot be cleared.
@@ -66,6 +69,11 @@ def _value(name: str, raw: str):
         if not math.isfinite(v) or v <= 0:
             raise ValueError(f"{name} must be a positive finite number")
         return v
+    if name == "tx_pwr_w":
+        try:
+            return float(raw)
+        except ValueError:
+            raise ValueError(f"tx_pwr_w must be a number in W, not {raw!r}") from None
     if name == "mode":
         return raw.upper()
     return raw

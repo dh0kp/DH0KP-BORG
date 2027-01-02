@@ -29,6 +29,9 @@ _IMPORTED = {"CALL", "STATION_CALLSIGN", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", 
 # 6-character locator; anything else (ADIF also allows 2 and 8, or a malformed
 # value) stays verbatim in extra and does not reject the record.
 _GRID = {"GRIDSQUARE": "locator", "MY_GRIDSQUARE": "own_locator"}
+# Own station profile (#31): MY_RIG / MY_ANTENNA / TX_PWR become attributes only if the
+# entry accepts the value (Entry.validated); otherwise the field stays verbatim in extra.
+_STATION_TEXT = {"MY_RIG": "my_rig", "MY_ANTENNA": "my_antenna"}
 
 
 def _valid_locator(v: str) -> bool:
@@ -171,6 +174,11 @@ def export(entries, include_unconfirmed_machine: bool = False, hints=None) -> st
         for name, attr in _GRID.items():
             if getattr(e, attr):
                 f.append(_field(name, getattr(e, attr)))
+        for name, attr in _STATION_TEXT.items():
+            if getattr(e, attr):
+                f.append(_field(name, getattr(e, attr)))
+        if e.tx_pwr_w is not None:
+            f.append(_field("TX_PWR", f"{e.tx_pwr_w:g}"))
         if e.kind is Kind.SWL:
             f.append(_field("SWL", "Y"))
         else:
@@ -226,6 +234,26 @@ def parse(text: str) -> list[dict]:
     return records
 
 
+def _number(v):
+    try:
+        return float(v) if v is not None and str(v).strip() else None
+    except ValueError:
+        return None
+
+
+def _accepted(kind: Kind, **field) -> bool:
+    """Would Entry.validated accept this one station field for this kind? Checked on
+    a bare entry, so an unusable value stays in extra instead of rejecting the record."""
+    probe = Entry(kind=kind,
+                  start_utc=datetime(2000, 1, 1, tzinfo=timezone.utc),
+                  call_raw=None if kind is Kind.RX_EVENT else "DL1ABC", **field)
+    try:
+        probe.validated()
+    except ValueError:
+        return False
+    return True
+
+
 def _dt(d: str | None, t: str | None):
     if not d:
         return None
@@ -261,9 +289,20 @@ def record_to_entry(r: dict) -> Entry:
         if len(v) in (4, 6) and _valid_locator(v):
             grids[attr] = v
             used.add(name)
+    kind = Kind.SWL if swl else Kind.QSO_CANDIDATE
+    station = {}
+    for name, attr in _STATION_TEXT.items():
+        v = (r.get(name) or "").strip()
+        if v and _accepted(kind, **{attr: v}):
+            station[attr] = v
+            used.add(name)
+    pwr = _number(r.get("TX_PWR"))
+    if pwr is not None and _accepted(kind, tx_pwr_w=pwr):
+        station["tx_pwr_w"] = pwr
+        used.add("TX_PWR")
     return Entry(
-        **grids,
-        kind=Kind.SWL if swl else Kind.QSO_CANDIDATE,
+        **grids, **station,
+        kind=kind,
         call_raw=r.get("CALL"),
         own_call=r.get("STATION_CALLSIGN") or None,
         start_utc=_dt(r.get("QSO_DATE"), r.get("TIME_ON")),
