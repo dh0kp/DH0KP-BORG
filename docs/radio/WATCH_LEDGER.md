@@ -29,3 +29,5 @@ The report has the format `borg.station.watch-ledger`, version 1:
 - No repeater is identified here. A frequency is not an identification, see `borg.ear.ident`.
 - Priority channels, a manual pause and resuming a scan are plain spans and gaps here. There is no scan control and no device command.
 - Tested with synthetic data only. Whether a real channel report from the UV-5R during a scan is reliable is open, because the bench test window of #252 has not run yet.
+
+Local alerts on top of this report: [LOCAL_ALERTS.md](LOCAL_ALERTS.md).
