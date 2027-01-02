@@ -202,7 +202,7 @@
         "arrived-unverified": 100
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Arrival and identification pending."
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "XFMR-EI14",
@@ -222,7 +222,7 @@
         "arrived-unverified": 60
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Arrival and identification pending."
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "PASS-IND",
@@ -242,7 +242,7 @@
         "arrived-unverified": 63
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Exact types and counts on arrival."
+      "notes": "Arrived 2027-01-02 (#144), unverified: exact types and counts open."
     },
     {
       "id": "PASS-MIX",
@@ -262,7 +262,7 @@
         "arrived-unverified": 1
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Arrival and identification pending."
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "LAB-GRAB",
@@ -272,7 +272,7 @@
         "arrived-unverified": 10
       },
       "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Arrival and identification pending."
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "USB-OTG",
@@ -350,7 +350,7 @@
         "arrived-unverified": 1
       },
       "source": "#144 (operator statement 2026-12-29: announced arrival; physical receipt not confirmed, not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "Quantity unit: set. Announced arrival, booked as ordered: plannable for antenna, adapter and RF measurement setups, not available and not bookable as usable; no automatic reservation, no RF release. All properties unverified: actual parts list and piece count, connector genders, SMA vs RP-SMA, impedance (50 or 75 ohm), frequency and power limits. F adapters are 75 ohm style connectors: never treat them as 50 ohm measurement adapters. Qualification at receipt: (1) count parts against the delivery; (2) record gender and SMA/RP-SMA per adapter; (3) record nominal impedance per adapter, F types as 75 ohm unless proven otherwise; (4) record frequency and power limits from the marking or data sheet, otherwise unknown; (5) then move to arrived-unverified, qualified only after this check. Separate from the single adapters RF-UHF-FF and RF-UHF-M-N-F; not a duplicate of them."
+      "notes": "Quantity unit: set. Arrived 2027-01-02 (#144), unverified: plannable for antenna, adapter and RF measurement setups, not available and not bookable as usable until qualified; no automatic reservation, no RF release. All properties unverified: actual parts list and piece count, connector genders, SMA vs RP-SMA, impedance (50 or 75 ohm), frequency and power limits. F adapters are 75 ohm style connectors: never treat them as 50 ohm measurement adapters. Qualification at receipt: (1) count parts against the delivery; (2) record gender and SMA/RP-SMA per adapter; (3) record nominal impedance per adapter, F types as 75 ohm unless proven otherwise; (4) record frequency and power limits from the marking or data sheet, otherwise unknown; (5) qualified only after this check. Separate from the single adapters RF-UHF-FF and RF-UHF-M-N-F; not a duplicate of them."
     },
     {
       "id": "BREAKOUT-CLASSIC-38P-255",
@@ -360,7 +360,7 @@
         "arrived-unverified": 3
       },
       "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
-      "notes": "New ordered lot separate from unknown existing classic stock; not S3 44-pin. Verify pinout."
+      "notes": "New lot (arrived 2027-01-02 (#144), unverified), separate from unknown existing classic stock; not S3 44-pin. Verify pinout."
     },
     {
       "id": "LAB-PSU-MB102",
