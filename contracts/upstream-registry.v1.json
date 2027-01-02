@@ -1261,14 +1261,14 @@
    "issues": [
     25
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/withastro/astro",
    "listed_as": "https://github.com/withastro/astro",
    "license": {
-    "spdx_detected": "NOASSERTION",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "MIT",
+    "source": "LICENSE sha256 4aa72be797aad0e5e21827eaae6a1df9e122d7a401f07d2c308a6b9a5f0e1278 and packages/astro/package.json at the pinned tag astro@7.5.5 (commit 3ecde7aad89fc30c4cf678a70a77bfac866f6360), read via the GitHub API on 2027-01-02",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "main",
@@ -1276,10 +1276,15 @@
     "latest_release": "astro@7.5.5",
     "archived": false
    },
-   "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Licence read on 2026-12-31 via the GitHub API at tag astro@7.5.5 (commit 3ecde7aad89fc30c4cf678a70a77bfac866f6360), nothing downloaded from npm or run: the repository LICENSE (sha256 4aa72be797aad0e5e21827eaae6a1df9e122d7a401f07d2c308a6b9a5f0e1278) holds three MIT texts (Astro, and parts of packages/astro and packages/create-astro from sveltejs/kit and vitejs/vite); packages/astro has no LICENSE of its own, and its package.json says \"license\": \"MIT\". GitHub's detection is NOASSERTION, probably because of the combined file. Stays discovered: the move to evaluated (licence verified, GPL-3.0 decision, integration package) comes with the PR that pins the version, together with the licence check of the lockfile (ADR-0020 migration step 4)."
+   "pinned_version": "7.5.5",
+   "integration": "package",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/withastro/astro/blob/3ecde7aad89fc30c4cf678a70a77bfac866f6360/LICENSE https://github.com/withastro/astro/blob/3ecde7aad89fc30c4cf678a70a77bfac866f6360/packages/astro/package.json (tag astro@7.5.5). LICENSE holds three MIT texts: Astro's own (Copyright (c) 2021 Fred K. Schott) and those for the parts of packages/astro and packages/create-astro taken from sveltejs/kit and vitejs/vite. packages/astro/package.json says \"license\": \"MIT\" and engines node >=22.23.4. MIT is compatible with GPL-3.0-or-later; Astro is a build tool only and adds no code to the published pages (check_no_controls refuses every .js file)."
+    }
+   ],
+   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Pinned exactly in site/astro/package.json and site/astro/package-lock.json (migration step 4, 2027-01-02). Transitive licences in the lockfile (MIT, Apache-2.0, MPL-2.0, LGPL-3.0-or-later, ISC, BSD, BlueOak, CC0, 0BSD) are metadata only and not checked yet: the stdlib licence check over the lockfile is migration step 5. Stays evaluated until the CI build (step 6) gives simulation evidence."
   },
   {
    "id": "wsjt-x",

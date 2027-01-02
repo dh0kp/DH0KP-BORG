@@ -1,0 +1,50 @@
+---
+// SPDX-FileCopyrightText: 2027 DH0KP-BORG contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The layout of tools/build_site.py render_page (non-preview), in Astro. Text goes
+// through esc(), the same escaping as Python's html.escape, so the output can be
+// compared byte for byte with the Python build. The fragment is already escaped
+// by build_site.py and is inserted as it is; --check runs on the output afterwards.
+import path from "node:path";
+
+interface Props { page: any; body: string; pages: any[] }
+const { page, body, pages } = Astro.props;
+
+const SITE_NAME = "DH0KP-BORG";
+const TAGLINE = "Open Radio Assimilation Project. Old hardware. New intelligence.";
+const MOTTO = "Assimilate. Don't replace. / Mach flott den Schrott.";
+const REPO_URL = "https://github.com/dh0kp/DH0KP-BORG";
+const CC_BY_SA_URL = "https://creativecommons.org/licenses/by-sa/4.0/";
+
+const esc = (s: string) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+const here = path.posix.dirname(page.path);
+const rel = (target: string) => esc(path.posix.relative(here, target) || path.posix.basename(target));
+const nav = pages.map((p) =>
+  `<li><a href="${rel(p.path)}"${p.path === page.path ? ' aria-current="page"' : ""}>${esc(p.title)}</a></li>`).join("");
+const head = '<meta charset="utf-8">\n'
+  + '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+  + "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'\">\n"
+  + '<meta name="referrer" content="no-referrer">\n'
+  + `<title>${esc(page.title)} \u2014 ${SITE_NAME}</title>\n`
+  + `<link rel="stylesheet" href="${rel("style.css")}">\n`;
+const header = `<a class="site-name" href="${rel(pages[0].path)}">${SITE_NAME}</a>\n`
+  + `<nav aria-label="Pages"><ul>${nav}</ul></nav>\n`;
+const footer = `<p><strong>${SITE_NAME}</strong> \u2014 ${esc(TAGLINE)}<br><em>${esc(MOTTO)}</em></p>\n`
+  + `<p>Documentation \u00a9 2026 DH0KP-BORG contributors, <a href="${REPO_URL}" rel="noopener noreferrer">${REPO_URL}</a>, `
+  + `licensed under <a href="${CC_BY_SA_URL}" rel="noopener noreferrer">CC-BY-SA-4.0</a>. `
+  + "Software and data: GPL-3.0-or-later; own hardware designs: CERN-OHL-S-2.0 (see LICENSING.md in the repository).</p>\n";
+---
+<!doctype html>
+<html lang="en">
+<head>
+<Fragment set:html={head} /></head>
+<body>
+<header>
+<Fragment set:html={header} /></header>
+<main>
+<Fragment set:html={body} /></main>
+<footer>
+<Fragment set:html={footer} /></footer>
+</body>
+</html>{"\n"}

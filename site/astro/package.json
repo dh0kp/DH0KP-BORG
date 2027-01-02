@@ -1,0 +1,13 @@
+{
+  "name": "borg-site-astro",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "description": "Layout renderer for the public website (ADR-0020, #25); build_site.py stays the gate.",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "astro": "7.5.5"
+  }
+}

@@ -58,6 +58,8 @@ The site has no server side and no connection to the station. Monitor, PTT and n
 - Exit 0: the staging directory is renamed to `--out`.
 
 ## Stage and check modes (ADR-0020)
+See also "Astro build" below.
+
 Steps 2 and 3 of the migration in [ADR-0020](adr/0020-astro-site.md). `pages.yml` still builds with `--out`; neither mode is used by a workflow yet.
 
 ### `--stage DIR`
@@ -142,3 +144,24 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 
 ## Not covered here
 Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; `--stage` and `--check` exist, the Astro project does not yet), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+
+## Astro build (ADR-0020 step 4, local only)
+`site/astro/` holds the Astro project. No workflow uses it yet; `pages.yml` still builds with `--out`.
+- **Pinning:** `astro` 7.5.5 exact, the only dependency. `package-lock.json` is committed, and `.node-version` is 22.24.0, which satisfies the `engines` field of Astro 7.5.5 (`node >=22.23.4`).
+- **What Astro reads:** only the staging directory of `build_site.py --stage`, through `BORG_STAGE`. It refuses a `pages.json` other than version 1, a fragment path outside `fragments/` and a fragment whose SHA-256 differs from `pages.json`.
+- **Layout:** `src/layouts/Page.astro` is the non-preview layout of `render_page`, with the same texts and the same escaping as `html.escape`. `public/style.css` equals `build_site.CSS`; `tests/test_site_astro.py` checks both, together with the pinning and the config.
+- **Config:** `output: "static"`, no integrations, `compressHTML: false`, `build.inlineStylesheets: "never"`, `build.format: "file"`, no prefetch, no dev toolbar.
+- **Local build** (the host has no Node; operator approval 2027-01-02 for the official Node image in Podman, pinned by digest):
+
+```sh
+IMG=docker.io/library/node@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6   # node 22.24.0
+python3 tools/build_site.py --stage STAGE
+cd site/astro
+podman run --rm --userns=keep-id -v "$PWD":/w:Z -w /w $IMG npm ci --ignore-scripts --no-audit --no-fund
+podman run --rm --network=none --userns=keep-id -e ASTRO_TELEMETRY_DISABLED=1 -e BORG_STAGE=/stage \
+  -v "$PWD":/w:Z -v STAGE:/stage:ro,Z -w /w $IMG node_modules/.bin/astro build
+python3 ../../tools/build_site.py --check dist
+```
+
+- **Result on 2027-01-02:** Astro built the 9 released pages. They are the same bytes as `--out` except one line: Astro writes `<!DOCTYPE html>` where `render_page` writes `<!doctype html>`. HTML does not care about the case of the doctype. `--check dist` passes (gate, controls, links and accessibility).
+- **Open:** a licence check of the lockfile (step 5: it lists MPL-2.0 and LGPL-3.0-or-later packages besides the permissive ones), the CI build (step 6), and switching `pages.yml` over (step 7).

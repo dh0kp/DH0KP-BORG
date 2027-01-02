@@ -1,0 +1,33 @@
+---
+// SPDX-FileCopyrightText: 2027 DH0KP-BORG contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// One output page per staged page (pages.json format 1, docs/SITE.md). Astro never
+// reads a repository source: only the staging directory that build_site.py wrote
+// after its manifest, hash and gate checks (ADR-0020 option B).
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import Page from "../layouts/Page.astro";
+
+export function getStaticPaths() {
+  const stage = process.env.BORG_STAGE;
+  if (!stage) throw new Error("BORG_STAGE is not set (the --stage directory of build_site.py)");
+  const data = JSON.parse(fs.readFileSync(path.join(stage, "pages.json"), "utf8"));
+  if (data.version !== 1) throw new Error(`pages.json version ${data.version}, expected 1`);
+  const pages = [...data.pages].sort((a, b) => a.nav - b.nav);
+  return pages.map((p) => {
+    if (!/^fragments\/[A-Za-z0-9._\/-]+\.html$/.test(p.fragment) || p.fragment.includes(".."))
+      throw new Error(`bad fragment path: ${p.fragment}`);
+    if (!/^[A-Za-z0-9._\/-]+\.html$/.test(p.path) || p.path.includes(".."))
+      throw new Error(`bad output path: ${p.path}`);
+    const body = fs.readFileSync(path.join(stage, p.fragment));
+    if (crypto.createHash("sha256").update(body).digest("hex") !== p.fragment_sha256)
+      throw new Error(`fragment changed after staging: ${p.fragment}`);
+    const slug = p.path === "index.html" ? undefined : p.path.slice(0, -".html".length);
+    return { params: { path: slug }, props: { page: p, body: body.toString("utf8"), pages } };
+  });
+}
+
+const { page, body, pages } = Astro.props;
+---
+<Page page={page} body={body} pages={pages} />
