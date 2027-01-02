@@ -21,6 +21,12 @@ The engine is the authority for the dialog, never for transmission:
   * Any unknown or malformed input fails closed: PTT released, QSO aborted.
   * A finished QSO yields a `qso_candidate` entry, never a `qso`; only the
     operator confirms (Logbook.confirm_qso).
+  * With a training session (#51, docs/IDENTITY.md I11) the engine identifies
+    with the session's transmission identity (e.g. 'Q0TEST/Trainee') and calls
+    `session.check_identity()` before every `request_ptt`. A refusal (locked or
+    expired session, emission outside the scope, lost precondition, no usable
+    UTC date) aborts the QSO without requesting PTT. The check never permits
+    TX: the release gate and the local guard still decide.
 No I/O, no threads. Time comes from injected clocks.
 """
 from __future__ import annotations
@@ -34,6 +40,7 @@ from typing import Callable
 
 from .. import release_gates
 from ..guard import TxGuard
+from ..identity.envelope import utc_day
 from ..logbook import Entry, Kind, band_for_mhz, normalize_call
 
 ENGINE_VERSION = "0.1.0"
@@ -189,7 +196,8 @@ class QsoEngine:
     def __init__(self, own_call: str, mode: Mode, clock: Callable[[], float],
                  utc: Callable[[], datetime], guard=None, logbook=None,
                  config: EngineConfig | None = None, simulation: bool = False,
-                 worked: set | None = None, gate_check: Callable | None = None):
+                 worked: set | None = None, gate_check: Callable | None = None,
+                 session=None, emission: str | None = None):
         self.mode = Mode(mode)
         self.own_call = normalize_call(own_call)
         self.config = config or EngineConfig()
@@ -205,6 +213,23 @@ class QsoEngine:
                 self.simulation and getattr(guard, "simulated", False) is True):
             raise ValueError("AUTONOMOUS is only allowed against an explicitly simulated channel and guard")
         self._guard = guard
+        # Training session (#51): the engine sends under the session's identity and
+        # checks it before each keying. Without a session nothing changes.
+        self.session = session
+        self.emission = emission
+        self.ident = self.own_call
+        if session is not None:
+            if not all(hasattr(session, a) for a in ("check_identity", "transmission_identity", "callsign")):
+                raise ValueError("session needs check_identity/transmission_identity/callsign")
+            if normalize_call(session.callsign) != self.own_call:
+                raise ValueError("own_call must be the session's callsign")
+            if not isinstance(emission, str):
+                raise ValueError("a training session needs the emission (voice, cw or digital)")
+            day = utc_day(utc())
+            if day is None:
+                raise ValueError("a training session needs a timezone-aware UTC clock")
+            self.ident = session.transmission_identity(emission, clock(), day)  # refuses if not usable
+        self._own_calls = {self.own_call, normalize_call(self.ident)}
         # Regulatory precondition (#17) for ASSISTED keying; default: the shipped
         # register, in which every gate is closed.
         self._gate_check = gate_check or release_gates.check
@@ -386,6 +411,8 @@ class QsoEngine:
             self._log(now, f"release-gate-closed:{self._tx.tx_id}")
             self._abort(now, "release-gate-closed")
             return
+        if self.session is not None and not self._identity_ok(now):
+            return
         granted = self._guard.request_ptt(TX_SOURCE, now)
         if not granted or not self._guard.ptt:
             self._log(now, f"ptt-denied:{self._tx.tx_id}")
@@ -393,6 +420,20 @@ class QsoEngine:
             return
         self._stage, self._since = TxStage.KEYED, now
         self._log(now, f"keyed:{self._tx.tx_id}")
+
+    def _identity_ok(self, now) -> bool:
+        """Fail closed: any error, a naive clock or a refusal aborts without PTT."""
+        try:
+            day = utc_day(self.utc())
+            ok, why = (False, "no UTC date") if day is None else \
+                self.session.check_identity(self.ident, self.emission, now, day)
+        except Exception as e:  # noqa: BLE001 - a broken identity check must never key
+            ok, why = False, type(e).__name__
+        if ok is True:
+            return True
+        self._log(now, f"identity-refused:{self._tx.tx_id}:{why}")
+        self._abort(now, "identity-refused")
+        return False
 
     def _gate_open(self) -> bool:
         """Fail closed: any error or non-Decision answer counts as closed.
@@ -426,11 +467,11 @@ class QsoEngine:
             self._propose(now, State.SEND_AGN, "agn", self._agn_text(), resume=waiting)
 
     def _cq_text(self) -> str:
-        return f"CQ CQ DE {self.own_call} K"
+        return f"CQ CQ DE {self.ident} K"
 
     def _agn_text(self) -> str:
         p = self.record.partner if self.record and self.record.partner else "QRZ"
-        return f"{p} DE {self.own_call} AGN?"
+        return f"{p} DE {self.ident} AGN?"
 
     def _is_dupe(self, call: str) -> bool:
         if call in self.worked:
@@ -502,7 +543,7 @@ class QsoEngine:
         if self.state is not State.WAIT_CALL:
             self._log(now, "ignored:HeardCall")
             return
-        if ev.to_call is not None and self._full_call(ev.to_call, False) != self.own_call:
+        if ev.to_call is not None and self._full_call(ev.to_call, False) not in self._own_calls:
             self._log(now, "not-for-us")
             return
         call = self._full_call(ev.from_call, ev.partial)
@@ -510,7 +551,7 @@ class QsoEngine:
             self._log(now, "partial-call")
             self._repeat_last(now, "partial-call")   # ask again, never complete
             return
-        if call == self.own_call:
+        if call in self._own_calls:
             self._log(now, "own-call-heard")
             return
         if self._is_dupe(call):
@@ -520,7 +561,7 @@ class QsoEngine:
         r.partner, r.partner_raw, r.start_utc = call, ev.from_call, self.utc()
         r.confidences.append(ev.confidence)
         self.repeats = 0
-        text = f"{call} DE {self.own_call} " + (f"UR {r.rst_sent} " if r.rst_sent else "") + "PSE RPT K"
+        text = f"{call} DE {self.ident} " + (f"UR {r.rst_sent} " if r.rst_sent else "") + "PSE RPT K"
         self._propose(now, State.SEND_REPORT, "report", text)
 
     def _on_report(self, ev: HeardReport, now) -> None:
@@ -537,7 +578,7 @@ class QsoEngine:
         r.rst_rcvd, r.locator = rst, loc
         r.confidences.append(ev.confidence)
         self.repeats = 0
-        self._propose(now, State.SEND_CONFIRM, "confirm", f"{r.partner} DE {self.own_call} QSL 73")
+        self._propose(now, State.SEND_CONFIRM, "confirm", f"{r.partner} DE {self.ident} QSL 73")
 
     def _finish(self, ev: HeardConfirm, now) -> None:
         r = self.record
@@ -545,6 +586,11 @@ class QsoEngine:
         r.end_utc = self.utc()
         c = self.config
         extra = {"APP_BORG_QSO_ENGINE": ENGINE_VERSION, "APP_BORG_QSO_MODE": self.mode.value}
+        if self.session is not None:   # provenance (#51): who trained under which identity
+            extra.update({"APP_BORG_SESSION": str(getattr(self.session, "session_id", "")),
+                          "APP_BORG_IDENT": self.ident,
+                          "APP_BORG_INSTRUCTOR": str(getattr(self.session, "instructor_id", "")),
+                          "APP_BORG_TRAINEE": str(getattr(self.session, "trainee_id", ""))})
         if r.locator is not None:
             extra["GRIDSQUARE"] = r.locator
         entry = Entry(kind=Kind.QSO_CANDIDATE, start_utc=r.start_utc, end_utc=r.end_utc,
