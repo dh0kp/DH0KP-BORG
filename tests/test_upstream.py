@@ -50,6 +50,13 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertTrue(up.may_integrate(e))
                     self.assertEqual(e["license"]["spdx_detected"], "Apache-2.0")
                     continue
+                if e["id"] == "ad1c-country-files":   # #31: bundled data, pinned by sha256
+                    self.assertEqual(e["status"], "approved-for-simulation")
+                    self.assertTrue(up.may_integrate(e))
+                    self.assertEqual(e["vendored_paths"], ["data/cty"])
+                    self.assertEqual((e["license"]["spdx_detected"], e["integration"]), ("MIT", "package"))
+                    self.assertNotIn("ci", {x["kind"] for x in e["evidence"]})
+                    continue
                 if e["id"] == "kk7ds-chirp":     # #207: optional library, licence checked, no CI
                     self.assertEqual(e["status"], "approved-for-simulation")
                     self.assertTrue(up.may_integrate(e))
@@ -300,7 +307,7 @@ class VendoredCodeTests(unittest.TestCase):
             files = up.tracked_files(ROOT)
         except (OSError, subprocess.SubprocessError):             # no git checkout (review copy, tarball)
             files = _walk_files(ROOT)
-        self.assertEqual(up.vendored_dirs(files), [UAC])         # detection must not go silently empty
+        self.assertEqual(up.vendored_dirs(files), ["data/cty", UAC])   # detection must not go silently empty
         self.assertEqual(up.check_vendored(up.load(), ROOT, files), [])
         e = next(x for x in up.load()["entries"] if x["id"] == "espressif-esp-usb-uac")
         self.assertEqual(e["vendored_paths"], [UAC])

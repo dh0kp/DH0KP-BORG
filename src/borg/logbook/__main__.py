@@ -19,6 +19,9 @@
 FILTER (search.Filter): [--call CALL|PATTERN] [--band BAND] [--mode MODE] [--path PATH]
 [--since UTC] [--until UTC]; every given criterion must hold.
 
+--cty FILE: a local CTY.DAT or CTY.CSV (AD1C), or the word bundled for the pinned
+CTY.CSV in data/cty/ (MIT, see data/cty/SOURCE.md).
+
 Exit codes: 0 done; 1 other error (logbook cannot be opened, entry refused,
 duplicate in add-rx/add-swl, backup/restore failed, correction refused or no such
 logbook file for correct); 2 usage error (argparse, also a bad or not correctable
@@ -437,7 +440,7 @@ def main(argv=None) -> int:
         p.add_argument("--allow-duplicate", action="store_true")
         p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
         if name == "add-swl":
-            p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file: store the DXCC hint")
+            p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file, or 'bundled' for data/cty/cty.csv: store the DXCC hint")
     p = sub.add_parser("add-heard", help="SWL / RX event entries from the callsign candidates "
                                          "of a transcript (never a QSO)")
     p.add_argument("--utc", required=True, help="when it was heard, ISO 8601 with offset")
@@ -453,7 +456,7 @@ def main(argv=None) -> int:
     src.add_argument("--stdin", action="store_true", help="read the transcript from stdin")
     p.add_argument("--dry-run", action="store_true",
                    help="show the entries with new/duplicate, store nothing and create no file")
-    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file: store the DXCC hint")
+    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file, or 'bundled' for data/cty/cty.csv: store the DXCC hint")
     p = sub.add_parser("list")
     p.add_argument("--kind", choices=[k.value for k in Kind])
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
@@ -491,11 +494,11 @@ def main(argv=None) -> int:
     p.add_argument("--by-country", action="store_true",
                    help="also count by the recorded country and show coverage of the catalog")
     p.add_argument("--owner", help="only entries of this owner ('station' includes unowned)")
-    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file: also count by DXCC entity hint")
+    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file, or 'bundled' for data/cty/cty.csv: also count by DXCC entity hint")
     _add_filter_args(p)
     p = sub.add_parser("backfill-dxcc", help="store the DXCC hint for entries that have none "
                                              "(idempotent)")
-    p.add_argument("--cty", required=True, help="local CTY.DAT or CTY.CSV (AD1C) file")
+    p.add_argument("--cty", required=True, help="local CTY.DAT or CTY.CSV (AD1C) file, or 'bundled' for data/cty/cty.csv")
     p.add_argument("--refresh", action="store_true",
                    help="also recompute hints made from a CTY file with another sha256")
     p = sub.add_parser("list-dxcc", help="stored DXCC hints next to the file's DXCC/COUNTRY")
@@ -510,7 +513,7 @@ def main(argv=None) -> int:
                                 f"a symlink is refused")
     p.add_argument("--owner", type=_owner_arg,
                    help="pseudonymous owner u-… or 'station' for every entry (default: station)")
-    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file: store the DXCC hint and show "
+    p.add_argument("--cty", help="local CTY.DAT or CTY.CSV (AD1C) file, or 'bundled' for data/cty/cty.csv: store the DXCC hint and show "
                                  "mismatches with the file's DXCC/COUNTRY")
     p.add_argument("--dry-run", action="store_true",
                    help="show new/duplicate/rejected per record, store nothing and create no file")

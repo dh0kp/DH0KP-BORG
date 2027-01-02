@@ -3,8 +3,10 @@
 """Callsign -> DXCC entity hint from a local CTY.DAT or CTY.CSV file (#31).
 
 Source: the AD1C "Country Files" (https://www.country-files.com/, CTY.DAT
-format). The file is NOT part of this repository; the operator or host keeps a
-current copy locally and passes its path. Tests use a small synthetic file.
+format). The operator or host may keep a current copy locally and pass its path.
+One CTY.CSV is bundled in data/cty/ (MIT, see data/cty/LICENSE.CTY and
+data/cty/SOURCE.md; operator decision 2027-01-02, #31): pass the word
+"bundled" instead of a path. Its sha256 is pinned, a changed file is refused.
 
 The result is a hint, never proof of where a station really is (#31): a prefix
 says which administration issued the callsign, not where the operator stands.
@@ -24,7 +26,10 @@ could not be read from here:
 The DXCC number must be a whole number from 1 to 999, the continent one of
 AF AN AS EU NA OC SA, the zones whole numbers from 1 to 40 (CQ) and 1 to 90
 (ITU). Any line that does not fit refuses the whole file: no guessed numbers.
-A '*' record keeps dxcc=False and gets no number.
+A '*' record keeps dxcc=False and gets no number. The primary prefix is
+upper-case letters and digits, optionally followed by '/' and a short part that
+may be lower-case: the real file names sub-entities so, e.g. 3D2/c (Conway Reef)
+or FO/m (Marquesas).
 """
 from __future__ import annotations
 
@@ -34,6 +39,10 @@ import re
 from dataclasses import dataclass
 
 MAX_BYTES = 2_000_000
+BUNDLED = "bundled"
+BUNDLED_PATH = pathlib.Path(__file__).resolve().parents[3] / "data" / "cty" / "cty.csv"
+BUNDLED_SHA256 = "5a5f13a673a2d42ffcd1d9eb298e6aa773463a3a224a6e67ad1f924bc7cf32bc"
+BUNDLED_VERSION = "20261114"
 _OVERRIDE = re.compile(r"\((\d+)\)|\[(\d+)\]|<[^>]*>|\{[^}]*\}|~[^~]*~")
 _SUFFIXES = {"P", "M", "QRP", "A", "B", "LH"}
 _NO_ENTITY = {"MM", "AM"}    # maritime / aeronautical mobile: no DXCC entity
@@ -41,8 +50,8 @@ _VERSION = re.compile(r"^VER(\d{8})$")
 
 
 _CONTINENTS = {"AF", "AN", "AS", "EU", "NA", "OC", "SA"}
-_CSV_PRIMARY = re.compile(r"\*?[A-Z0-9/]{1,12}")
-_CSV_FIRST = re.compile(r"^\*?[A-Z0-9/]{1,12},[^,:]*,\d+,")
+_CSV_PRIMARY = re.compile(r"\*?[A-Z0-9]{1,8}(?:/[A-Za-z0-9]{1,4})?")
+_CSV_FIRST = re.compile(r"^\*?[A-Z0-9]{1,8}(?:/[A-Za-z0-9]{1,4})?,[^,:]*,\d+,")
 
 
 class CtyError(ValueError):
@@ -179,7 +188,9 @@ class CtyTable:
 
     @classmethod
     def load(cls, path) -> "CtyTable":
-        p = pathlib.Path(path)
+        """Read a local CTY.DAT or CTY.CSV; the word BUNDLED reads the pinned copy in data/cty/."""
+        bundled = isinstance(path, str) and path == BUNDLED
+        p = BUNDLED_PATH if bundled else pathlib.Path(path)
         if not p.is_file():
             raise CtyError(f"{p}: not a regular file")
         with p.open("rb") as f:
@@ -187,6 +198,8 @@ class CtyTable:
         if len(data) > MAX_BYTES:
             raise CtyError(f"{p}: larger than {MAX_BYTES} bytes")
         text, digest = data.decode("latin-1"), hashlib.sha256(data).hexdigest()
+        if bundled and digest != BUNDLED_SHA256:
+            raise CtyError(f"{p}: sha256 {digest} is not the pinned {BUNDLED_SHA256}")
         first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
         if _CSV_FIRST.match(first):        # CTY.CSV: third field is the DXCC number
             return cls.parse_csv(text, digest)
