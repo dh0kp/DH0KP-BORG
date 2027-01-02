@@ -666,7 +666,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "Licence read on 2027-01-02 via the GitHub API at the head of the default branch develop (commit 640c5b0b3e19b10d823a7ee703f2a683ec848eac, 2024-12-11; no GitHub releases, the tags are old images and v0.1b; debian/changelog names 1.3.0 UNRELEASED): LICENSE.txt (sha256 57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6) is the AGPL-3.0 text; README.md says 'available under Affero GPL v3 license' and 'also available under a commercial license on request'; setup.py says license=\"GAGPL\". None of the 153 Python files outside test/ carries a licence notice. So neither -only nor -or-later can be named and the entry stays discovered (#46). AGPL-3.0 combines with GPL-3.0 but brings network obligations (section 13) for a web receiver. The last push was on 2024-12-11. No integration path is chosen yet (candidate: run as its own local service on loopback, RX only). Next: find a project-level statement on the AGPL version."
   },
   {
    "id": "js8call",
