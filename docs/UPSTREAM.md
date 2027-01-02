@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2027-01-02, **32 of 48 entries are `discovered`.** Ten are `evaluated` (see [Evaluated entries](#evaluated-entries)), one is `integrated` (Astro, #25) and five are `approved-for-simulation`:
+As of 2027-01-02, **31 of 48 entries are `discovered`.** Eleven are `evaluated` (see [Evaluated entries](#evaluated-entries)), one is `integrated` (Astro, #25) and five are `approved-for-simulation`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -40,12 +40,12 @@ As of 2026-12-31 there is one vendored directory, `firmware/borg-node/components
 ## Licence hints (not decisions)
 The decision is made per entry at `evaluated`. `borg.upstream` checks two things from `evaluated` on (ADR-0005): the verified licence is a flat SPDX expression whose GNU ids say `-only` or `-or-later`, and an expression in which every `OR` alternative needs `GPL-1.0-only` or `GPL-2.0-only` is never marked `compatible`. Beyond that, these are only hints:
 - **GPL-3.0 / LGPL / MIT / BSD / BSL-1.0 / CC0:** usually compatible with GPL-3.0-or-later. Check the exact version and the "or later" wording.
-- **GPL-2.0 as detected** (flrig; direwolf turned out to be GPL-2.0-or-later): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
+- **GPL-2.0 as detected** (direwolf turned out to be GPL-2.0-or-later, flrig GPL-3.0-or-later by its file notices): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
 - **AGPL-3.0** (openwebrx, rigcontrol, SHACK-SERVER): combinable with GPL-3.0, but brings network obligations.
 - **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR): read the licence files first. nanovna-saver turned out to be GPL-3.0-or-later (evaluated on 2027-01-02).
 
 ## Evaluated entries
-Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-saver) and a tenth (QLog) on 2027-01-02. For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
+Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-saver), a tenth (QLog) and an eleventh (flrig) on 2027-01-02. For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
 
 **Choice.** The entries closest to current work: the logbook (Wavelog, #31), RX and CW decoding (fldigi as the CW reference in docs/CW_RX.md, SDRangel's RX decoders, Codec 2), the RX/IQ chain of PoC 4 (liquid-dsp, SoapySDR, GNU Radio) and the RF METER in the command deck (scikit-rf, #191/#39). Astro (`withastro-astro`) and the four ASR/TTS entries (#277) were left as they are: ADR-0020 and ADR-0021 tie their move to `evaluated` to the PR that pins the version and adds the PoC. UV-5R/CHIRP and the ESP32 toolchain are already `approved-for-simulation`.
 
@@ -61,11 +61,11 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-sa
 | `scikit-rf-scikit-rf` | v2.3.0 (`2f5be6c4`) | BSD-3-Clause | plugin-library | |
 | `nanovna-saver-nanovna-saver` | v0.7.3 (`e2785672`) | GPL-3.0-or-later | api-cli | evaluated on 2027-01-02: run as its own program, its Touchstone exports used as data (for example with scikit-rf); no NanoVNA in the pool, so no measurement evidence |
 | `qlog` | v0.55.1 (`fa8e87b7`) | GPL-3.0-or-later | api-cli | identity assumed: the listed `k0swe/qlog` returns 404, taken as `foldynl/QLog`; ADIF export/import as the data path, as with Wavelog; bundled cty.dat has its own licence and is not taken over |
+| `w1hkj-flrig` | v2.0.00 (`915d98c5`) | GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later | api-cli | all 363 source files checked: 344 GPL-3.0-or-later, bundled xmlrpcpp LGPL-3.0-or-later, bundled HIDAPI GPL-3.0-only, 18 without notice; COPYING is the GPL-2.0 text and disagrees, the notices count; XML-RPC on loopback; stale SourceForge mirror |
 
-All ten are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
+All eleven are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
-**Checked, not promoted.** Two further candidates stay `discovered`; the findings are in their notes:
-- **`w1hkj-flrig`** (tag v2.0.00, `915d98c5`): COPYING is the GPL-2.0 text, but `src/main.cxx` says GPL version 3 or later. The licence file and the notice disagree.
+**Checked, not promoted.** One further candidate stays `discovered`; the findings are in its notes:
 - **`meshtastic-firmware`** (release v2.7.26.54e0d8d, `54e0d8d0`): LICENSE is the GPL-3.0 text, but README.md and `src/main.cpp` carry no notice, so `-only` or `-or-later` cannot be named.
 
 ## First PoCs (priority)
@@ -136,7 +136,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `satdump-satdump` | antenna-satellite | GPL-3.0 | 1.2.2 | #8, #14, #15 |
 | `scikit-rf-scikit-rf` | measurement | BSD-3-Clause (verified: BSD-3-Clause) | v2.3.0 | #15, #39 |
 | `w1hkj-fldigi` | digital-modes | GPL-3.0 (verified: GPL-3.0-or-later) | v4.1.23 (tag) | #9, #19 |
-| `w1hkj-flrig` | cat-rotor | GPL-2.0 (read: unclear, see notes) | v2.0.00 (tag) | #2, #7 |
+| `w1hkj-flrig` | cat-rotor | GPL-2.0 (verified: GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later) | v2.0.00 (tag) | #2, #7 |
 | `wavelog-wavelog` | log-contest | MIT (verified: MIT) | 3.2.8 | #31, #18 |
 | `wb2osz-direwolf` | packet-aprs | GPL-2.0 (verified: GPL-2.0-or-later) | 1.8.1 | #9, #23 |
 | `withastro-astro` | website | NOASSERTION (read: MIT, see ADR-0020) | astro@7.5.5 | #25 |
