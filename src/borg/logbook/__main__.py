@@ -162,13 +162,16 @@ def _add_filter_args(p) -> None:
                                    "with offset")
     p.add_argument("--until", help="start before: YYYY-MM-DD (00:00 UTC) or ISO 8601 "
                                    "with offset")
+    p.add_argument("--country", dest="filter_country", metavar="CODE",
+                   help="recorded country (ISO code of the country catalog), or 'none'")
 
 
 def _filter(args) -> search.Filter:
     """The checked filter of the options above; raises ValueError."""
     return search.Filter(call=args.call, band=args.band, mode=args.filter_mode,
                          path=args.filter_path, since=args.since,
-                         until=args.until).checked()
+                         until=args.until,
+                         country=getattr(args, "filter_country", None)).checked()
 
 
 def _selected(lb: Logbook, args):

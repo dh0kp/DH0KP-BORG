@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """LOG workspace data for the COMMAND DECK (#275): GET /v0/log.
 
-Contract ``borg.core.log-view`` 0.2. Stage A (ADR-0016): read-only.
+Contract ``borg.core.log-view`` 0.3. Stage A (ADR-0016): read-only.
 
 The view shows the latest entries of the station logbook (#31, docs/LOGBOOK.md),
 newest first, with the stored DXCC hint and its ADIF comparison (schema 2), and
@@ -45,7 +45,7 @@ AVAILABLE = "AVAILABLE"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 MAX_OFFSET = 10**9
-FILTER_KEYS = ("call", "band", "mode", "path", "since", "until")
+FILTER_KEYS = ("call", "band", "mode", "path", "since", "until", "country")
 MAX_FILTER_VALUE = 64
 ENTRY_FIELDS = ("id", "kind", "start_utc", "call", "band", "mode", "rx_mhz", "tx_mhz", "path",
                 "source", "operator_confirmed", "call_checked", "qsl_rcvd", "country", "dxcc")
@@ -116,7 +116,8 @@ def filter_doc(flt) -> dict | None:
     return {"call": flt.call, "band": flt.band, "mode": flt.mode,
             "path": None if flt.path is None else flt.path.value,
             "since": None if flt.since is None else flt.since.isoformat(),
-            "until": None if flt.until is None else flt.until.isoformat()}
+            "until": None if flt.until is None else flt.until.isoformat(),
+            "country": flt.country}
 
 
 class LogReader:

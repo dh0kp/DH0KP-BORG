@@ -45,7 +45,7 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /v0/upstream` | `borg.core.upstream-view` 0.1: `generated`, `problems`, and `entries[]` with `{id, name, area, issues, status, canonical_url, license, license_verified, gpl3_compatible, integration, pinned_version, evidence, may_integrate}`. An unreadable registry gives 503. |
 | `GET /v0/deck/modules` | `borg.deck-modules` version 2, the module manifest and catalog (see below). |
 | `GET /v0/radio` | `borg.core.radio-view` 0.1, the RADIO view (#275, see below). |
-| `GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until=` | `borg.core.log-view` 0.3, the LOG view with search and the recorded country (#275, see below). |
+| `GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until=&country=` | `borg.core.log-view` 0.3, the LOG view with search and the recorded country (#275, see below). |
 | `GET /v0/spectrum` | `borg.core.spectrum-view` 0.1, the SPECTRUM view (#275, see below). Any query parameter gives 400. |
 | `GET /v0/academy` | `borg.core.academy-view` 0.2, the ACADEMY view (#52, see below). Any query parameter gives 400. |
 | `GET /v0/identity` | `borg.core.identity-view` 0.1, the IDENTITY view (#51, docs/IDENTITY.md I10). Any query parameter gives 400. |
@@ -264,6 +264,7 @@ Second slice of #275: a **read-only** LOG view of the station logbook (#31, docs
   - `mode`: case-insensitive, `unknown` for no mode
   - `path`: `direct`, `repeater`, `network-linked` or `unknown`
   - `since` and `until`: `YYYY-MM-DD` (00:00 UTC) or ISO 8601 with an offset, on the start time, with `until` excluded
+  - `country` (0.3): an ISO code of the country catalog or `none`, on the country the operator recorded
 
   All given criteria must hold. An empty value is no criterion. A value is 1 to 64 printable ASCII characters. A bad value, an unknown parameter, or `until` not after `since` gives 400.
   - `total` and `next_offset` then count the matching entries, and `logbook_total` the whole logbook.
@@ -282,7 +283,7 @@ Second slice of #275: a **read-only** LOG view of the station logbook (#31, docs
 
 **Fail safe:** no `--logbook`, a missing path, a directory, a file that is not SQLite, a schema newer than 2, an entry that does not load, or any other error give `available: false`, `display_state` `UNAVAILABLE/RX`, no entries and empty counts, never old or partial data. The page shows `UNAVAILABLE/RX` before the first answer and on every failed or stale fetch. `UNAVAILABLE/RX` names the station default: the LOG workspace has no TX path.
 
-**Search on the page (address fragment):** `ui/#log?call=QA*&band=20m` opens the LOG tab and passes the search to `GET /v0/log`. The keys are `call`, `band`, `mode`, `path`, `since` and `until`.
+**Search on the page (address fragment):** `ui/#log?call=QA*&band=20m` opens the LOG tab and passes the search to `GET /v0/log`. The keys are `call`, `band`, `mode`, `path`, `since`, `until` and `country`.
 - Only these keys are passed on, each value at most 64 characters and URL-encoded. The core checks the values; a bad one gives 400, and the page then shows `UNAVAILABLE/RX`.
 - The "Search" row shows the applied criteria, and "Entries" shows "matching of total".
 - A changed fragment clears the shown entries at once. An answer that arrives for an older search is dropped and asked again, so entries of one search are never shown under another.

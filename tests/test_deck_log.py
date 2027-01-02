@@ -308,7 +308,10 @@ class LogViewTests(_Server):
         d = self.log(srv, "?mode=FT8&limit=1")
         self.assertEqual((d["total"], d["logbook_total"], len(d["entries"]), d["next_offset"]), (2, 5, 1, 1))
         self.assertEqual(d["filter"], {"call": None, "band": None, "mode": "FT8", "path": None,
-                                       "since": None, "until": None})
+                                       "since": None, "until": None, "country": None})
+        self.assertEqual(calls("?country=fr"), ["QB2CD"])
+        self.assertEqual(len(calls("?country=none")), 4)
+        self.assertEqual(self.get(srv, "/v0/log?country=ZZ")[0], 400)
         self.assertEqual(self.log(srv, "?mode=FT8&limit=1&offset=1")["next_offset"], None)
         self.assertEqual(sum(c["count"] for c in d["counts"]["kind"]), 5)   # counts stay whole
         full = self.log(srv)
@@ -453,7 +456,7 @@ class NoWritePathTests(_Server):
     def test_ui_search_only_from_the_fragment(self):
         js, html = self.served["deck.js"], self.served["index.html"]
         self.assertIn('log: { path: "v0/log", query: logQuery,', js)
-        self.assertIn('const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until"];', js)
+        self.assertIn('const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until", "country"];', js)
         self.assertIn('out.push(k + "=" + encodeURIComponent(v))', js)      # values are encoded, keys fixed
         self.assertIn("v.length <= 64", js)
         self.assertIn('if (base === "#log" && setLogSearch(', js)

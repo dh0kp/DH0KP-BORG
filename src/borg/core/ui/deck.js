@@ -333,9 +333,9 @@
   // with every value removed; actions are always listed as DISABLED.
   const UNAVAILABLE_RX = "UNAVAILABLE/RX";
   const LOG_FIELDS = ["source", "schema", "total", "page", "filter"];
-  // Search from the address fragment, e.g. ui/#log?call=QA*&band=20m (GET /v0/log 0.2). No input
+  // Search from the address fragment, e.g. ui/#log?call=QA*&band=20m (GET /v0/log 0.3). No input
   // element: only the keys below are passed on, each at most 64 characters; the core checks them.
-  const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until"];
+  const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until", "country"];
   let logSearch = "";
   function logQuery() { return logSearch; }
   function setLogSearch(raw) {

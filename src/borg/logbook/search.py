@@ -44,6 +44,9 @@ def parse_bound(value) -> datetime:
     return parse_utc(value)
 
 
+NO_COUNTRY = "none"      # filter value: entries without a recorded country
+
+
 @dataclass(frozen=True)
 class Filter:
     call: str | None = None       # callsign or pattern with * / ?
@@ -52,6 +55,7 @@ class Filter:
     path: Path | None = None
     since: datetime | None = None  # start_utc >= since
     until: datetime | None = None  # start_utc < until
+    country: str | None = None    # ISO code of the country catalog, or "none" = no country
 
     def checked(self) -> "Filter":
         """Normalized copy; raises ValueError for a bad criterion."""
@@ -67,9 +71,16 @@ class Filter:
         until = None if self.until is None else parse_bound(self.until)
         if since is not None and until is not None and until <= since:
             raise ValueError("until must be later than since")
+        country = None
+        if self.country is not None:
+            from .countries import known_codes
+            country = str(self.country).strip().upper()
+            if country != NO_COUNTRY.upper() and country not in known_codes():
+                raise ValueError(f"not a code of the country catalog: {self.country!r}")
+            country = NO_COUNTRY if country == NO_COUNTRY.upper() else country
         return Filter(call=self.call, band=band, mode=mode,
                       path=None if self.path is None else Path(self.path),
-                      since=since, until=until)
+                      since=since, until=until, country=country)
 
     def matches(self, e: Entry) -> bool:
         if self.call is not None:
@@ -87,6 +98,8 @@ class Filter:
         if self.since is not None and start < self.since:
             return False
         if self.until is not None and start >= self.until:
+            return False
+        if self.country is not None and (e.country or NO_COUNTRY) != self.country:
             return False
         return True
 

@@ -38,6 +38,7 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - **Coverage:** `countries.coverage(codes, catalog)` counts the distinct catalog countries among the given codes. Edge cases and unknown codes are reported apart and never counted.
 - **Changes:** a different denominator or membership means a new version of the catalog.
 - **Country of an entry:** `country` holds the ISO code of the other station's country, recorded by the operator (`add-swl --country`, `correct --set country=…`). It is never derived from a callsign prefix. Only codes of the catalog are accepted, the edge cases included. An `rx_event` has no identified station and so no country. The field has its own source per field and is not exported to ADIF, since ADIF has no ISO country code.
+- **Search:** `--country CODE` (or `none` for entries without a country) is a search criterion like `--band`, for `list`, `list-dxcc`, `stats` and `export-adif`, and in the LOG view of the deck (`GET /v0/log?country=`). An unknown code is a usage error.
 - **Statistics:** `stats --by-country` prints rows per kind and country (`none` where no country is recorded) and the coverage of the 195 countries. Confirmed QSOs, QSLs received among them and SWL receptions are counted separately, candidates count for none of them, and edge cases are named apart.
 
 ## ADIF (ADI)
