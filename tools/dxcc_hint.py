@@ -21,7 +21,7 @@ from borg.logbook.cty import CtyError, CtyTable  # noqa: E402
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--cty", required=True, help="local CTY.DAT or CTY.CSV file (the format is detected)")
+    ap.add_argument("--cty", required=True, help="local CTY.DAT or CTY.CSV file (the format is detected), or 'bundled' for data/cty/cty.csv")
     ap.add_argument("calls", nargs="+")
     a = ap.parse_args(argv)
     note = "hint from callsign prefix only, not proof of location"

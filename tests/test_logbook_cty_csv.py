@@ -43,6 +43,11 @@ class ParseCsv(unittest.TestCase):
         self.assertIn("CTY.CSV version 20270102", self.t.source)
         self.assertIn("cd" * 32, self.t.source)
 
+    def test_sub_entity_primary_with_lower_case(self):     # as 3D2/c or FO/m in the AD1C file
+        t = CtyTable.parse_csv(CSV + "QA/c,Testland Reef,903,OC,32,56,-22.00,-175.00,-12.0,=QA0REEF;\n")
+        h = t.lookup("QA0REEF")
+        self.assertEqual((h.entity.name, h.dxcc_number, h.exact), ("Testland Reef", 903, True))
+
     def test_strict_refusals(self):
         good = CSV.splitlines()[0]
         bad = {
@@ -58,6 +63,8 @@ class ParseCsv(unittest.TestCase):
             "latitude": good.replace("50.00", "north"),
             "empty name": good.replace("Testland", ""),
             "lower primary": good.replace("QA,Testland", "qa,Testland"),
+            "lower before slash": good.replace("QA,Testland", "qA/c,Testland"),
+            "long sub part": good.replace("QA,Testland", "QA/abcde,Testland"),
             "control char": good.replace("Testland", "Test\x07land"),
             "extra comma": good.replace("Testland", "Test,land"),
         }

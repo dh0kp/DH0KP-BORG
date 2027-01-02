@@ -27,6 +27,46 @@
    "notes": "URL to be verified; licence unknown. Listed offline from #52 without any web lookup. learning content for the German amateur radio licence; check linking and usage rights"
   },
   {
+   "id": "ad1c-country-files",
+   "name": "AD1C Country Files (CTY.CSV)",
+   "area": "log-contest",
+   "issues": [
+    31,
+    46
+   ],
+   "status": "approved-for-simulation",
+   "canonical_url": "https://www.country-files.com/",
+   "listed_as": "https://github.com/foldynl/QLog/blob/fa8e87b770a6404d98824537a397ee323137e087/res/data/cty.csv",
+   "license": {
+    "spdx_detected": "MIT",
+    "source": "LICENSE.CTY sha256 15a14065ac812cafac73cf5e10ad4b7fbf036097a54e70f86704e55518cf15be (the AD1C copyright file: MIT permission text, copyright line 'Copyright (c) 1994-' without a name) and debian/copyright ('Files: res/data/cty.csv / Copyright: 1994-, Jim Reisert AD1C / License: Expat') in QLog at tag v0.55.1, commit fa8e87b770a6404d98824537a397ee323137e087, read via the GitHub API on 2027-01-02; the same text is shipped by zLog (release of 30 November 2026) and Nexus (release of 15 January 2025). country-files.com itself answers HTTP 403 to automated requests and was not read",
+    "verified": true,
+    "gpl3_compatible": "compatible"
+   },
+   "upstream": {
+    "default_branch": null,
+    "last_push": null,
+    "latest_release": "VER20261114 (as bundled in QLog v0.55.1)",
+    "archived": false
+   },
+   "pinned_version": "CTY.CSV VER20261114, sha256 5a5f13a673a2d42ffcd1d9eb298e6aa773463a3a224a6e67ad1f924bc7cf32bc (git blob 50049ad16d46d57c89207800a3590b1258b80a5f, taken unchanged from QLog v0.55.1 res/data/cty.csv)",
+   "integration": "package",
+   "vendored_paths": [
+    "data/cty"
+   ],
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/foldynl/QLog/blob/fa8e87b770a6404d98824537a397ee323137e087/LICENSE.CTY https://github.com/foldynl/QLog/blob/fa8e87b770a6404d98824537a397ee323137e087/debian/copyright (QLog v0.55.1). MIT (Expat); the holder is named in debian/copyright as Jim Reisert AD1C. The copy in data/cty/LICENSE.CTY is byte-identical and is checked against the MIT text by borg.upstream.check_vendored."
+    },
+    {
+     "kind": "simulation",
+     "ref": "tests/test_logbook_cty_bundled.py on 2027-01-02 (local, Python 3, no network): the pinned file loads with the strict CTY.CSV parser of borg.logbook.cty (version 20261114, 346 entities), known prefixes give the expected DXCC numbers, a changed copy is refused; tools/dxcc_hint.py --cty bundled works. Hints only, no proof of location; no radio involved."
+    }
+   ],
+   "notes": "Callsign prefix to DXCC entity data for the BORG LOGBOOK (#31). Operator decision 2027-01-02 (#31): DXCC country data may go into the repository when its licence is clean. Bundled unchanged in data/cty/ with LICENSE.CTY and SOURCE.md (origin and licence evidence); borg.logbook.cty pins the sha256 and refuses a changed file. Gap: the licence was not read on country-files.com (HTTP 403); LICENSE.CTY is dated 26 August 2026 while the data says VER20261114, the permission text is the same in all copies seen. An update needs a newer release with its licence checked, then a new pin here and in borg.logbook.cty."
+  },
+  {
    "id": "alexandrerouma-sdrplusplus",
    "name": "SDRPlusPlus",
    "area": "sdr-ui",
