@@ -15,8 +15,10 @@ GET /v0/deck/workspaces/spectrum -> SPECTRUM workspace descriptor (borg.deck-wor
 GET /v0/radio          -> RADIO view (borg.core.radio-view 0.1, #275): rig state as
                           reported by the optional read-only rig backend, hf-tx
                           gates, every action disabled; no backend -> UNKNOWN/RX
-GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until= -> LOG view (borg.core.log-view 0.4, #275): latest
-                          logbook entries (read-only, mode=ro), counts; limit
+GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until=&country=
+                       -> LOG view (borg.core.log-view 0.4, #275): latest
+                          logbook entries (read-only, mode=ro), counts and the
+                          DXCC coverage from stored hints; limit
                           1..200; no logbook or unreadable -> available false
 GET /v0/spectrum       -> SPECTRUM view (borg.core.spectrum-view 0.1, #275): one power
                           spectrum (<= 4096 bins) of the optional simulation source
