@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """LOG workspace data for the COMMAND DECK (#275): GET /v0/log.
 
-Contract ``borg.core.log-view`` 0.3. Stage A (ADR-0016): read-only.
+Contract ``borg.core.log-view`` 0.4. Stage A (ADR-0016): read-only.
 
 The view shows the latest entries of the station logbook (#31, docs/LOGBOOK.md),
 newest first, with the stored DXCC hint and its ADIF comparison (schema 2), and
@@ -13,6 +13,14 @@ Search (0.2): the criteria of the logbook CLI (``borg.logbook.search``):
 ``until``. All given criteria must hold; ``total`` then counts the matching
 entries, ``logbook_total`` the whole logbook, and the counts stay over the
 whole logbook. A filter only selects; it never changes an entry.
+
+DXCC coverage (0.4): ``dxcc_coverage`` counts the distinct DXCC numbers of the
+stored hints over the whole logbook, for confirmed QSOs, QSOs with a QSL
+received and receptions (rx_event + swl) apart; candidates count for none. The
+denominator is given only when every counted hint comes from the bundled table
+(data/cty/, ``borg.logbook.cty.BUNDLED_DXCC_ENTITIES``), else it is null. The
+hints come from the callsign prefix: a hint, not proof of location, and no
+table is loaded here.
 
 Read-only: ``LogReader`` opens the file with a SQLite ``mode=ro`` URI for each
 read and closes it again. It never creates, migrates or changes a file; a
@@ -35,11 +43,11 @@ import os
 import sqlite3
 import urllib.parse
 
-from borg.logbook import dxcc, search
+from borg.logbook import cty, dxcc, search
 from borg.logbook.store import MIN_VERIFY_VERSION, SCHEMA_VERSION, _load
 
 CONTRACT = "borg.core.log-view"
-VERSION = "0.3"
+VERSION = "0.4"
 UNAVAILABLE_RX = "UNAVAILABLE/RX"
 AVAILABLE = "AVAILABLE"
 DEFAULT_LIMIT = 50
@@ -51,6 +59,8 @@ ENTRY_FIELDS = ("id", "kind", "start_utc", "call", "band", "mode", "rx_mhz", "tx
                 "source", "operator_confirmed", "call_checked", "qsl_rcvd", "country", "dxcc")
 HINT_FIELDS = ("entity", "prefix", "is_dxcc", "adif_check", "mismatch", "cty_version")
 COUNT_KEYS = ("band", "mode", "kind", "country", "dxcc_check")
+COVERAGE_GROUPS = ("qso_operator_confirmed", "qsl_received", "received")
+COVERAGE_BASIS = "stored DXCC hints from the callsign prefix; a hint, not proof of location"
 DECK_REASON = ("COMMAND DECK is read-only (stage A, #275): the logbook is changed only "
                "through its CLI/API by the operator (#31)")
 ACTIONS = (
@@ -172,8 +182,13 @@ class LogReader:
                     q = ("SELECT entry_id, entity, prefix, is_dxcc, adif_check, cty_version"
                          f" FROM dxcc_hints WHERE entry_id IN ({','.join('?' * len(ids))})")
                     hints = {r[0]: r[1:] for r in con.execute(q, ids)}
+                coverage = _coverage(con.execute(
+                    "SELECT e.kind, json_extract(e.data, '$.qsl_rcvd'), h.dxcc_number,"
+                    " h.cty_version, h.cty_sha256 FROM entries e JOIN dxcc_hints h"
+                    " ON h.entry_id = e.id WHERE h.is_dxcc = 1 AND h.dxcc_number IS NOT NULL"))
             else:
                 counts["dxcc_check"] = []  # schema 1: no hint table yet
+                coverage = _coverage([])
             entries = []
             for eid, e in loaded:
                 if e.id != eid:
@@ -182,7 +197,35 @@ class LogReader:
         finally:
             con.close()
         return {"schema": version, "total": total, "logbook_total": logbook_total,
-                "entries": entries, "counts": counts}
+                "entries": entries, "counts": counts, "dxcc_coverage": coverage}
+
+
+def _coverage(rows) -> dict:
+    """dxcc_coverage from (kind, qsl_rcvd, dxcc_number, cty_version, cty_sha256) rows."""
+    got = {g: set() for g in COVERAGE_GROUPS}
+    sources = set()
+    for kind, qsl, number, version, sha in rows:
+        if kind == "qso":
+            got["qso_operator_confirmed"].add(number)
+            if qsl:
+                got["qsl_received"].add(number)
+        elif kind in ("rx_event", "swl"):
+            got["received"].add(number)
+        else:
+            continue
+        sources.add((version, sha))
+    bundled = sources == {(cty.BUNDLED_VERSION, cty.BUNDLED_SHA256)}
+    doc = {g: len(got[g]) for g in COVERAGE_GROUPS}
+    doc.update(denominator=cty.BUNDLED_DXCC_ENTITIES if bundled else None,
+               sources=[{"cty_version": v, "cty_sha256": s}
+                        for v, s in sorted(sources, key=lambda x: (str(x[0]), str(x[1])))],
+               basis=COVERAGE_BASIS)
+    return doc
+
+
+def _empty() -> dict:
+    return {"schema": None, "total": 0, "logbook_total": 0, "entries": [],
+            "counts": {k: [] for k in COUNT_KEYS}, "dxcc_coverage": _coverage([])}
 
 
 def _count_rows(rows, none: str = "unknown") -> list:
@@ -217,8 +260,7 @@ def available(reader) -> bool:
 def view(reader, limit: int = DEFAULT_LIMIT, offset: int = 0, flt=None) -> dict:
     """Build the log view. ``reader`` is None or has ``kind`` and ``read(limit, offset[, flt])``;
     ``flt`` is a checked ``search.Filter`` (see parse_query) or None."""
-    data = {"schema": None, "total": 0, "logbook_total": 0, "entries": [],
-            "counts": {k: [] for k in COUNT_KEYS}}
+    data = _empty()
     if reader is None:
         source = {"kind": "none", "status": "none", "error": "no logbook configured"}
     else:
@@ -230,8 +272,7 @@ def view(reader, limit: int = DEFAULT_LIMIT, offset: int = 0, flt=None) -> dict:
         except Exception as e:  # any failure: unavailable, never old or partial data
             source.update(status="error", error=type(e).__name__)
         if source["status"] == "error":
-            data = {"schema": None, "total": 0, "logbook_total": 0, "entries": [],
-                    "counts": {k: [] for k in COUNT_KEYS}}
+            data = _empty()
     ok = source["status"] == "ok"
     shown = len(data["entries"])
     nxt = offset + shown if ok and offset + shown < data["total"] else None
@@ -244,4 +285,4 @@ def view(reader, limit: int = DEFAULT_LIMIT, offset: int = 0, flt=None) -> dict:
             "logbook_total": data.get("logbook_total", data["total"]), "filter": filter_doc(flt),
             "limit": limit, "offset": offset,
             "next_offset": nxt, "entries": data["entries"], "counts": data["counts"],
-            "actions": actions}
+            "dxcc_coverage": data.get("dxcc_coverage", _coverage([])), "actions": actions}

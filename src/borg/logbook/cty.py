@@ -43,6 +43,7 @@ BUNDLED = "bundled"
 BUNDLED_PATH = pathlib.Path(__file__).resolve().parents[3] / "data" / "cty" / "cty.csv"
 BUNDLED_SHA256 = "5a5f13a673a2d42ffcd1d9eb298e6aa773463a3a224a6e67ad1f924bc7cf32bc"
 BUNDLED_VERSION = "20261114"
+BUNDLED_DXCC_ENTITIES = 340   # DXCC entities (not '*') in the bundled table; checked by a test
 _OVERRIDE = re.compile(r"\((\d+)\)|\[(\d+)\]|<[^>]*>|\{[^}]*\}|~[^~]*~")
 _SUFFIXES = {"P", "M", "QRP", "A", "B", "LH"}
 _NO_ENTITY = {"MM", "AM"}    # maritime / aeronautical mobile: no DXCC entity
