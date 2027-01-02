@@ -139,9 +139,10 @@
       ],
       "quantity": 4,
       "unit": "piece",
-      "status": "ordered",
+      "status": "in-stock",
       "lot": "RF-N-CLAMP-RG58",
-      "notes": "Cable fit to be verified."
+      "notes": "Cable fit to be verified. Arrival confirmed by the operator 2027-01-02 (#144), arrived-unverified: not counted or checked, not claimed for #191.",
+      "claimed_for_191": false
     },
     {
       "id": "coax-test-lead",
@@ -151,9 +152,10 @@
       ],
       "quantity": 2,
       "unit": "metre",
-      "status": "ordered",
+      "status": "in-stock",
       "lot": "RF-COAX-RG58CU",
-      "notes": "Loss and assembly to be verified; loss at 430 MHz enters the error budget."
+      "notes": "Loss and assembly to be verified; loss at 430 MHz enters the error budget. Arrival confirmed by the operator 2027-01-02 (#144), arrived-unverified: not counted or checked, not claimed for #191.",
+      "claimed_for_191": false
     },
     {
       "id": "adapter-pl259-n",
@@ -163,9 +165,10 @@
       ],
       "quantity": 1,
       "unit": "piece",
-      "status": "ordered",
+      "status": "in-stock",
       "lot": "RF-UHF-M-N-F",
-      "notes": "That the first radio (#7) has a UHF socket is an assumption. UHF connectors are a known weak point above 300 MHz; prefer N on the UHF path."
+      "notes": "That the first radio (#7) has a UHF socket is an assumption. UHF connectors are a known weak point above 300 MHz; prefer N on the UHF path. Arrival confirmed by the operator 2027-01-02 (#144), arrived-unverified: not counted or checked, not claimed for #191.",
+      "claimed_for_191": false
     },
     {
       "id": "adapter-set",
@@ -175,9 +178,10 @@
       ],
       "quantity": 1,
       "unit": "set",
-      "status": "ordered",
+      "status": "in-stock",
       "lot": "RF-ADAPTER-SET-SMA-20",
-      "notes": "All properties unverified; F adapters are 75 ohm and never used as 50 ohm measurement adapters (#144)."
+      "notes": "All properties unverified; F adapters are 75 ohm and never used as 50 ohm measurement adapters (#144). Arrival confirmed by the operator 2027-01-02 (#144), arrived-unverified: not counted or checked, not claimed for #191.",
+      "claimed_for_191": false
     },
     {
       "id": "module-id",
