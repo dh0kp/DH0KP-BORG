@@ -50,6 +50,8 @@ class Catalog(unittest.TestCase):
             "both counted": lambda d: d["not_counted"].append({"code": "DE", "reason": "x"}),
             "reason": lambda d: d["not_counted"][0].pop("reason"),
             "version": lambda d: d.update(version=2),
+            "not_counted list": lambda d: d.update(not_counted={"XK": "x"}),
+            "not_counted code": lambda d: d["not_counted"][0].update(code="kosovo"),
         }
         for name, change in cases.items():
             d = copy.deepcopy(self.cat)

@@ -49,9 +49,14 @@ def check(doc: dict) -> list[str]:
             p.append(f"{code}: name missing")
     if doc.get("denominator") != len(countries):
         p.append(f"denominator {doc.get('denominator')} != {len(countries)} countries")
-    for e in doc.get("not_counted", []):
+    not_counted = doc.get("not_counted", [])
+    if not isinstance(not_counted, list):
+        return p + ["not_counted must be a list"]
+    for e in not_counted:
         code = e.get("code") if isinstance(e, dict) else None
-        if code in seen:
+        if not isinstance(code, str) or not _CODE.match(code):
+            p.append(f"not_counted: bad code {code!r}")
+        elif code in seen:
             p.append(f"{code} is both counted and not counted")
         if not isinstance(e, dict) or not e.get("reason"):
             p.append(f"not_counted {code!r} needs a reason")
