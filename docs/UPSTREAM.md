@@ -68,10 +68,11 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-sa
 
 All thirteen are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
-**Checked, not promoted.** Three further candidates stay `discovered`; the findings are in their notes:
+**Checked, not promoted.** Four further candidates stay `discovered`; the findings are in their notes:
 - **`meshtastic-firmware`** (release v2.7.26.54e0d8d, `54e0d8d0`): LICENSE is the GPL-3.0 text, but README.md and `src/main.cpp` carry no notice, so `-only` or `-or-later` cannot be named.
 - **`alexandrerouma-sdrplusplus`** (tag 1.0.4, `f539cfad`; the release `nightly` is a rolling build): `license` is the GPL-3.0 text, but the project's own sources carry no notice (140 of 228 files in `core/src`; the other 88 are bundled MIT/fmt/WTFPL code) and the readme says nothing, so `-only` or `-or-later` cannot be named.
 - **`satdump-satdump`** (release 1.2.2, `7aef0fe8`): LICENSE is the GPL-3.0 text, but 1602 of 1788 C++ files carry no notice, the 5 with "or any later version" are bundled SDDC code and the rest is bundled third-party code, so `-only` or `-or-later` cannot be named.
+- **`jketterl-openwebrx`** (head of `develop`, `640c5b0b`, 2024-12-11; no releases): LICENSE.txt is the AGPL-3.0 text, the README says "Affero GPL v3" plus a commercial licence on request, and none of the 153 Python files carries a notice, so `-only` or `-or-later` cannot be named.
 
 ## First PoCs (priority)
 Nothing is installed on the shared host. A PoC that needs an upstream package installs it only in the hosted CI. Locally, its tests are skipped when the package is missing.
