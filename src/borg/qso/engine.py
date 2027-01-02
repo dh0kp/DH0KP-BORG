@@ -231,7 +231,7 @@ class QsoEngine:
             self.ident = session.transmission_identity(emission, clock(), day)  # refuses if not usable
         self._own_calls = {self.own_call, normalize_call(self.ident)}
         # Regulatory precondition (#17) for ASSISTED keying; default: the shipped
-        # register, in which every gate is closed.
+        # register (assisted-attended/hf-tx released by the operator on 2027-01-02).
         self._gate_check = gate_check or release_gates.check
         self.worked = {normalize_call(c) for c in (worked or ())}
         self.events: list = []
