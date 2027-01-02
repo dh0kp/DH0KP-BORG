@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2026-12-31, **35 of 48 entries are `discovered`.** Eight are `evaluated` (see [Evaluated entries](#evaluated-entries)) and five are `approved-for-simulation`:
+As of 2027-01-02, **33 of 48 entries are `discovered`.** Nine are `evaluated` (see [Evaluated entries](#evaluated-entries)), one is `integrated` (Astro, #25) and five are `approved-for-simulation`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -61,7 +61,7 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-sa
 | `scikit-rf-scikit-rf` | v2.3.0 (`2f5be6c4`) | BSD-3-Clause | plugin-library | |
 | `nanovna-saver-nanovna-saver` | v0.7.3 (`e2785672`) | GPL-3.0-or-later | api-cli | evaluated on 2027-01-02: run as its own program, its Touchstone exports used as data (for example with scikit-rf); no NanoVNA in the pool, so no measurement evidence |
 
-All eight are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
+All nine are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
 **Checked, not promoted.** Two further candidates stay `discovered`; the findings are in their notes:
 - **`w1hkj-flrig`** (tag v2.0.00, `915d98c5`): COPYING is the GPL-2.0 text, but `src/main.cxx` says GPL version 3 or later. The licence file and the notice disagree.
