@@ -125,7 +125,7 @@ def _hint_fields(h) -> list[str]:
         f.append(_field("APP_BORG_DXCC_HINT", h.entity))
         f.append(_field("APP_BORG_DXCC_HINT_PREFIX", h.prefix))
         f.append(_field("APP_BORG_DXCC_HINT_SOURCE",
-                        f"CTY.DAT {h.cty_version or 'unknown'}"))
+                        f"CTY {h.cty_version or 'unknown'}"))
     if h.adif_check is not None:
         f.append(_field("APP_BORG_DXCC_CHECK", h.adif_check))
     return f

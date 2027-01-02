@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 DH0KP-BORG contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""DXCC entity hint for callsigns from a local CTY.DAT (#31):
+"""DXCC entity hint for callsigns from a local CTY.DAT or CTY.CSV (#31):
 
     python3 tools/dxcc_hint.py --cty /path/outside/repo/cty.dat CALL [CALL ...]
 
@@ -21,7 +21,7 @@ from borg.logbook.cty import CtyError, CtyTable  # noqa: E402
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--cty", required=True, help="local CTY.DAT file")
+    ap.add_argument("--cty", required=True, help="local CTY.DAT or CTY.CSV file (the format is detected)")
     ap.add_argument("calls", nargs="+")
     a = ap.parse_args(argv)
     note = "hint from callsign prefix only, not proof of location"

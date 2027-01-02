@@ -3,14 +3,14 @@
 """Stored DXCC entity hint of a logbook entry, and its comparison with the
 ADIF fields `DXCC` / `COUNTRY` of an imported record (#31). Pure, no I/O.
 
-The hint comes from the callsign prefix (borg.logbook.cty, CTY.DAT). It is a
+The hint comes from the callsign prefix (borg.logbook.cty, CTY.DAT or CTY.CSV). It is a
 hint, never a verified country: a prefix says which administration issued the
 callsign, not where the station is. The hint is derived data; it is kept apart
 from the entry (own table, no revision) and never replaces a value of the file.
 
 CTY.DAT carries no DXCC entity numbers, so `dxcc_number` stays empty for hints
 from that format and an ADIF `DXCC` number cannot be checked against it
-(`unchecked`). `COUNTRY` is compared by name: case and runs of whitespace are
+(`unchecked`). CTY.CSV carries the number; with it `DXCC` is compared. `COUNTRY` is compared by name: case and runs of whitespace are
 ignored, nothing else. ADIF uses the ARRL entity names, CTY.DAT its own short
 names, so a `mismatch` means "the two differ, have a look", not "one is wrong".
 """
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 MATCH, MISMATCH, UNCHECKED = "match", "mismatch", "unchecked"
 CHECKS = (MATCH, MISMATCH, UNCHECKED)
-BASIS = "callsign prefix (CTY.DAT); a hint, not a verified country"
+BASIS = "callsign prefix (CTY data); a hint, not a verified country"
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,7 @@ class StoredHint:
     entry_id: str
     call: str                    # normalized callsign the lookup was made for
     entity: str | None           # None: the lookup found nothing (no hint)
-    dxcc_number: int | None      # only if the CTY data gives one; CTY.DAT never does
+    dxcc_number: int | None      # only from CTY.CSV; CTY.DAT never gives one
     is_dxcc: bool | None         # False for a '*' record (not a DXCC entity)
     prefix: str | None           # the alias that matched
     exact: bool | None           # matched an =CALL entry

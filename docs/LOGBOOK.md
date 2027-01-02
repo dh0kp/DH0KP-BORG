@@ -74,9 +74,12 @@ Short identifier fields (`mode`, `repeater_id`, `source`, `rst_sent`, `rst_rcvd`
 
 The CLI is a **local tool for the station operator**. Access is limited by the database file permissions, not by RBAC. Checks per user exist only through `borg.identity.authz` (`readable_entries`, `export_log`).
 
-## DXCC hint from CTY.DAT (#31)
+## DXCC hint from CTY.DAT or CTY.CSV (#31)
 `borg.logbook.cty` and `tools/dxcc_hint.py --cty FILE CALL …` give a DXCC entity **hint** for a callsign. The source is the AD1C Country Files (https://www.country-files.com/, CTY.DAT format), as decided by the operator in #31. The file is **not** in this repository: the operator or host keeps a current copy locally and passes its path. Tests use an invented table only.
 
+- **Two formats, detected by content:** CTY.DAT, and CTY.CSV, the same data with the DXCC entity number (operator decision 2027-01-02, #31). A file whose first line looks like `PREFIX,name,number,` is read as CTY.CSV, anything else as CTY.DAT.
+- **CTY.CSV, read strictly:** one entity per line, `primary,name,dxcc,continent,cq,itu,lat,lon,utc offset,alias alias =CALL …;`. The format page of country-files.com could not be read from here (HTTP 403), so this column order is an assumption. The check is strict: DXCC number 1–999, continent AF/AN/AS/EU/NA/OC/SA, CQ zone 1–40, ITU zone 1–90, numeric position, exactly 10 fields and a closing `;`. One line that does not fit refuses the whole file, so no number is ever guessed. A `*` record gets no number. A run with the real file is still open (operator).
+- **Not in the repository:** no country data of any kind. Lists the operator has access to, such as the DXCC page of the DARC or a DXCC checklist as XLS, were read on 2027-01-02 for #31. They contain no DXCC numbers, and their rights do not allow publishing them here.
 - Exact entries (`=CALL`) win, then the longest prefix; CQ/ITU zone overrides are used.
 - Portable forms: `/P`, `/M`, `/QRP` and similar are ignored; with `DL/G4ABC` or `G4ABC/DL` the shorter part decides. Two parts of equal length are ambiguous and give no hint.
 - `/MM` and `/AM` (maritime and aeronautical mobile) belong to no DXCC entity and give no hint. Records with `*` (e.g. WAE-only) are marked as not a DXCC entity.
@@ -86,7 +89,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 
 ### Stored hint (schema 2)
 - **Table `dxcc_hints`**, one row per entry, apart from the entry: the hint is derived data, not part of what the operator logged or confirmed, so it has no revision and `correct()` cannot set it. Columns: callsign looked up, entity name, DXCC number, `is_dxcc` (0 for a `*` record), matched prefix, `exact`, continent, CQ/ITU zone, CTY version (`=VERyyyymmdd`) and sha256, the file's `DXCC`/`COUNTRY` as given, the comparison result `adif_check`, `basis` ("callsign prefix (CTY.DAT); a hint, not a verified country") and the time it was computed.
-- **DXCC number:** CTY.DAT carries none, so it stays empty for every hint from that format.
+- **DXCC number:** CTY.DAT carries none, so it stays empty for every hint from that format. With CTY.CSV it is stored, and `list-dxcc` shows it.
 - **When it is stored:** `Logbook(path, cty=table)`: every `add()`/`add_many()` of an entry with a callsign, so also `adif.import_into()`, `add-heard` and the RX captures. CLI: `add-swl --cty FILE`, `add-heard --cty FILE` and `import-adif --cty FILE`. Without a table nothing is stored. A callsign that matches nothing gets a row with an empty entity (looked up against that file, no hint), never an error. Entries without a callsign (`rx_event`) get no row.
 - **Correction:** when `correct()` changes the callsign or the `DXCC`/`COUNTRY` in `extra`, the old row is deleted; with a table set it is computed again, otherwise the next backfill does it.
 - **Old entries** (from schema 1 or added without a table) have no hint until `Logbook.backfill_dxcc_hints(table)` / `backfill-dxcc --cty FILE` runs. It fills only entries with a callsign and no row, in one transaction, so running it again adds nothing.
@@ -95,9 +98,9 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 
 ### Comparison with ADIF `DXCC`/`COUNTRY`
 - The file's `DXCC` and `COUNTRY` stay in `extra` as given and are exported unchanged. The hint is kept beside them; neither replaces the other.
-- `adif_check` (also for any entry whose `extra` has these fields): empty if the file has neither; per field `unchecked` when there is nothing to compare (no hint, no DXCC number in the CTY data, or a non-numeric `DXCC`), else `match`/`mismatch`. Overall `mismatch` if any field differs, else `match` if one matched, else `unchecked`. With CTY.DAT a `DXCC` number is therefore always `unchecked`.
+- `adif_check` (also for any entry whose `extra` has these fields): empty if the file has neither; per field `unchecked` when there is nothing to compare (no hint, no DXCC number in the CTY data, or a non-numeric `DXCC`), else `match`/`mismatch`. Overall `mismatch` if any field differs, else `match` if one matched, else `unchecked`. With CTY.DAT a `DXCC` number is therefore always `unchecked`; with CTY.CSV it is compared as a number (`match`/`mismatch`).
 - `COUNTRY` is compared with the entity name ignoring case and runs of whitespace only. ADIF uses the ARRL entity names and CTY.DAT its own short names, so a `mismatch` means "they differ, have a look", not "one is wrong".
-- **Where the flag shows:** `list-dxcc [--check match|mismatch|unchecked] [--kind] [--owner]` (TSV: id, kind, call, hint entity, prefix, hint DXCC number, file `DXCC`, file `COUNTRY`, check, CTY version); `stats` adds a line with stored hints and the counts per result when at least one hint is stored; `export-adif` writes `APP_BORG_DXCC_HINT`, `APP_BORG_DXCC_HINT_PREFIX`, `APP_BORG_DXCC_HINT_SOURCE` (`CTY.DAT <version>`) and `APP_BORG_DXCC_CHECK` for entries with a stored hint (the hint fields only if entity and prefix are ASCII). These four fields are never exported from `extra`, so a copy from an imported file is kept but not passed on. `adif.export()` writes them only when given `hints=`.
+- **Where the flag shows:** `list-dxcc [--check match|mismatch|unchecked] [--kind] [--owner]` (TSV: id, kind, call, hint entity, prefix, hint DXCC number, file `DXCC`, file `COUNTRY`, check, CTY version); `stats` adds a line with stored hints and the counts per result when at least one hint is stored; `export-adif` writes `APP_BORG_DXCC_HINT`, `APP_BORG_DXCC_HINT_PREFIX`, `APP_BORG_DXCC_HINT_SOURCE` (`CTY <version>`) and `APP_BORG_DXCC_CHECK` for entries with a stored hint (the hint fields only if entity and prefix are ASCII). These four fields are never exported from `extra`, so a copy from an imported file is kept but not passed on. `adif.export()` writes them only when given `hints=`.
 - The aggregate is unchanged: `countries` stays `unknown`.
 
 ## Not yet included
