@@ -898,14 +898,14 @@
     15,
     39
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/NanoVNA-Saver/nanovna-saver",
    "listed_as": "https://github.com/NanoVNA-Saver/nanovna-saver",
    "license": {
-    "spdx_detected": null,
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "licenses/LICENSE.txt sha256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986, the notice in src/NanoVNASaver/__main__.py (sha256 39cd4f3787632d7fe45ce0e5fb4f7c3aad58a68b108db8a3b4ee794bcae2aef0) and pyproject.toml (license = GPL-3.0-or-later) at tag v0.7.3 (commit e2785672755e6b42e0a65ad61bd9994f8a3aa764), read via the GitHub API on 2027-01-02",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "main",
@@ -914,8 +914,14 @@
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/NanoVNA-Saver/nanovna-saver/blob/e2785672755e6b42e0a65ad61bd9994f8a3aa764/licenses/LICENSE.txt https://github.com/NanoVNA-Saver/nanovna-saver/blob/e2785672755e6b42e0a65ad61bd9994f8a3aa764/src/NanoVNASaver/__main__.py https://github.com/NanoVNA-Saver/nanovna-saver/blob/e2785672755e6b42e0a65ad61bd9994f8a3aa764/pyproject.toml (tag v0.7.3, commit e2785672755e6b42e0a65ad61bd9994f8a3aa764). licenses/LICENSE.txt is the GPL-3.0 text; __main__.py says 'either version 3 of the License, or (at your option) any later version'; pyproject.toml declares GPL-3.0-or-later. So GPL-3.0-or-later, BORG's own licence."
+    }
+   ],
+   "notes": "Reference tool for VNA measurements (#39, #191 RF METER, #15). Integration path api-cli: run NanoVNA-Saver as a separate program with its own GUI and use the Touchstone (.s1p/.s2p) files it exports as data, for example with scikit-rf; never linked or copied. evaluated (#46) on 2027-01-02; no pinned_version. Nothing was cloned, built or run; no NanoVNA is in the pool (docs/RF_METER_DESIGN.md), so there is no measurement evidence."
   },
   {
    "id": "ohf-voice-piper1-gpl",

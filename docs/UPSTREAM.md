@@ -42,10 +42,10 @@ The decision is made per entry at `evaluated`. `borg.upstream` checks two things
 - **GPL-3.0 / LGPL / MIT / BSD / BSL-1.0 / CC0:** usually compatible with GPL-3.0-or-later. Check the exact version and the "or later" wording.
 - **GPL-2.0 as detected** (flrig; direwolf turned out to be GPL-2.0-or-later): if it is GPL-2.0-only, the code cannot be combined with GPL-3.0 code. Use is then possible only as a separate program behind a process boundary, and that still needs to be checked.
 - **AGPL-3.0** (openwebrx, rigcontrol, SHACK-SERVER): combinable with GPL-3.0, but brings network obligations.
-- **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR, nanovna-saver): read the licence files first.
+- **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR): read the licence files first. nanovna-saver turned out to be GPL-3.0-or-later (evaluated on 2027-01-02).
 
 ## Evaluated entries
-Eight entries were moved to `evaluated` on 2026-12-31 (#46). For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
+Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-saver) on 2027-01-02. For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
 
 **Choice.** The entries closest to current work: the logbook (Wavelog, #31), RX and CW decoding (fldigi as the CW reference in docs/CW_RX.md, SDRangel's RX decoders, Codec 2), the RX/IQ chain of PoC 4 (liquid-dsp, SoapySDR, GNU Radio) and the RF METER in the command deck (scikit-rf, #191/#39). Astro (`withastro-astro`) and the four ASR/TTS entries (#277) were left as they are: ADR-0020 and ADR-0021 tie their move to `evaluated` to the PR that pins the version and adds the PoC. UV-5R/CHIRP and the ESP32 toolchain are already `approved-for-simulation`.
 
@@ -59,6 +59,7 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46). For each, the licen
 | `drowe67-codec2` | 2.0.0 (`19e36bad`) | LGPL-2.1-only | plugin-library | notices say "version 2.1" without "or later"; compatible through LGPL-2.1 section 3. 2.0.0 drops the legacy FreeDV voice modes (last in 1.3.0) |
 | `f4exb-sdrangel` | v8.4.0 (`6a000a30`) | GPL-3.0-or-later | local-service | headless server with REST API on loopback, RX only; bundled parts have their own licence files |
 | `scikit-rf-scikit-rf` | v2.3.0 (`2f5be6c4`) | BSD-3-Clause | plugin-library | |
+| `nanovna-saver-nanovna-saver` | v0.7.3 (`e2785672`) | GPL-3.0-or-later | api-cli | evaluated on 2027-01-02: run as its own program, its Touchstone exports used as data (for example with scikit-rf); no NanoVNA in the pool, so no measurement evidence |
 
 All eight are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
@@ -125,7 +126,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `michaelrcolton-psdr` | open-trx | NOASSERTION | – | #10, #11, #15 |
 | `morse-runner` | academy | – | – | #52, #46 |
 | `nanomq-nanomq` | messaging | MIT (read: MIT, see ADR-0022) | 0.25.7 | #276, #22, #46 |
-| `nanovna-saver-nanovna-saver` | measurement | – | v0.7.3 | #15, #39 |
+| `nanovna-saver-nanovna-saver` | measurement | – (verified: GPL-3.0-or-later) | v0.7.3 | #15, #39 |
 | `ohf-voice-piper1-gpl` | speech | GPL-3.0 (read: GPL-3.0-or-later, see ADR-0021) | v1.9.3 | #277, #20, #46 |
 | `pothosware-soapysdr` | sdr-dsp | BSL-1.0 (verified: BSL-1.0) | soapy-sdr-0.9.0 (tag) | #10, #11, #15 |
 | `pyvisa-pyvisa` | measurement | MIT | 1.16.2 | #15, #39 |

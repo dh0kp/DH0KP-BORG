@@ -32,7 +32,7 @@ EVALUATED = {
     "wavelog-wavelog": "MIT", "w1hkj-fldigi": "GPL-3.0-or-later", "jgaeddert-liquid-dsp": "MIT",
     "pothosware-soapysdr": "BSL-1.0", "gnuradio-gnuradio": "GPL-3.0-or-later",
     "drowe67-codec2": "LGPL-2.1-only", "f4exb-sdrangel": "GPL-3.0-or-later",
-    "scikit-rf-scikit-rf": "BSD-3-Clause",
+    "scikit-rf-scikit-rf": "BSD-3-Clause", "nanovna-saver-nanovna-saver": "GPL-3.0-or-later",
 }
 
 
