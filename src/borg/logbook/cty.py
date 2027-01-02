@@ -109,6 +109,14 @@ class Hint:
         return self.entity.dxcc_number
 
 
+def dxcc_key(entity):
+    """Counting key of a DXCC entity: its number (CTY.CSV), else its name (CTY.DAT has no
+    numbers). None for a '*' record, which is no DXCC entity."""
+    if not entity.dxcc:
+        return None
+    return entity.dxcc_number if entity.dxcc_number is not None else entity.name
+
+
 class CtyTable:
     def __init__(self, prefixes: dict, exact: dict, version: str | None = None,
                  sha256: str | None = None, fmt: str = "CTY.DAT"):
@@ -127,6 +135,17 @@ class CtyTable:
 
     def __len__(self):
         return len({id(v[0]) for v in self._prefixes.values()} | {id(v[0]) for v in self._exact.values()})
+
+    def entities(self) -> list:
+        """Each entity of the table once, '*' records included, ordered by name."""
+        seen = {}
+        for v in list(self._prefixes.values()) + list(self._exact.values()):
+            seen.setdefault(id(v[0]), v[0])
+        return sorted(seen.values(), key=lambda e: (e.name, e.prefix))
+
+    def dxcc_keys(self) -> set:
+        """The DXCC entities of the table as counting keys (see dxcc_key); '*' records are none."""
+        return {dxcc_key(e) for e in self.entities() if e.dxcc}
 
     @classmethod
     def parse(cls, text: str, sha256: str | None = None) -> "CtyTable":
