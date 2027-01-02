@@ -1314,7 +1314,14 @@ class RepositorySiteTest(unittest.TestCase):
         on = text[text.index("\non:"):text.index("\npermissions:")]
         self.assertNotIn("pull_request", on)                      # fork code never deploys
         self.assertIn("branches: [main]", on)
-        self.assertIn("python3 -I tools/build_site.py --out _site", text)
+        self.assertIn('python3 -I tools/build_site.py --stage "$RUNNER_TEMP/stage"', text)   # ADR-0020 step 7
+        self.assertIn("python3 -I tools/build_site.py --check site/astro/dist", text)
+        self.assertIn("npm ci --ignore-scripts", text)
+        self.assertIn("--network=none", text.split("Astro build without network", 1)[1].split("- name:", 1)[0])
+        self.assertIn("path: site/astro/dist", text)
+        order = [text.index(x) for x in ("tools/public_gate.py", "--stage", "  npm ci --ignore-scripts", "/astro build",
+                                          "--check site/astro/dist", "diff -r", "upload-pages-artifact")]
+        self.assertEqual(order, sorted(order))                    # checked and compared before upload
         self.assertNotIn("--include-pending", text)               # never publish a preview
         self.assertIn("python3 -I tools/public_gate.py", text)
         for line in text.splitlines():

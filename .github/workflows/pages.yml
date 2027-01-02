@@ -1,5 +1,6 @@
 # Public website (#25): builds only the pages released in site/manifest.json and
-# publishes them to GitHub Pages. Never runs for pull requests, so code from a
+# publishes them to GitHub Pages. Since ADR-0020 step 7 Astro renders them from the
+# staged pages; build_site.py --out stays as the compared rollback. Never runs for pull requests, so code from a
 # fork never reaches the deploy job. Operator release 2026-12-31 (#25).
 name: Website (GitHub Pages)
 on:
@@ -13,19 +14,42 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # ADR-0020 step 7 (#25): Astro renders the layout, build_site.py stays the gate. The same
+    # steps as the CI job site-astro. Node is the official image pinned by digest (node 22.24.0);
+    # only `npm ci` has network, the Astro build runs without.
+    env:
+      NODE_IMAGE: docker.io/library/node@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Public content and privacy gate (fail closed)
         run: python3 -I tools/public_gate.py
-      - name: Build released pages only (exit 3 on a changed released source, 5 on controls)
-        run: python3 -I tools/build_site.py --out _site
+      - name: Stage released pages only (exit 3 on a changed released source, 5 on controls)
+        run: python3 -I tools/build_site.py --stage "$RUNNER_TEMP/stage"
+      - name: Install the locked packages without install scripts
+        working-directory: site/astro
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w "$NODE_IMAGE"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Astro build without network
+        working-directory: site/astro
+        run: >-
+          docker run --rm --network=none --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -e ASTRO_TELEMETRY_DISABLED=1 -e BORG_STAGE=/stage
+          -v "$PWD":/w -v "$RUNNER_TEMP/stage":/stage:ro -w /w "$NODE_IMAGE"
+          node_modules/.bin/astro build
+      - name: Check the output (gate, controls, links, accessibility)
+        run: python3 -I tools/build_site.py --check site/astro/dist
+      - name: Same pages as the Python build, except the case of the doctype
+        run: |
+          python3 -I tools/build_site.py --out "$RUNNER_TEMP/py"
+          diff -r -x .borg-site -I '^<!DOCTYPE html>$' -I '^<!doctype html>$' "$RUNNER_TEMP/py" site/astro/dist
       - name: Nothing released means nothing to publish
-        run: test -f _site/index.html
+        run: test -f site/astro/dist/index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: _site
+          path: site/astro/dist
   deploy:
     needs: build
     runs-on: ubuntu-latest
