@@ -698,24 +698,30 @@
     14,
     15
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/KJ7LNW/xnec2c",
    "listed_as": "https://github.com/KJ7LNW/xnec2c",
    "license": {
-    "spdx_detected": "GPL-3.0",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-2.0-or-later AND GPL-3.0-or-later",
+    "source": "COPYING sha256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 (the GPL-3.0 text), src/main.c sha256 0b0114266245e356539b86d45495ffebe1cd2b3fd2e9fd8f545d4c647974e094 and src/xnec2c.h sha256 669784a2bead2f587f293d798b02562bf5b18caacf588be9562c9fe2a7a00fcb; the notices in all 62 files under src/ counted at tag v4.4.18 (commit 2408f783cf012f41c776c9e8ec52817ae3fe8294): 55 GPL-2.0-or-later, 2 GPL-3.0-or-later (src/rc_config.c, src/rc_config.h), 5 without notice (console.c/.h, mathlib.h, measurements.c/.h); read via the GitHub API on 2027-01-02",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "master",
     "last_push": "2026-12-24",
-    "latest_release": null,
+    "latest_release": "v4.4.18",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/KJ7LNW/xnec2c/blob/2408f783cf012f41c776c9e8ec52817ae3fe8294/COPYING https://github.com/KJ7LNW/xnec2c/blob/2408f783cf012f41c776c9e8ec52817ae3fe8294/src/main.c https://github.com/KJ7LNW/xnec2c/blob/2408f783cf012f41c776c9e8ec52817ae3fe8294/src/rc_config.c (tag v4.4.18, commit 2408f783cf012f41c776c9e8ec52817ae3fe8294). COPYING is the GPL-3.0 text; 55 of 62 source files say 'either version 2 of the License, or (at your option) any later version', 2 say version 3 or later, 5 carry no notice and fall under COPYING. Taken together the program is distributed under GPL-3.0-or-later, BORG's own licence."
+    }
+   ],
+   "notes": "NEC2 antenna modelling with a GTK GUI (#8, #14, #15). Integration path api-cli: run xnec2c as its own program and use NEC2 input decks and its exported results as data; never linked or copied. The repository has tags but no GitHub releases; v4.4.18 (2025-12-19) is the newest tag, master has later commits. evaluated (#46) on 2027-01-02; no pinned_version. Nothing was built or run; a model result is a simulation, never a measurement."
   },
   {
    "id": "kk7ds-chirp",
