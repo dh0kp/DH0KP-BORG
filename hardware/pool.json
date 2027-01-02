@@ -1,7 +1,7 @@
 {
   "format": "borg.hardware-pool",
   "version": "0.1",
-  "updated": "2026-12-31",
+  "updated": "2027-01-02",
   "entry_point": "dh0kp/DH0KP-BORG#144",
   "note": "Public register: no MAC, serial numbers, device paths, private locations or keys. Ordered material is plannable, not usable. A request is not a reservation.",
   "lots": [
@@ -170,9 +170,9 @@
       "name": "PCM5102(A) I2S stereo DAC with 3.5 mm line out",
       "quantity": 3,
       "states": {
-        "ordered": 3
+        "arrived-unverified": 3
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Exact variant, straps and supply to be checked. Not an ADC. One provisional ChurchEdge lab-kit claim; remaining two units stay in pool.",
       "claims": [
         {
@@ -189,9 +189,9 @@
       "name": "PC817 1-channel isolation/driver board",
       "quantity": 4,
       "states": {
-        "ordered": 4
+        "arrived-unverified": 4
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Schematic, 3.3 V drive, actual isolation and output logic to be checked."
     },
     {
@@ -199,19 +199,19 @@
       "name": "PC817C DIP-4 optocoupler, loose",
       "quantity": 100,
       "states": {
-        "ordered": 100
+        "arrived-unverified": 100
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Arrival and identification pending."
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "XFMR-EI14",
       "name": "600:600 ohm 1:1 audio coupling transformer",
       "quantity": 5,
       "states": {
-        "ordered": 5
+        "arrived-unverified": 5
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Frequency response, distortion and isolation to be checked; not for mains voltage."
     },
     {
@@ -219,19 +219,19 @@
       "name": "3296W trimmer assortment, 12 values",
       "quantity": 60,
       "states": {
-        "ordered": 60
+        "arrived-unverified": 60
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Arrival and identification pending."
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "PASS-IND",
       "name": "Colour-band inductor assortment, 20 values 10 uH-10 mH",
       "quantity": 200,
       "states": {
-        "ordered": 200
+        "arrived-unverified": 200
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Current and RF properties to be checked."
     },
     {
@@ -239,19 +239,19 @@
       "name": "DIP IC assortment",
       "quantity": 63,
       "states": {
-        "ordered": 63
+        "arrived-unverified": 63
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Exact types and counts on arrival."
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Arrived 2027-01-02 (#144), unverified: exact types and counts open."
     },
     {
       "id": "PASS-MIX",
       "name": "Passive/semiconductor assortment",
       "quantity": 1530,
       "states": {
-        "ordered": 1530
+        "arrived-unverified": 1530
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Values and counts to be inventoried."
     },
     {
@@ -259,29 +259,29 @@
       "name": "Breadboard set (3 x 830 points, 185 jumpers)",
       "quantity": 1,
       "states": {
-        "ordered": 1
+        "arrived-unverified": 1
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Arrival and identification pending."
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "LAB-GRAB",
       "name": "Hook/grabber clips with Dupont connection",
       "quantity": 10,
       "states": {
-        "ordered": 10
+        "arrived-unverified": 10
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
-      "notes": "Arrival and identification pending."
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Arrived 2027-01-02 (#144), unverified: identification open."
     },
     {
       "id": "USB-OTG",
       "name": "USB-C plug to USB-A socket OTG, 30 cm",
       "quantity": 2,
       "states": {
-        "ordered": 2
+        "arrived-unverified": 2
       },
-      "source": "#144 B (operator order list 2026-12-27; not a delivery record)",
+      "source": "#144 B (operator order list 2026-12-27; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Data/host/VBUS compatibility to be checked."
     },
     {
@@ -289,9 +289,9 @@
       "name": "YNIBST VHF/UHF 144/430 MHz magnetic mount antenna",
       "quantity": 1,
       "states": {
-        "ordered": 1
+        "arrived-unverified": 1
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Connector variant, cable, rated power, mounting ground plane and SWR to be verified."
     },
     {
@@ -299,9 +299,9 @@
       "name": "MAAS RG58-C/U 50 ohm coaxial cable",
       "quantity": 25,
       "states": {
-        "ordered": 25
+        "arrived-unverified": 25
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Quantity unit: metres. Verify loss and connector assembly."
     },
     {
@@ -317,9 +317,9 @@
       "name": "sourcing map N male clamp connector for RG58",
       "quantity": 4,
       "states": {
-        "ordered": 4
+        "arrived-unverified": 4
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Two packs of two. Verify cable fit."
     },
     {
@@ -327,9 +327,9 @@
       "name": "Azonelife UHF female-to-female adapter",
       "quantity": 2,
       "states": {
-        "ordered": 2
+        "arrived-unverified": 2
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "SO-239 / SO-239."
     },
     {
@@ -337,9 +337,9 @@
       "name": "PEILINZE PL-259 male to N female adapter",
       "quantity": 1,
       "states": {
-        "ordered": 1
+        "arrived-unverified": 1
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Straight, nominal 50 ohm."
     },
     {
@@ -347,29 +347,29 @@
       "name": "YILIANDUO RF coax adapter set, SMA to SMA/BNC/N/F/UHF, 20 adapter types per product title",
       "quantity": 1,
       "states": {
-        "ordered": 1
+        "arrived-unverified": 1
       },
-      "source": "#144 (operator statement 2026-12-29: announced arrival; physical receipt not confirmed, not a delivery record)",
-      "notes": "Quantity unit: set. Announced arrival, booked as ordered: plannable for antenna, adapter and RF measurement setups, not available and not bookable as usable; no automatic reservation, no RF release. All properties unverified: actual parts list and piece count, connector genders, SMA vs RP-SMA, impedance (50 or 75 ohm), frequency and power limits. F adapters are 75 ohm style connectors: never treat them as 50 ohm measurement adapters. Qualification at receipt: (1) count parts against the delivery; (2) record gender and SMA/RP-SMA per adapter; (3) record nominal impedance per adapter, F types as 75 ohm unless proven otherwise; (4) record frequency and power limits from the marking or data sheet, otherwise unknown; (5) then move to arrived-unverified, qualified only after this check. Separate from the single adapters RF-UHF-FF and RF-UHF-M-N-F; not a duplicate of them."
+      "source": "#144 (operator statement 2026-12-29: announced arrival; physical receipt not confirmed, not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "Quantity unit: set. Arrived 2027-01-02 (#144), unverified: plannable for antenna, adapter and RF measurement setups, not available and not bookable as usable until qualified; no automatic reservation, no RF release. All properties unverified: actual parts list and piece count, connector genders, SMA vs RP-SMA, impedance (50 or 75 ohm), frequency and power limits. F adapters are 75 ohm style connectors: never treat them as 50 ohm measurement adapters. Qualification at receipt: (1) count parts against the delivery; (2) record gender and SMA/RP-SMA per adapter; (3) record nominal impedance per adapter, F types as 75 ohm unless proven otherwise; (4) record frequency and power limits from the marking or data sheet, otherwise unknown; (5) qualified only after this check. Separate from the single adapters RF-UHF-FF and RF-UHF-M-N-F; not a duplicate of them."
     },
     {
       "id": "BREAKOUT-CLASSIC-38P-255",
       "name": "ESP32 38-pin breakout, 25.5 mm row spacing",
       "quantity": 3,
       "states": {
-        "ordered": 3
+        "arrived-unverified": 3
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
-      "notes": "New ordered lot separate from unknown existing classic stock; not S3 44-pin. Verify pinout."
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
+      "notes": "New lot (arrived 2027-01-02 (#144), unverified), separate from unknown existing classic stock; not S3 44-pin. Verify pinout."
     },
     {
       "id": "LAB-PSU-MB102",
       "name": "RUNCCI-YUN MB102 breadboard power module",
       "quantity": 5,
       "states": {
-        "ordered": 5
+        "arrived-unverified": 5
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "3.3/5 V; verify supply, output and temperature under load."
     },
     {
@@ -377,9 +377,9 @@
       "name": "WAGO 2773 inline conductor connector",
       "quantity": 10,
       "states": {
-        "ordered": 10
+        "arrived-unverified": 10
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Verify conductor type and range."
     },
     {
@@ -387,9 +387,9 @@
       "name": "Round solder terminal pins 1 mm, Ni+Sn per listing",
       "quantity": 100,
       "states": {
-        "ordered": 100
+        "arrived-unverified": 100
       },
-      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record)",
+      "source": "#144 B2 (operator order confirmation 2026-12-28; not a delivery record); arrival confirmed by the operator 2027-01-02 in #144 (\"alles da\")",
       "notes": "Candidate for TS-700G MT/VOX adapter #7; diameter, insertion length, retention and geometry on unpowered device must be checked. B9A compatibility unverified."
     }
   ]

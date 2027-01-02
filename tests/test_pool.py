@@ -89,12 +89,13 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("arrived-unverified=1", scope)
 
 
-    def test_announced_adapter_set_is_not_available(self):
-        # Operator statement 2026-12-29 (#144): announced arrival, receipt not confirmed.
+    def test_arrived_adapter_set_is_not_yet_available(self):
+        # Operator statement 2026-12-29 (#144): announced; arrival confirmed 2027-01-02 ("alles da"),
+        # not counted or checked yet, so it is still not free.
         ids = [x["id"] for x in POOL["lots"]]
         self.assertEqual(ids.count("RF-ADAPTER-SET-SMA-20"), 1)
         s = lot(POOL, "RF-ADAPTER-SET-SMA-20")
-        self.assertEqual((s["quantity"], s["states"]), (1, {"ordered": 1}))
+        self.assertEqual((s["quantity"], s["states"]), (1, {"arrived-unverified": 1}))
         self.assertEqual(s.get("claims", []), [])     # no automatic reservation
         out = io.StringIO()
         with redirect_stdout(out):

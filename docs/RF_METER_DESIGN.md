@@ -133,8 +133,8 @@ The `claimed_for_191` field says whether the pool holds a claim by #191. In stoc
 
 | status | parts |
 |---|---|
-| `in-stock` | AD7606: claimed for #191, provisional until QA. ESP32-S3: type present, no free unit, no claim for #191. CO601: LF diagnosis only, no claim. |
-| `ordered` | N chassis connectors (piece count pending), N cable connectors, RG58, PL-259 to N adapter, adapter set |
+| `in-stock` | AD7606: claimed for #191, provisional until QA. ESP32-S3: type present, no free unit, no claim for #191. CO601: LF diagnosis only, no claim. N cable connectors, RG58, PL-259 to N adapter and adapter set: arrived 2027-01-02 (#144), not counted or checked, no claim. |
+| `ordered` | N chassis connectors (piece count pending) |
 | `missing` | the three couplers, detectors, pads, terminations, module ID dividers, buffers, temperature sensors, housings, a known 50 ohm load, mismatch references and an RF reference instrument (#39 names a NanoVNA, not in the pool) |
 
 **Rules:**
