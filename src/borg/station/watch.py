@@ -26,9 +26,14 @@ report as plain data:
 - `hourly`: per channel and UTC hour, observed and active seconds and their ratio.
   An hour without observation has ratio None: unobserved is not silent.
 
-Activity is clipped to the span it falls in; a burst that spans two channels is
-counted once on each, for the time it overlaps. Times are timezone-aware datetimes;
-naive ones are refused.
+Activity is clipped to the spans it falls on. The part of an event that is not on a
+usable span (outside every span, on an `unverified` span, on another frequency or in
+a gap) is booked as unassigned time, so nothing is dropped. Time is counted as a
+union: overlapping reports of the same signal (squelch and a decode) are counted once,
+so active never exceeds observed. A burst is a group of events that overlap or touch
+in time; it counts once per channel it reaches, also when a gap or a span boundary
+cuts it, and once in `unassigned` if any of it is unassigned. Times are
+timezone-aware datetimes; naive ones are refused.
 """
 from __future__ import annotations
 
@@ -189,33 +194,58 @@ def ledger(window_start, window_end, spans=(), activity=(), gaps=()) -> dict:
         for h, sec in _hours(ps, pe):
             hourly.setdefault(_key(f), {}).setdefault(h, [0.0, 0.0])[0] += sec
 
-    unassigned = {"count": 0, "active_s": 0.0}
+    # 1. activity clipped to the window; an instant decode is a point [s, s]
+    events = []          # (start, end, freq or None)
     for a in activity:
         s, e = _interval(a, "activity")
         f = None if a.freq_mhz is None else _freq(a.freq_mhz, "activity")
         part = _clip(s, e, ws, we) if e > s else ((s, s) if ws <= s < we else None)
-        if part is None:
-            continue
-        hit = False
+        if part is not None:
+            events.append((part[0], part[1], f))
+    # 2. bursts: events that overlap or touch in time form one burst, whatever the
+    #    frequency, so a duplicate report (squelch and #20) or a burst cut by a gap
+    #    or a span boundary counts once
+    order = sorted(range(len(events)), key=lambda i: events[i][:2])
+    burst_of, n_bursts, reach = {}, 0, None
+    for i in order:
+        s, e, _f = events[i]
+        if reach is None or s > reach:
+            n_bursts += 1
+            reach = e
+        else:
+            reach = max(reach, e)
+        burst_of[i] = n_bursts
+    # 3. each event split into pieces on usable spans of its frequency and a rest
+    assigned: dict[str, list] = {}       # channel -> [(start, end)]
+    touched: dict[str, set] = {}         # channel -> burst ids
+    rest, rest_bursts = [], set()
+    for i, (s, e, f) in enumerate(events):
+        on = []
         for ps, pe, pf, _t in usable:
             if f is not None and abs(f - pf) > FREQ_TOLERANCE_MHZ:
                 continue
-            ov = _clip(part[0], part[1], ps, pe) if part[1] > part[0] else (
-                (part[0], part[0]) if ps <= part[0] < pe else None)
+            ov = _clip(s, e, ps, pe) if e > s else ((s, s) if ps <= s < pe else None)
             if ov is None:
                 continue
-            hit = True
-            ch = channels[_key(pf)]
-            ch["active_s"] += (ov[1] - ov[0]).total_seconds()
-            ch["bursts"] += 1
-            t0, t1 = ov[0].isoformat(), ov[1].isoformat()
-            ch["first_activity"] = min(filter(None, (ch["first_activity"], t0)))
-            ch["last_activity"] = max(filter(None, (ch["last_activity"], t1)))
-            for h, sec in _hours(*ov):
-                hourly[_key(pf)][h][1] += sec
-        if not hit:
-            unassigned["count"] += 1
-            unassigned["active_s"] += (part[1] - part[0]).total_seconds()
+            on.append(ov)
+            assigned.setdefault(_key(pf), []).append(ov)
+            touched.setdefault(_key(pf), set()).add(burst_of[i])
+        left = _minus([(s, e)], on) if e > s else ([] if on else [(s, s)])
+        left = [x for x in left if x[1] > x[0] or e == s]
+        if left:
+            rest.extend(left)
+            rest_bursts.add(burst_of[i])
+    # 4. time is counted as a union: overlapping reports are not added up
+    for k, pieces_k in assigned.items():
+        ch, merged = channels[k], _union(pieces_k)
+        ch["active_s"] = _secs(merged)
+        ch["bursts"] = len(touched[k])
+        ch["first_activity"] = merged[0][0].isoformat()
+        ch["last_activity"] = merged[-1][1].isoformat()
+        for ms, me in merged:
+            for h, sec in _hours(ms, me):
+                hourly[k][h][1] += sec
+    unassigned = {"count": len(rest_bursts), "active_s": _secs(_union(rest))}
 
     hours = [h for h, _ in _hours(ws, we)]
     for k in hourly:                     # every hour of the window, observed or not
