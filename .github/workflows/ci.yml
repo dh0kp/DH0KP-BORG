@@ -20,3 +20,33 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Validate capability manifest examples
         run: python3 tools/validate_manifest.py contracts/examples/*.json
+  # ADR-0020 step 6 (#25): Astro build of the released pages, no deploy (pages.yml is unchanged).
+  # Node is the official image pinned by digest (node 22.24.0, site/astro/.node-version), the same
+  # as the local build in docs/SITE.md. Only `npm ci` has network; the Astro build runs without.
+  site-astro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NODE_IMAGE: docker.io/library/node@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Stage the released pages (build_site.py stays the gate)
+        run: python3 -I tools/build_site.py --stage "$RUNNER_TEMP/stage"
+      - name: Install the locked packages without install scripts
+        working-directory: site/astro
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w "$NODE_IMAGE"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Astro build without network
+        working-directory: site/astro
+        run: >-
+          docker run --rm --network=none --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -e ASTRO_TELEMETRY_DISABLED=1 -e BORG_STAGE=/stage
+          -v "$PWD":/w -v "$RUNNER_TEMP/stage":/stage:ro -w /w "$NODE_IMAGE"
+          node_modules/.bin/astro build
+      - name: Check the Astro output (gate, controls, links, accessibility)
+        run: python3 -I tools/build_site.py --check site/astro/dist
+      - name: Same pages as the Python build, except the case of the doctype
+        run: |
+          python3 -I tools/build_site.py --out "$RUNNER_TEMP/py"
+          diff -r -x .borg-site -I '^<!DOCTYPE html>$' -I '^<!doctype html>$' "$RUNNER_TEMP/py" site/astro/dist

@@ -98,5 +98,35 @@ class Layout(unittest.TestCase):
         self.assertIn('<html lang="en">', lay)
 
 
+class CiJob(unittest.TestCase):
+    """ADR-0020 step 6: the CI job builds with the pinned image, without scripts and without network."""
+
+    def setUp(self):
+        self.ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.job = self.ci.split("\n  site-astro:\n", 1)[1]
+
+    def test_image_pinned_by_digest_and_same_as_the_docs(self):
+        imgs = set(re.findall(r"node@sha256:[0-9a-f]{64}", self.ci))
+        self.assertEqual(len(imgs), 1)
+        site = (ROOT / "docs" / "SITE.md").read_text(encoding="utf-8")
+        self.assertIn(next(iter(imgs)), site)
+
+    def test_no_scripts_no_network_for_the_build(self):
+        self.assertIn("npm ci --ignore-scripts", self.job)
+        build = self.job.split("Astro build without network", 1)[1].split("- name:", 1)[0]
+        self.assertIn("--network=none", build)
+        self.assertIn("ASTRO_TELEMETRY_DISABLED=1", build)
+        self.assertIn("/stage:ro", build)
+
+    def test_check_and_compare_after_the_build(self):
+        order = [self.job.index(x) for x in ("--stage", "npm ci", "astro build", "--check site/astro/dist",
+                                              "diff -r")]
+        self.assertEqual(order, sorted(order))
+
+    def test_no_deploy_no_write_permission(self):
+        self.assertNotIn("deploy", self.job.lower().replace("no deploy", ""))
+        self.assertNotIn("write", self.ci)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -143,10 +143,10 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 - Images are never embedded; only their alt text is shown. Photos need the separate review of #25 section 5.
 
 ## Not covered here
-Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; `--stage` and `--check` exist, the Astro project does not yet), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; the Astro project, `--stage` and `--check` exist and CI builds it; `pages.yml` does not use it yet), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
 
 ## Astro build (ADR-0020 step 4, local only)
-`site/astro/` holds the Astro project. No workflow uses it yet; `pages.yml` still builds with `--out`.
+`site/astro/` holds the Astro project. The CI job `site-astro` builds it on every push and pull request (step 6, below); `pages.yml` still builds the published site with `--out`.
 - **Pinning:** `astro` 7.5.5 exact, the only dependency. `package-lock.json` is committed, and `.node-version` is 22.24.0, which satisfies the `engines` field of Astro 7.5.5 (`node >=22.23.4`).
 - **What Astro reads:** only the staging directory of `build_site.py --stage`, through `BORG_STAGE`. It refuses a `pages.json` other than version 1, a fragment path outside `fragments/` and a fragment whose SHA-256 differs from `pages.json`.
 - **Layout:** `src/layouts/Page.astro` is the non-preview layout of `render_page`, with the same texts and the same escaping as `html.escape`. `public/style.css` equals `build_site.CSS`; `tests/test_site_astro.py` checks both, together with the pinning and the config.
@@ -169,4 +169,11 @@ python3 ../../tools/build_site.py --check dist
   - lightningcss under MPL-2.0: a build-time CSS tool, not modified or redistributed.
 
   A changed licence or a new package outside the list fails the test, and so does a decision that no package needs any more. The lockfile field is npm metadata, a hint and not a verified licence (ADR-0005).
-- **Open:** the CI build (step 6) and switching `pages.yml` over (step 7).
+- **CI build (step 6):** the job `site-astro` in `.github/workflows/ci.yml` runs on `ubuntu-24.04`:
+  - it stages the released pages, then runs `npm ci --ignore-scripts` in the Node image above (pinned by digest, the only step with network);
+  - it runs `astro build` in `docker run --network=none` with telemetry off and the stage mounted read-only;
+  - it runs `build_site.py --check site/astro/dist`;
+  - it compares the result with the Python build using `diff -r`. Only the doctype line may differ, and the marker file `.borg-site` is left out.
+
+  The job deploys nothing. Its token can only read, because the workflow has `permissions: contents: read`. `tests/test_site_astro.py` (`CiJob`) checks the digest against this page, the order of the steps, the build without network and that the job does not deploy.
+- **Open:** switching `pages.yml` over (step 7).
