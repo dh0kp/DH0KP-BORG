@@ -443,9 +443,23 @@ class NoWritePathTests(_Server):
         paths = re.findall(r'path: "([^"]+)"', js)
         self.assertEqual(sorted(p for p in paths if "log" in p), ["v0/deck/workspaces/log", "v0/log"])
         self.assertEqual(js.count("fetch("), 1)
-        self.assertIn('fetch(API_BASE + f.path, { method: "GET",', js)
+        self.assertIn('fetch(API_BASE + f.path + (f.query ? f.query() : ""), { method: "GET",', js)
         for word in ("confirm_qso", "import_into", "correct(", "export-adif"):
             self.assertNotIn(word, js)
+
+    def test_ui_search_only_from_the_fragment(self):
+        js, html = self.served["deck.js"], self.served["index.html"]
+        self.assertIn('log: { path: "v0/log", query: logQuery,', js)
+        self.assertIn('const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until"];', js)
+        self.assertIn('out.push(k + "=" + encodeURIComponent(v))', js)      # values are encoded, keys fixed
+        self.assertIn("v.length <= 64", js)
+        self.assertIn('if (base === "#log" && setLogSearch(', js)
+        self.assertIn('invalidate("log");', js)                             # old entries never shown
+        self.assertIn("if (f.query && f.query() !== asked) { stale = true; invalidate(key); return; }", js)
+        self.assertIn("if (stale) poll(key);", js)
+        self.assertIn('id="log-status-filter"', html)
+        self.assertNotIn("<input", html)
+        self.assertNotIn("<form", html)
 
     def test_ui_fails_safe_to_unavailable(self):
         html, js = self.served["index.html"], self.served["deck.js"]

@@ -285,7 +285,7 @@ class NoWritePathTests(_Server):
     def test_only_get_fetches_and_no_radio_write_paths(self):
         js = self.served["deck.js"]
         self.assertEqual(js.count("fetch("), 1)
-        self.assertIn('fetch(API_BASE + f.path, { method: "GET",', js)
+        self.assertIn('fetch(API_BASE + f.path + (f.query ? f.query() : ""), { method: "GET",', js)
         paths = re.findall(r'path: "([^"]+)"', js)
         radio_paths = [p for p in paths if re.search(r"rig|radio|tx|ptt", p)]
         self.assertEqual(sorted(radio_paths), ["v0/deck/workspaces/radio", "v0/radio"])

@@ -161,7 +161,8 @@ class DeckStaticTests(unittest.TestCase):
                                  "v0/deck/workspaces/academy", "v0/identity",
                                  "v0/deck/workspaces/identity"})
         self.assertEqual(self.js.count("fetch("), 1)
-        self.assertIn("fetch(API_BASE + f.path,", self.js)  # relative to the page, never absolute
+        self.assertIn('fetch(API_BASE + f.path + (f.query ? f.query() : ""),', self.js)  # relative, never absolute
+        self.assertEqual(self.js.count(" query: "), 1)             # only the LOG feed adds a search query
 
     def test_html_and_css_load_nothing_external(self):
         for t in (self.html, self.css):
