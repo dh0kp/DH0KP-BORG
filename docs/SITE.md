@@ -182,5 +182,5 @@ python3 ../../tools/build_site.py --check dist
   - then a `diff -r` against `--out`, allowing only the case of the doctype;
   - then the upload of `site/astro/dist`.
 
-  A failing step means no upload, so the live site stays as it was. The deploy job and its rights are unchanged. The Python renderer stays the compared rollback (step 9). `withastro-astro` is `approved-for-simulation` in the registry.
-- **Open:** `integrated` after a recorded Pages run, the update plan (step 8), and removing or keeping the Python renderer (step 9).
+  A failing step means no upload, so the live site stays as it was. The deploy job and its rights are unchanged. The Python renderer stays the compared rollback (step 9). `withastro-astro` is `integrated` in the registry: the first Pages run with Astro (2027-01-02) built and deployed, and the live index starts with `<!DOCTYPE html>`.
+- **Open:** the update plan (step 8), and removing or keeping the Python renderer (step 9).
