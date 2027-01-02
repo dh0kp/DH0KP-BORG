@@ -55,6 +55,9 @@ Every open state goes to `ABORTED` on operator abort, unknown or malformed input
 9. Time-outs: response (`response_timeout_s`, leads to a repeat), operator approval (`approval_timeout_s`) and maximum keyed time (`max_tx_s`) both abort. The guard keeps its own TX time-out independently.
 10. Restart: `QsoEngine.restore(snapshot, ...)` always starts in `IDLE` with nothing pending and no guard call. An open QSO from the snapshot is listed in `aborted` with reason `restart`. An unreadable snapshot is logged and ignored.
 
+## Training session (#51)
+With `session=` and `emission=` the engine sends under the session's training identity (`/Trainee` for voice, `/T` for CW and digital). It checks that identity with `session.check_identity()` before every `request_ptt`; a refusal aborts the QSO with `identity-refused` and requests no PTT. The candidate records session, identity, instructor and trainee ids. Details: docs/IDENTITY.md I11. Tests: `tests/test_qso_training.py`.
+
 ## Release gate (#17)
 In ASSISTED mode the engine checks the release gate `assisted-attended` / `hf-tx` (docs/RELEASE_GATES.md) **before every** `request_ptt`. If the gate is closed, the engine aborts the QSO with `release-gate-closed` and never calls the guard. A gate check that raises an error or returns anything other than an open `Decision` also counts as closed. With the shipped register every gate is closed, so ASSISTED does not key at the moment. Tests use an explicit test double. Even an open gate is only a precondition: the local guard and the per-transmission operator GO still decide.
 
