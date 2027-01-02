@@ -33,7 +33,8 @@ DOC = (ROOT / "docs" / "COMMAND_DECK.md").read_text(encoding="utf-8")
 IMPLEMENTED = ("nodes-system", "release-gates", "assimilation", "radio", "spectrum-dsp", "log",
                "identity")
 REQUIRED_FUNCTIONS = {"rx-monitor", "k1-clone", "logbook-cli", "academy-scenarios",
-                      "rf-meter-design", "node-profiles", "identity-layer", "upstream-registry"}
+                      "rf-meter-design", "node-profiles", "identity-layer", "upstream-registry",
+                      "radio-watch", "repeater-ident"}
 LINK = "https://deck-portal.invalid/rx/"  # reserved TLD (RFC 2606): never a real host
 
 
