@@ -132,6 +132,8 @@ The catalog answers one question for the operator: what does each part of BORG r
 | Node profiles (#276) | `tool` | `tools/check_node_profile.py`, docs/NODE_PROFILES.md | firmware and an MQTT broker; bench wiring |
 | Identity layer (#51), id `identity-layer` | `simulation` | IDENTITY (`ui/#identity`), docs/IDENTITY.md; data in IDENTITY | a persistent identity source for the core and a deck login |
 | Upstream registry (#46) | `tool` | ASSIMILATION (`ui/#assimilation`), docs/UPSTREAM.md | none |
+| Radio watch ledger and alerts (#252), id `radio-watch` | `tool` | docs/radio/WATCH_LEDGER.md, docs/radio/LOCAL_ALERTS.md | a receiver feed of spans and activity; the bench test window of #252 |
+| Repeater identification (#20), id `repeater-ident` | `tool` | docs/CW_RX.md, docs/FIRST_CONTACT_RX.md | a real repeater id with the state observed on K1 recordings; a comparison with Fldigi |
 
 ### RX Monitor link (`--rx-monitor-url`)
 The RX Monitor (`tools/rx_monitor.py`) is its own application with its own authorisation (#20, #6, #23). The deck does not embed, proxy, check or play it: it shows its address as a plain link in the header (`target="_blank"`, `rel="noopener noreferrer"`) and in the catalog.

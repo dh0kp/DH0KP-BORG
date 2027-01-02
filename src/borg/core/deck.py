@@ -309,6 +309,21 @@ _FUNCTIONS = (
         "ASSIMILATION",
         (("view", "ui/#assimilation"), ("doc", "docs/UPSTREAM.md")),
         None, (("pr", 294),), (46,), "assimilation"),
+    _fn("radio-watch", "Radio watch ledger and alerts", "tool", "library",
+        "per-channel observed, active and silent time and measurement gaps from watch "
+        "records; local alerts for rare callsigns and unusual activity with a duplicate "
+        "filter; nothing is sent; tested on synthetic data only",
+        (("doc", "docs/radio/WATCH_LEDGER.md"), ("doc", "docs/radio/LOCAL_ALERTS.md")),
+        "a receiver feed of spans and activity; the bench test window of #252",
+        (("pr", 340), ("pr", 343)), (252,)),
+    _fn("repeater-ident", "Repeater identification", "tool", "library",
+        "compares CW decode events with the expected repeater ids (observed, candidate, "
+        "conflict, unknown), sums up repetition and support over time and gives the role "
+        "of callsign candidates; only the operator confirms",
+        (("doc", "docs/CW_RX.md"), ("doc", "docs/FIRST_CONTACT_RX.md")),
+        "a real repeater id with the state observed on K1 recordings; a comparison with "
+        "Fldigi",
+        (("pr", 182), ("pr", 336), ("pr", 344)), (20,)),
 )
 
 
