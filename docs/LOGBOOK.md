@@ -101,7 +101,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - The aggregate is unchanged: `countries` stays `unknown`.
 
 ## Not yet included
-DXCC numbers (CTY.DAT has none); a run with the real AD1C file; correcting `path`, `repeater_id`, `own_call` or `extra` fields from the CLI; a UI that writes (the CLI has `correct` above), and search in the COMMAND DECK LOG view (#275, it only reads: docs/COMMAND_DECK.md; the CLI has the search filter above); ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
+DXCC numbers (CTY.DAT has none); a run with the real AD1C file; correcting `path`, `repeater_id`, `own_call` or `extra` fields from the CLI; a UI that writes (the CLI has `correct` above), and search fields on the COMMAND DECK LOG page (#275; `GET /v0/log` already takes the criteria of the search filter above, read-only: docs/COMMAND_DECK.md); ASR integration (#20); ADX/`_INTL` fields; Core API (#2). Test data is synthetic only (`N0CALL`, `Q0TEST`, …).
 
 ## Entry owner (#31, #51)
 

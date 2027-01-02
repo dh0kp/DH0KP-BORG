@@ -549,7 +549,7 @@ LOG_WORKSPACE = {
     "contract": WORKSPACE_CONTRACT, "version": WORKSPACE_VERSION, "id": "log", "title": "LOG",
     "stage": "A", "read_only": True, "route": "ui/#log", "issues": [275, 31, 18],
     "sources": [{"id": "log", "path": "v0/log", "contract": "borg.core.log-view",
-                 "contract_version": "0.1", "every_ms": 10000}],
+                 "contract_version": "0.2", "every_ms": 10000}],
     "fail_safe": {"display_state": "UNAVAILABLE/RX", "tx_authority": False},
     "layout": {"kind": "stack", "panels": [
         {"id": "log-status", "title": "Logbook", "fields": [
