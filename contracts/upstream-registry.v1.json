@@ -1147,7 +1147,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "Licence read on 2027-01-02 via the GitHub API at the latest release 1.2.2 (commit 7aef0fe8441bc3eb440b1b6ba053556da5e40991, released 2024-11-29; the tag 'nightly' is a rolling build): LICENSE (sha256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986) is the GPL-3.0 text. Of 1788 C++ files in src-core, src-cli, src-interface and plugins, 1602 carry no notice; the 5 with 'version 3 ... or any later version' are bundled SDDC support code (plugins/sdr_sources/sddc_sdr_support), the other 181 are bundled third-party code (Apache-2.0, BSD-3-Clause, BSD and others, some GPL without a version read here). The project's own sources and the README do not say whether 'or later' applies, so the flat SPDX id (-only or -or-later) cannot be named and the entry stays discovered (#46). GPL-3.0 is compatible either way. No integration path is chosen yet (candidate: run as its own program, api-cli, for satellite reception). Next: find a project-level statement on the GPL version at a tag."
   },
   {
    "id": "scikit-rf-scikit-rf",
