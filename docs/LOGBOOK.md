@@ -30,6 +30,14 @@ Station logbook for SWL reports and QSOs, part of #30. Python standard library o
 - **Transcripts:** `heard` keeps the callsign as the machine's reading (`asr` with its confidence). The frequency and mode that the caller gives become `manual`.
 - **Storage:** kept in the database only. It is not exported to ADIF yet, and it needs no schema migration because entries are JSON. An older version of the code cannot read entries that carry `field_sources`; there is no downgrade path.
 
+## Country catalog for the mission count (#31)
+- **The catalog:** `contracts/logbook-countries.v1.json`, checked by `borg.logbook.countries.load()`. It lists the 193 UN member states and the 2 UN observer states (Holy See, Palestine), 195 in all. This is the denominator proposed in #31.
+- **Codes and names:** codes are ISO 3166-1 alpha-2. Names come from Debian iso-codes 4.18.0 (LGPL-2.1-or-later). The membership was written by the lane and is not checked against an official UN list in this repository.
+- **Edge cases:** Kosovo, Taiwan, Western Sahara, the Cook Islands and Niue are listed under `not_counted` with a reason, and they are not counted.
+- **Separate from DXCC:** a DXCC entity is not a country of this catalog, and no mapping between the two is made. Which country a contact counts for is a fact the operator records; a callsign prefix is only a hint.
+- **Coverage:** `countries.coverage(codes, catalog)` counts the distinct catalog countries among the given codes. Edge cases and unknown codes are reported apart and never counted.
+- **Changes:** a different denominator or membership means a new version of the catalog.
+
 ## ADIF (ADI)
 - Export: only `qso` and `swl` (with `SWL:Y`). Candidates and RX events are never exported, so no unconfirmed contact leaves the log. An `swl` entry from a transcript (`source: asr`) is exported only after the operator checked its callsign with `confirm_swl()` (fields `call_checked_by`/`call_checked_at`, not a QSO confirmation); `export(..., include_unconfirmed_machine=True)` overrides that. The `source` of an entry cannot be changed by `correct()`, so a machine-derived entry cannot be relabelled to skip that check. Entries with `call_checked_*` cannot be read by an older version of the code; there is no downgrade path. `FREQ` is TX, `FREQ_RX` is RX (MHz).
 - The path is always exported (`APP_BORG_PATH`, plus `PROP_MODE`), so a network-linked contact is never passed off as direct RF. `APP_BORG_REPEATER_ID` carries the repeater.

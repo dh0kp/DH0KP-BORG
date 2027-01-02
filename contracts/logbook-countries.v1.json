@@ -1,0 +1,1015 @@
+{
+ "contract": "borg.logbook.countries",
+ "version": 1,
+ "note": "Country catalog for the mission count of #31: the 193 UN member states and the 2 UN observer states, 195 in all. It is separate from DXCC entities: a DXCC entity is not a country of this catalog, and no mapping between the two is made here. Edge cases are listed and not counted. Changing the denominator means a new version.",
+ "denominator": 195,
+ "source": {
+  "codes": "ISO 3166-1 alpha-2",
+  "names": "Debian iso-codes 4.18.0 (iso_3166-1.json, common_name where given, else name), LGPL-2.1-or-later",
+  "membership": "UN member and observer states as of 2027-01-02, written by the lane from public knowledge; not checked against an official UN list in this repository"
+ },
+ "countries": [
+  {
+   "code": "AD",
+   "name": "Andorra",
+   "status": "un_member"
+  },
+  {
+   "code": "AE",
+   "name": "United Arab Emirates",
+   "status": "un_member"
+  },
+  {
+   "code": "AF",
+   "name": "Afghanistan",
+   "status": "un_member"
+  },
+  {
+   "code": "AG",
+   "name": "Antigua and Barbuda",
+   "status": "un_member"
+  },
+  {
+   "code": "AL",
+   "name": "Albania",
+   "status": "un_member"
+  },
+  {
+   "code": "AM",
+   "name": "Armenia",
+   "status": "un_member"
+  },
+  {
+   "code": "AO",
+   "name": "Angola",
+   "status": "un_member"
+  },
+  {
+   "code": "AR",
+   "name": "Argentina",
+   "status": "un_member"
+  },
+  {
+   "code": "AT",
+   "name": "Austria",
+   "status": "un_member"
+  },
+  {
+   "code": "AU",
+   "name": "Australia",
+   "status": "un_member"
+  },
+  {
+   "code": "AZ",
+   "name": "Azerbaijan",
+   "status": "un_member"
+  },
+  {
+   "code": "BA",
+   "name": "Bosnia and Herzegovina",
+   "status": "un_member"
+  },
+  {
+   "code": "BB",
+   "name": "Barbados",
+   "status": "un_member"
+  },
+  {
+   "code": "BD",
+   "name": "Bangladesh",
+   "status": "un_member"
+  },
+  {
+   "code": "BE",
+   "name": "Belgium",
+   "status": "un_member"
+  },
+  {
+   "code": "BF",
+   "name": "Burkina Faso",
+   "status": "un_member"
+  },
+  {
+   "code": "BG",
+   "name": "Bulgaria",
+   "status": "un_member"
+  },
+  {
+   "code": "BH",
+   "name": "Bahrain",
+   "status": "un_member"
+  },
+  {
+   "code": "BI",
+   "name": "Burundi",
+   "status": "un_member"
+  },
+  {
+   "code": "BJ",
+   "name": "Benin",
+   "status": "un_member"
+  },
+  {
+   "code": "BN",
+   "name": "Brunei Darussalam",
+   "status": "un_member"
+  },
+  {
+   "code": "BO",
+   "name": "Bolivia",
+   "status": "un_member"
+  },
+  {
+   "code": "BR",
+   "name": "Brazil",
+   "status": "un_member"
+  },
+  {
+   "code": "BS",
+   "name": "Bahamas",
+   "status": "un_member"
+  },
+  {
+   "code": "BT",
+   "name": "Bhutan",
+   "status": "un_member"
+  },
+  {
+   "code": "BW",
+   "name": "Botswana",
+   "status": "un_member"
+  },
+  {
+   "code": "BY",
+   "name": "Belarus",
+   "status": "un_member"
+  },
+  {
+   "code": "BZ",
+   "name": "Belize",
+   "status": "un_member"
+  },
+  {
+   "code": "CA",
+   "name": "Canada",
+   "status": "un_member"
+  },
+  {
+   "code": "CD",
+   "name": "Congo, The Democratic Republic of the",
+   "status": "un_member"
+  },
+  {
+   "code": "CF",
+   "name": "Central African Republic",
+   "status": "un_member"
+  },
+  {
+   "code": "CG",
+   "name": "Congo",
+   "status": "un_member"
+  },
+  {
+   "code": "CH",
+   "name": "Switzerland",
+   "status": "un_member"
+  },
+  {
+   "code": "CI",
+   "name": "Côte d'Ivoire",
+   "status": "un_member"
+  },
+  {
+   "code": "CL",
+   "name": "Chile",
+   "status": "un_member"
+  },
+  {
+   "code": "CM",
+   "name": "Cameroon",
+   "status": "un_member"
+  },
+  {
+   "code": "CN",
+   "name": "China",
+   "status": "un_member"
+  },
+  {
+   "code": "CO",
+   "name": "Colombia",
+   "status": "un_member"
+  },
+  {
+   "code": "CR",
+   "name": "Costa Rica",
+   "status": "un_member"
+  },
+  {
+   "code": "CU",
+   "name": "Cuba",
+   "status": "un_member"
+  },
+  {
+   "code": "CV",
+   "name": "Cabo Verde",
+   "status": "un_member"
+  },
+  {
+   "code": "CY",
+   "name": "Cyprus",
+   "status": "un_member"
+  },
+  {
+   "code": "CZ",
+   "name": "Czechia",
+   "status": "un_member"
+  },
+  {
+   "code": "DE",
+   "name": "Germany",
+   "status": "un_member"
+  },
+  {
+   "code": "DJ",
+   "name": "Djibouti",
+   "status": "un_member"
+  },
+  {
+   "code": "DK",
+   "name": "Denmark",
+   "status": "un_member"
+  },
+  {
+   "code": "DM",
+   "name": "Dominica",
+   "status": "un_member"
+  },
+  {
+   "code": "DO",
+   "name": "Dominican Republic",
+   "status": "un_member"
+  },
+  {
+   "code": "DZ",
+   "name": "Algeria",
+   "status": "un_member"
+  },
+  {
+   "code": "EC",
+   "name": "Ecuador",
+   "status": "un_member"
+  },
+  {
+   "code": "EE",
+   "name": "Estonia",
+   "status": "un_member"
+  },
+  {
+   "code": "EG",
+   "name": "Egypt",
+   "status": "un_member"
+  },
+  {
+   "code": "ER",
+   "name": "Eritrea",
+   "status": "un_member"
+  },
+  {
+   "code": "ES",
+   "name": "Spain",
+   "status": "un_member"
+  },
+  {
+   "code": "ET",
+   "name": "Ethiopia",
+   "status": "un_member"
+  },
+  {
+   "code": "FI",
+   "name": "Finland",
+   "status": "un_member"
+  },
+  {
+   "code": "FJ",
+   "name": "Fiji",
+   "status": "un_member"
+  },
+  {
+   "code": "FM",
+   "name": "Micronesia, Federated States of",
+   "status": "un_member"
+  },
+  {
+   "code": "FR",
+   "name": "France",
+   "status": "un_member"
+  },
+  {
+   "code": "GA",
+   "name": "Gabon",
+   "status": "un_member"
+  },
+  {
+   "code": "GB",
+   "name": "United Kingdom",
+   "status": "un_member"
+  },
+  {
+   "code": "GD",
+   "name": "Grenada",
+   "status": "un_member"
+  },
+  {
+   "code": "GE",
+   "name": "Georgia",
+   "status": "un_member"
+  },
+  {
+   "code": "GH",
+   "name": "Ghana",
+   "status": "un_member"
+  },
+  {
+   "code": "GM",
+   "name": "Gambia",
+   "status": "un_member"
+  },
+  {
+   "code": "GN",
+   "name": "Guinea",
+   "status": "un_member"
+  },
+  {
+   "code": "GQ",
+   "name": "Equatorial Guinea",
+   "status": "un_member"
+  },
+  {
+   "code": "GR",
+   "name": "Greece",
+   "status": "un_member"
+  },
+  {
+   "code": "GT",
+   "name": "Guatemala",
+   "status": "un_member"
+  },
+  {
+   "code": "GW",
+   "name": "Guinea-Bissau",
+   "status": "un_member"
+  },
+  {
+   "code": "GY",
+   "name": "Guyana",
+   "status": "un_member"
+  },
+  {
+   "code": "HN",
+   "name": "Honduras",
+   "status": "un_member"
+  },
+  {
+   "code": "HR",
+   "name": "Croatia",
+   "status": "un_member"
+  },
+  {
+   "code": "HT",
+   "name": "Haiti",
+   "status": "un_member"
+  },
+  {
+   "code": "HU",
+   "name": "Hungary",
+   "status": "un_member"
+  },
+  {
+   "code": "ID",
+   "name": "Indonesia",
+   "status": "un_member"
+  },
+  {
+   "code": "IE",
+   "name": "Ireland",
+   "status": "un_member"
+  },
+  {
+   "code": "IL",
+   "name": "Israel",
+   "status": "un_member"
+  },
+  {
+   "code": "IN",
+   "name": "India",
+   "status": "un_member"
+  },
+  {
+   "code": "IQ",
+   "name": "Iraq",
+   "status": "un_member"
+  },
+  {
+   "code": "IR",
+   "name": "Iran",
+   "status": "un_member"
+  },
+  {
+   "code": "IS",
+   "name": "Iceland",
+   "status": "un_member"
+  },
+  {
+   "code": "IT",
+   "name": "Italy",
+   "status": "un_member"
+  },
+  {
+   "code": "JM",
+   "name": "Jamaica",
+   "status": "un_member"
+  },
+  {
+   "code": "JO",
+   "name": "Jordan",
+   "status": "un_member"
+  },
+  {
+   "code": "JP",
+   "name": "Japan",
+   "status": "un_member"
+  },
+  {
+   "code": "KE",
+   "name": "Kenya",
+   "status": "un_member"
+  },
+  {
+   "code": "KG",
+   "name": "Kyrgyzstan",
+   "status": "un_member"
+  },
+  {
+   "code": "KH",
+   "name": "Cambodia",
+   "status": "un_member"
+  },
+  {
+   "code": "KI",
+   "name": "Kiribati",
+   "status": "un_member"
+  },
+  {
+   "code": "KM",
+   "name": "Comoros",
+   "status": "un_member"
+  },
+  {
+   "code": "KN",
+   "name": "Saint Kitts and Nevis",
+   "status": "un_member"
+  },
+  {
+   "code": "KP",
+   "name": "North Korea",
+   "status": "un_member"
+  },
+  {
+   "code": "KR",
+   "name": "South Korea",
+   "status": "un_member"
+  },
+  {
+   "code": "KW",
+   "name": "Kuwait",
+   "status": "un_member"
+  },
+  {
+   "code": "KZ",
+   "name": "Kazakhstan",
+   "status": "un_member"
+  },
+  {
+   "code": "LA",
+   "name": "Laos",
+   "status": "un_member"
+  },
+  {
+   "code": "LB",
+   "name": "Lebanon",
+   "status": "un_member"
+  },
+  {
+   "code": "LC",
+   "name": "Saint Lucia",
+   "status": "un_member"
+  },
+  {
+   "code": "LI",
+   "name": "Liechtenstein",
+   "status": "un_member"
+  },
+  {
+   "code": "LK",
+   "name": "Sri Lanka",
+   "status": "un_member"
+  },
+  {
+   "code": "LR",
+   "name": "Liberia",
+   "status": "un_member"
+  },
+  {
+   "code": "LS",
+   "name": "Lesotho",
+   "status": "un_member"
+  },
+  {
+   "code": "LT",
+   "name": "Lithuania",
+   "status": "un_member"
+  },
+  {
+   "code": "LU",
+   "name": "Luxembourg",
+   "status": "un_member"
+  },
+  {
+   "code": "LV",
+   "name": "Latvia",
+   "status": "un_member"
+  },
+  {
+   "code": "LY",
+   "name": "Libya",
+   "status": "un_member"
+  },
+  {
+   "code": "MA",
+   "name": "Morocco",
+   "status": "un_member"
+  },
+  {
+   "code": "MC",
+   "name": "Monaco",
+   "status": "un_member"
+  },
+  {
+   "code": "MD",
+   "name": "Moldova",
+   "status": "un_member"
+  },
+  {
+   "code": "ME",
+   "name": "Montenegro",
+   "status": "un_member"
+  },
+  {
+   "code": "MG",
+   "name": "Madagascar",
+   "status": "un_member"
+  },
+  {
+   "code": "MH",
+   "name": "Marshall Islands",
+   "status": "un_member"
+  },
+  {
+   "code": "MK",
+   "name": "North Macedonia",
+   "status": "un_member"
+  },
+  {
+   "code": "ML",
+   "name": "Mali",
+   "status": "un_member"
+  },
+  {
+   "code": "MM",
+   "name": "Myanmar",
+   "status": "un_member"
+  },
+  {
+   "code": "MN",
+   "name": "Mongolia",
+   "status": "un_member"
+  },
+  {
+   "code": "MR",
+   "name": "Mauritania",
+   "status": "un_member"
+  },
+  {
+   "code": "MT",
+   "name": "Malta",
+   "status": "un_member"
+  },
+  {
+   "code": "MU",
+   "name": "Mauritius",
+   "status": "un_member"
+  },
+  {
+   "code": "MV",
+   "name": "Maldives",
+   "status": "un_member"
+  },
+  {
+   "code": "MW",
+   "name": "Malawi",
+   "status": "un_member"
+  },
+  {
+   "code": "MX",
+   "name": "Mexico",
+   "status": "un_member"
+  },
+  {
+   "code": "MY",
+   "name": "Malaysia",
+   "status": "un_member"
+  },
+  {
+   "code": "MZ",
+   "name": "Mozambique",
+   "status": "un_member"
+  },
+  {
+   "code": "NA",
+   "name": "Namibia",
+   "status": "un_member"
+  },
+  {
+   "code": "NE",
+   "name": "Niger",
+   "status": "un_member"
+  },
+  {
+   "code": "NG",
+   "name": "Nigeria",
+   "status": "un_member"
+  },
+  {
+   "code": "NI",
+   "name": "Nicaragua",
+   "status": "un_member"
+  },
+  {
+   "code": "NL",
+   "name": "Netherlands",
+   "status": "un_member"
+  },
+  {
+   "code": "NO",
+   "name": "Norway",
+   "status": "un_member"
+  },
+  {
+   "code": "NP",
+   "name": "Nepal",
+   "status": "un_member"
+  },
+  {
+   "code": "NR",
+   "name": "Nauru",
+   "status": "un_member"
+  },
+  {
+   "code": "NZ",
+   "name": "New Zealand",
+   "status": "un_member"
+  },
+  {
+   "code": "OM",
+   "name": "Oman",
+   "status": "un_member"
+  },
+  {
+   "code": "PA",
+   "name": "Panama",
+   "status": "un_member"
+  },
+  {
+   "code": "PE",
+   "name": "Peru",
+   "status": "un_member"
+  },
+  {
+   "code": "PG",
+   "name": "Papua New Guinea",
+   "status": "un_member"
+  },
+  {
+   "code": "PH",
+   "name": "Philippines",
+   "status": "un_member"
+  },
+  {
+   "code": "PK",
+   "name": "Pakistan",
+   "status": "un_member"
+  },
+  {
+   "code": "PL",
+   "name": "Poland",
+   "status": "un_member"
+  },
+  {
+   "code": "PS",
+   "name": "Palestine, State of",
+   "status": "un_observer"
+  },
+  {
+   "code": "PT",
+   "name": "Portugal",
+   "status": "un_member"
+  },
+  {
+   "code": "PW",
+   "name": "Palau",
+   "status": "un_member"
+  },
+  {
+   "code": "PY",
+   "name": "Paraguay",
+   "status": "un_member"
+  },
+  {
+   "code": "QA",
+   "name": "Qatar",
+   "status": "un_member"
+  },
+  {
+   "code": "RO",
+   "name": "Romania",
+   "status": "un_member"
+  },
+  {
+   "code": "RS",
+   "name": "Serbia",
+   "status": "un_member"
+  },
+  {
+   "code": "RU",
+   "name": "Russian Federation",
+   "status": "un_member"
+  },
+  {
+   "code": "RW",
+   "name": "Rwanda",
+   "status": "un_member"
+  },
+  {
+   "code": "SA",
+   "name": "Saudi Arabia",
+   "status": "un_member"
+  },
+  {
+   "code": "SB",
+   "name": "Solomon Islands",
+   "status": "un_member"
+  },
+  {
+   "code": "SC",
+   "name": "Seychelles",
+   "status": "un_member"
+  },
+  {
+   "code": "SD",
+   "name": "Sudan",
+   "status": "un_member"
+  },
+  {
+   "code": "SE",
+   "name": "Sweden",
+   "status": "un_member"
+  },
+  {
+   "code": "SG",
+   "name": "Singapore",
+   "status": "un_member"
+  },
+  {
+   "code": "SI",
+   "name": "Slovenia",
+   "status": "un_member"
+  },
+  {
+   "code": "SK",
+   "name": "Slovakia",
+   "status": "un_member"
+  },
+  {
+   "code": "SL",
+   "name": "Sierra Leone",
+   "status": "un_member"
+  },
+  {
+   "code": "SM",
+   "name": "San Marino",
+   "status": "un_member"
+  },
+  {
+   "code": "SN",
+   "name": "Senegal",
+   "status": "un_member"
+  },
+  {
+   "code": "SO",
+   "name": "Somalia",
+   "status": "un_member"
+  },
+  {
+   "code": "SR",
+   "name": "Suriname",
+   "status": "un_member"
+  },
+  {
+   "code": "SS",
+   "name": "South Sudan",
+   "status": "un_member"
+  },
+  {
+   "code": "ST",
+   "name": "Sao Tome and Principe",
+   "status": "un_member"
+  },
+  {
+   "code": "SV",
+   "name": "El Salvador",
+   "status": "un_member"
+  },
+  {
+   "code": "SY",
+   "name": "Syria",
+   "status": "un_member"
+  },
+  {
+   "code": "SZ",
+   "name": "Eswatini",
+   "status": "un_member"
+  },
+  {
+   "code": "TD",
+   "name": "Chad",
+   "status": "un_member"
+  },
+  {
+   "code": "TG",
+   "name": "Togo",
+   "status": "un_member"
+  },
+  {
+   "code": "TH",
+   "name": "Thailand",
+   "status": "un_member"
+  },
+  {
+   "code": "TJ",
+   "name": "Tajikistan",
+   "status": "un_member"
+  },
+  {
+   "code": "TL",
+   "name": "Timor-Leste",
+   "status": "un_member"
+  },
+  {
+   "code": "TM",
+   "name": "Turkmenistan",
+   "status": "un_member"
+  },
+  {
+   "code": "TN",
+   "name": "Tunisia",
+   "status": "un_member"
+  },
+  {
+   "code": "TO",
+   "name": "Tonga",
+   "status": "un_member"
+  },
+  {
+   "code": "TR",
+   "name": "Türkiye",
+   "status": "un_member"
+  },
+  {
+   "code": "TT",
+   "name": "Trinidad and Tobago",
+   "status": "un_member"
+  },
+  {
+   "code": "TV",
+   "name": "Tuvalu",
+   "status": "un_member"
+  },
+  {
+   "code": "TZ",
+   "name": "Tanzania",
+   "status": "un_member"
+  },
+  {
+   "code": "UA",
+   "name": "Ukraine",
+   "status": "un_member"
+  },
+  {
+   "code": "UG",
+   "name": "Uganda",
+   "status": "un_member"
+  },
+  {
+   "code": "US",
+   "name": "United States",
+   "status": "un_member"
+  },
+  {
+   "code": "UY",
+   "name": "Uruguay",
+   "status": "un_member"
+  },
+  {
+   "code": "UZ",
+   "name": "Uzbekistan",
+   "status": "un_member"
+  },
+  {
+   "code": "VA",
+   "name": "Holy See (Vatican City State)",
+   "status": "un_observer"
+  },
+  {
+   "code": "VC",
+   "name": "Saint Vincent and the Grenadines",
+   "status": "un_member"
+  },
+  {
+   "code": "VE",
+   "name": "Venezuela",
+   "status": "un_member"
+  },
+  {
+   "code": "VN",
+   "name": "Vietnam",
+   "status": "un_member"
+  },
+  {
+   "code": "VU",
+   "name": "Vanuatu",
+   "status": "un_member"
+  },
+  {
+   "code": "WS",
+   "name": "Samoa",
+   "status": "un_member"
+  },
+  {
+   "code": "YE",
+   "name": "Yemen",
+   "status": "un_member"
+  },
+  {
+   "code": "ZA",
+   "name": "South Africa",
+   "status": "un_member"
+  },
+  {
+   "code": "ZM",
+   "name": "Zambia",
+   "status": "un_member"
+  },
+  {
+   "code": "ZW",
+   "name": "Zimbabwe",
+   "status": "un_member"
+  }
+ ],
+ "not_counted": [
+  {
+   "code": "XK",
+   "name": "Kosovo",
+   "reason": "recognised by many UN members but not a UN member or observer; XK is a user-assigned code, not ISO 3166-1"
+  },
+  {
+   "code": "TW",
+   "name": "Taiwan",
+   "reason": "not a UN member or observer; has its own ISO 3166-1 code"
+  },
+  {
+   "code": "EH",
+   "name": "Western Sahara",
+   "reason": "disputed territory; not a UN member or observer"
+  },
+  {
+   "code": "CK",
+   "name": "Cook Islands",
+   "reason": "self-governing in free association with New Zealand; not a UN member"
+  },
+  {
+   "code": "NU",
+   "name": "Niue",
+   "reason": "self-governing in free association with New Zealand; not a UN member"
+  }
+ ]
+}
