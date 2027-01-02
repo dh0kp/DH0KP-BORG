@@ -95,6 +95,20 @@ Limits:
 - No ASR and no audio: the transcript has to come from somewhere else.
 - Tested on synthetic transcripts only. Recognition rate, latency and SNR dependence on real recordings have not been measured (#20 acceptance).
 
+### Readings as data and a role (`borg.ear.roles`, #20)
+- **Readings:** `roles.readings(candidate)` returns every reading as a tuple of callsigns in spoken order. The text form of `alternatives` is expanded, so `(A | B) C` gives `(A, C)` and `(B, C)`. An unambiguous candidate has one reading with its callsign. Text that does not parse raises `ValueError`, and more than 256 readings are refused, as in `candidates`.
+- **Role:** `roles.role(candidate, own=…, repeaters=…)` is a lookup in two lists, not an observation:
+  - `repeater`: a repeater id of the station profile (`ident.expected_from_profile`);
+  - `own`: one of the station's own callsigns;
+  - `station`: any other callsign;
+  - `unclear`: readings with different roles, a reading with several callsigns, or no reading.
+- **How a callsign fits a list:** the whole call or one of its `/` parts (`DH0KP/P`, `DL/DH0KP`) has to be on the list.
+- **Ambiguous candidates:** one gets a role only if all its readings agree, and its `call` stays `None`.
+- **What a role does not say:**
+  - Whether the repeater itself was heard. That is `borg.ear.ident.match`, with observed, candidate, conflict or unknown, because a station may just name DB0SE.
+  - Who called whom.
+- **Nothing extra:** the module derives nothing from the frequency, no country, and stores nothing.
+
 ### Into the logbook (`borg.logbook.heard`, #31)
 `entries_from_transcript(transcript, heard_at, rx_mhz=…, mode=…, path=…, owner_id=…)` makes one logbook entry per candidate. It stores nothing; `record(logbook, …)` adds them in one transaction, always written by `asr`.
 - **Unambiguous callsign:** an **SWL** entry with `source: asr` and the candidate's confidence.
