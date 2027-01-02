@@ -398,7 +398,7 @@ class NoWritePathTests(_Server):
         self.assertEqual(sorted(p for p in paths if "spectrum" in p),
                          ["v0/deck/workspaces/spectrum", "v0/spectrum"])
         self.assertEqual(js.count("fetch("), 1)
-        self.assertIn('fetch(API_BASE + f.path, { method: "GET",', js)
+        self.assertIn('fetch(API_BASE + f.path + (f.query ? f.query() : ""), { method: "GET",', js)
         for word in ("tune-to-peak\"", "record(", "set_freq", "getUserMedia", "AudioContext"):
             self.assertNotIn(word, js)
 

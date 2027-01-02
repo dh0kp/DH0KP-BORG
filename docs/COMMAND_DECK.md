@@ -280,6 +280,12 @@ Second slice of #275: a **read-only** LOG view of the station logbook (#31, docs
 
 **Fail safe:** no `--logbook`, a missing path, a directory, a file that is not SQLite, a schema newer than 2, an entry that does not load, or any other error give `available: false`, `display_state` `UNAVAILABLE/RX`, no entries and empty counts, never old or partial data. The page shows `UNAVAILABLE/RX` before the first answer and on every failed or stale fetch. `UNAVAILABLE/RX` names the station default: the LOG workspace has no TX path.
 
+**Search on the page (address fragment):** `ui/#log?call=QA*&band=20m` opens the LOG tab and passes the search to `GET /v0/log`. The keys are `call`, `band`, `mode`, `path`, `since` and `until`.
+- Only these keys are passed on, each value at most 64 characters and URL-encoded. The core checks the values; a bad one gives 400, and the page then shows `UNAVAILABLE/RX`.
+- The "Search" row shows the applied criteria, and "Entries" shows "matching of total".
+- A changed fragment clears the shown entries at once. An answer that arrives for an older search is dropped and asked again, so entries of one search are never shown under another.
+- There is no input field and no button: the page keeps its rule of no controls besides the nine tabs (`tests/test_command_deck.py`).
+
 **No write path:** the page has no confirm, correct, import or export control. The core answers every method except GET with 405, also on `/v0/log` and `/v0/deck/workspaces/log`. Tests check the served HTML, JS and CSS for POST, PUT, PATCH and DELETE and that the only log paths are `v0/log` and its descriptor.
 
 **Workspace descriptor:** `GET /v0/deck/workspaces/log` (`borg.deck-workspace` version 1), panels `log-status`, `log-entries`, `log-counts` and `log-actions`, `fail_safe` `{display_state: "UNAVAILABLE/RX", tx_authority: false}`. As for RADIO, every element id in the page is the panel id, a hyphen and the field id (tested).

@@ -26,7 +26,7 @@
              clear: ["radio-gates-gates", "radio-k1-k1", "radio-actions-actions"] },
     workspace: { path: "v0/deck/workspaces/radio", every: 30000, render: renderWorkspace, clear: ["radio-layout"] },
     // LOG workspace (#275, #31): read-only, stage A. No confirm, correct or import path.
-    log: { path: "v0/log", every: 10000, render: renderLog,
+    log: { path: "v0/log", query: logQuery, every: 10000, render: renderLog,
            clear: ["log-entries-entries", "log-counts-band", "log-counts-mode", "log-counts-kind",
                    "log-counts-dxcc", "log-actions-actions"] },
     logws: { path: "v0/deck/workspaces/log", every: 30000, render: renderLogWorkspace, clear: ["log-layout"] },
@@ -332,7 +332,27 @@
   // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
   // with every value removed; actions are always listed as DISABLED.
   const UNAVAILABLE_RX = "UNAVAILABLE/RX";
-  const LOG_FIELDS = ["source", "schema", "total", "page"];
+  const LOG_FIELDS = ["source", "schema", "total", "page", "filter"];
+  // Search from the address fragment, e.g. ui/#log?call=QA*&band=20m (GET /v0/log 0.2). No input
+  // element: only the keys below are passed on, each at most 64 characters; the core checks them.
+  const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until"];
+  let logSearch = "";
+  function logQuery() { return logSearch; }
+  function setLogSearch(raw) {
+    const p = new URLSearchParams(raw), out = [];
+    for (const k of LOG_SEARCH_KEYS) {
+      const v = p.get(k);
+      if (v !== null && v !== "" && v.length <= 64) out.push(k + "=" + encodeURIComponent(v));
+    }
+    const q = out.length ? "?" + out.join("&") : "";
+    const changed = q !== logSearch;
+    logSearch = q;
+    return changed;
+  }
+  function fmtFilter(f) {
+    if (!f) return "none (whole logbook)";
+    return LOG_SEARCH_KEYS.filter((k) => f[k] !== null && f[k] !== undefined).map((k) => k + "=" + f[k]).join(", ");
+  }
   const LOG_COUNTS = [["band", "band"], ["mode", "mode"], ["kind", "kind"], ["dxcc", "dxcc_check"]];
 
   function logUnavailable(reason) {
@@ -366,7 +386,8 @@
     st.className = "ok";
     $("log-status-source").textContent = srcText;
     $("log-status-schema").textContent = text(d.schema);
-    $("log-status-total").textContent = text(d.total);
+    $("log-status-total").textContent = d.filter ? text(d.total) + " of " + text(d.logbook_total) : text(d.total);
+    $("log-status-filter").textContent = fmtFilter(d.filter);
     $("log-status-page").textContent = text(d.offset) + ", " + text(d.limit) +
       (d.next_offset === null || d.next_offset === undefined ? "" : " (more from offset " + d.next_offset + ")");
     clearEl("log-entries-entries");
@@ -626,13 +647,17 @@
     const f = FEEDS[key], s = state[key];
     if (s.busy) return;
     s.busy = true;
+    const asked = f.query ? f.query() : "";  // the search this request is for
+    let stale = false;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const r = await fetch(API_BASE + f.path, { method: "GET", cache: "no-store", credentials: "same-origin",
+      const r = await fetch(API_BASE + f.path + (f.query ? f.query() : ""), { method: "GET", cache: "no-store", credentials: "same-origin",
                                       redirect: "error", signal: ctl.signal });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const data = await r.json();
+      // The search changed while this request ran: drop the answer, ask again below.
+      if (f.query && f.query() !== asked) { stale = true; invalidate(key); return; }
       f.render(data);
       s.lastOk = new Date();
       s.error = null;
@@ -644,6 +669,7 @@
       clearTimeout(timer);
       s.busy = false;
       paint();
+      if (stale) poll(key);
     }
   }
 
@@ -681,8 +707,14 @@
   });
 
   function fromHash() {
-    const i = HASHES.indexOf(location.hash);
+    const h = location.hash, q = h.indexOf("?");
+    const base = q < 0 ? h : h.slice(0, q);
+    const i = HASHES.indexOf(base);
     if (i >= 0) select(i, false);
+    if (base === "#log" && setLogSearch(q < 0 ? "" : h.slice(q + 1))) {
+      invalidate("log");   // never show entries of the previous search under the new one
+      poll("log");
+    }
   }
   window.addEventListener("hashchange", fromHash);
   fromHash();
