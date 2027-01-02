@@ -171,6 +171,7 @@ class AggregateTests(unittest.TestCase):
             "country counter bool": lambda d: d["countries"].__setitem__(
                 "qso_not_counted_code", True),
             "countries list": lambda d: d.__setitem__("countries", []),
+            "catalog version bool": lambda d: d["countries"].__setitem__("catalog_version", True),
         }
         for name, change in cases.items():
             with self.subTest(case=name):

@@ -13,7 +13,7 @@ The public repository is itself a publication target (#25, section 5), so the bo
 - in manipulated documents, `period` and `countries.reason`.
 
 ## Decision
-1. **One contract crosses the boundary:** `borg.logbook.aggregate` v1 ([schema](../../contracts/logbook-aggregate.v1.schema.json)). `borg.logbook.aggregate` is normative: `build` produces documents and `validate` checks them. Raw entries, ADIF files or logbook databases never cross it.
+1. **One contract crosses the boundary:** `borg.logbook.aggregate` v1 ([schema](../../contracts/logbook-aggregate.v1.schema.json)); since amendment 1 it is v2. `borg.logbook.aggregate` is normative: `build` produces documents and `validate` checks them. Raw entries, ADIF files or logbook databases never cross it.
 2. **Counts and closed vocabularies only:**
    - Every string in a document comes from a fixed list: kind, ADIF band, ADIF mode with submodes mapped, path, or a constant text.
    - Anything else becomes `unknown` or `OTHER`.
@@ -23,7 +23,7 @@ The public repository is itself a publication target (#25, section 5), so the bo
 4. **Reached means operator-confirmed:** only `qso` entries count, and the model allows those only with an operator and a confirmation time. Receptions and candidates never count as reached.
 5. **Never self-approved:** `publication.approved` is the constant `false`. Approval is a decision a person takes in the #25 privacy gate, outside this contract. No code in this repository sets it or uploads anything.
 6. **Validation is the gate's first step:** `validate` reports a malformed or manipulated document and never raises. `build` never returns a document that fails `validate`.
-7. **Countries stay `unknown`** until a country/DXCC catalogue with sources and a clear licence exists (#31). Adding one needs a new contract version.
+7. **Countries stay `unknown`** until a country/DXCC catalogue with sources and a clear licence exists (#31). Adding one needs a new contract version. (Fulfilled by amendment 1.)
 
 ## Consequences
 - **No country map yet:** the website can show progress by kind, band, mode and path, but no countries. (Superseded by amendment 1.)
