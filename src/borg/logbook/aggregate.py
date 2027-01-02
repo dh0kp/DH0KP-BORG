@@ -247,8 +247,9 @@ def _validate(doc, catalog: dict) -> list[str]:
 
 def _validate_countries(c: dict, qsos: int, catalog: dict) -> list[str]:
     err: list[str] = []
-    if (c["catalog"], c["catalog_version"], c["denominator"]) != (
-            catalog["contract"], catalog["version"], catalog["denominator"]):
+    if (c["catalog"] != catalog["contract"] or not _nat(c["catalog_version"])
+            or not _nat(c["denominator"]) or c["catalog_version"] != catalog["version"]
+            or c["denominator"] != catalog["denominator"]):
         err.append("countries must name the catalog, its version and its denominator")
     counted = {x["code"] for x in catalog["countries"]}
     if not _codes(c["reached"]) or not set(c["reached"]) <= counted:
