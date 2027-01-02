@@ -65,12 +65,13 @@ class UpstreamRegistryTests(unittest.TestCase):
                     self.assertIs(e["license"]["verified"], True)
                     self.assertEqual(e["integration"], "api-cli")
                     continue
-                if e["id"] == "withastro-astro":   # #25 ADR-0020 step 7: licence at the pinned tag, CI build
-                    self.assertEqual(e["status"], "approved-for-simulation")
+                if e["id"] == "withastro-astro":   # #25 ADR-0020 step 7: CI build, then the Pages run
+                    self.assertEqual(e["status"], "integrated")
                     self.assertTrue(up.may_integrate(e))
                     self.assertEqual((e["license"]["spdx_detected"], e["license"]["gpl3_compatible"]),
                                      ("MIT", "compatible"))
-                    self.assertEqual({x["kind"] for x in e["evidence"]}, {"licence", "simulation"})
+                    self.assertEqual({x["kind"] for x in e["evidence"]}, {"licence", "simulation", "ci"})
+                    self.assertTrue(any("53235174227" in x["ref"] for x in e["evidence"] if x["kind"] == "ci"))
                     self.assertTrue(any("site-astro" in x["ref"] for x in e["evidence"] if x["kind"] == "simulation"))
                     self.assertEqual((e["pinned_version"], e["integration"]), ("7.5.5", "package"))
                     self.assertIn("astro@7.5.5", e["license"]["source"])

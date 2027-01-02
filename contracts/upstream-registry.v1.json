@@ -1261,7 +1261,7 @@
    "issues": [
     25
    ],
-   "status": "approved-for-simulation",
+   "status": "integrated",
    "canonical_url": "https://github.com/withastro/astro",
    "listed_as": "https://github.com/withastro/astro",
    "license": {
@@ -1286,9 +1286,13 @@
     {
      "kind": "simulation",
      "ref": "Hosted CI job site-astro https://github.com/dh0kp/DH0KP-BORG/actions/runs/53230135243/job/164841048364 (workflow Bootstrap CI, push to main, head 4bde612, #328): npm ci --ignore-scripts with the pinned lockfile in the node image pinned by digest, astro build 7.5.5 with --network=none, build_site.py --check passed, and diff -r against the Python build differs only in the case of the doctype. The same run's bootstrap job failed in an unrelated Hamlib test flake (fixed in #330). Build-time only: no code of Astro reaches the published pages."
+    },
+    {
+     "kind": "ci",
+     "ref": "Hosted Pages run https://github.com/dh0kp/DH0KP-BORG/actions/runs/53235174227 (workflow Website (GitHub Pages), push to main, head 59dfee8, #331): build job with stage, npm ci --ignore-scripts, astro build 7.5.5 with --network=none, build_site.py --check and diff -r against --out (doctype case only), then deploy succeeded; the live index starts with <!DOCTYPE html> (checked 2027-01-02)."
     }
    ],
-   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Pinned exactly in site/astro/package.json and site/astro/package-lock.json (step 4). Lockfile licences checked by tests/test_npm_licences.py (step 5). Built in CI (step 6, job site-astro) and used by pages.yml (step 7); integrated once a Pages run with Astro is recorded as ci evidence."
+   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Pinned exactly in site/astro/package.json and site/astro/package-lock.json (step 4). Lockfile licences checked by tests/test_npm_licences.py (step 5). Built in CI (step 6, job site-astro) and used by pages.yml (step 7); integrated with the first Pages run that built and deployed with Astro."
   },
   {
    "id": "wsjt-x",
