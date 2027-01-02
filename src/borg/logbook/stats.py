@@ -123,3 +123,35 @@ def hint_summary(entries, hints) -> dict:
             "no_match": sum(1 for h in stored if h.entity is None),
             "match": checks["match"], "mismatch": checks["mismatch"],
             "unchecked": checks["unchecked"]}
+
+
+# -- by country (country catalog, #31) ------------------------------------------
+COUNTRY_HEADER = ("kind", "country", "count", "qsl")
+NO_COUNTRY = "none"      # the operator recorded no country
+
+
+def country_rows(entries) -> list[tuple]:
+    """(kind, country, count, qsl) per kind and recorded country. The country is the
+    operator's `country` field; nothing is derived from a prefix."""
+    count: Counter = Counter()
+    qsl: Counter = Counter()
+    for e in (x.validated() for x in entries):
+        key = (e.kind.value, e.country or NO_COUNTRY)
+        count[key] += 1
+        if e.kind is Kind.QSO and e.qsl_rcvd:
+            qsl[key] += 1
+    return [(k, c, n, qsl[(k, c)]) for (k, c), n in sorted(count.items())]
+
+
+def country_coverage(entries, catalog: dict) -> dict:
+    """Coverage of the catalog's denominator, confirmed QSOs and receptions (rx_event
+    has no country, so this is swl) apart; candidates count for neither."""
+    from .countries import coverage
+    es = [e.validated() for e in entries]
+    return {
+        "qso_operator_confirmed": coverage(
+            [e.country for e in es if e.kind is Kind.QSO and e.country], catalog),
+        "qsl_received": coverage(
+            [e.country for e in es if e.kind is Kind.QSO and e.qsl_rcvd and e.country], catalog),
+        "swl": coverage([e.country for e in es if e.kind is Kind.SWL and e.country], catalog),
+    }
