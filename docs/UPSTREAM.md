@@ -68,8 +68,9 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-sa
 
 All thirteen are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
-**Checked, not promoted.** One further candidate stays `discovered`; the findings are in its notes:
+**Checked, not promoted.** Two further candidates stay `discovered`; the findings are in their notes:
 - **`meshtastic-firmware`** (release v2.7.26.54e0d8d, `54e0d8d0`): LICENSE is the GPL-3.0 text, but README.md and `src/main.cpp` carry no notice, so `-only` or `-or-later` cannot be named.
+- **`alexandrerouma-sdrplusplus`** (tag 1.0.4, `f539cfad`; the release `nightly` is a rolling build): `license` is the GPL-3.0 text, but the project's own sources carry no notice (140 of 228 files in `core/src`; the other 88 are bundled MIT/fmt/WTFPL code) and the readme says nothing, so `-only` or `-or-later` cannot be named.
 
 ## First PoCs (priority)
 Nothing is installed on the shared host. A PoC that needs an upstream package installs it only in the hosted CI. Locally, its tests are skipped when the package is missing.

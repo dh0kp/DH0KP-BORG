@@ -92,7 +92,8 @@
    },
    "pinned_version": null,
    "integration": "unassessed",
-   "evidence": []
+   "evidence": [],
+   "notes": "Licence read on 2027-01-02 via the GitHub API at the newest version tag 1.0.4 (commit f539cfad329859ffd0d99e1ae03dd06da35aadf7; the GitHub release 'nightly' is a rolling build, not a version): the file 'license' (sha256 8b1ba204bb69a0ade2bfcf65ef294a920f6bb361b317dba43c7ef29d96332b9b) is the GPL-3.0 text. Of the 228 C++ files in core/src, 140 carry no notice; the 88 with a notice are bundled third-party code (75 'Distributed under the MIT License', 9 referring to fmt's format.h, one WTFPL, one more MIT). No file and no readme statement says 'version 3 ... or (at your option) any later version', so the flat SPDX id (-only or -or-later) cannot be named and the entry stays discovered (#46). GPL-3.0 is compatible either way. No integration path is chosen yet (candidate: run as its own program, api-cli). Next: find a project-level statement on the GPL version at a tag."
   },
   {
    "id": "alphacep-vosk-api",
