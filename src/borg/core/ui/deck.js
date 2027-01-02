@@ -332,8 +332,8 @@
   // LOG: anything but an available view of the known contract is UNAVAILABLE/RX,
   // with every value removed; actions are always listed as DISABLED.
   const UNAVAILABLE_RX = "UNAVAILABLE/RX";
-  const LOG_FIELDS = ["source", "schema", "total", "page", "filter"];
-  // Search from the address fragment, e.g. ui/#log?call=QA*&band=20m (GET /v0/log 0.3). No input
+  const LOG_FIELDS = ["source", "schema", "total", "page", "filter", "dxcc"];
+  // Search from the address fragment, e.g. ui/#log?call=QA*&band=20m (GET /v0/log 0.4). No input
   // element: only the keys below are passed on, each at most 64 characters; the core checks them.
   const LOG_SEARCH_KEYS = ["call", "band", "mode", "path", "since", "until", "country"];
   let logSearch = "";
@@ -352,6 +352,15 @@
   function fmtFilter(f) {
     if (!f) return "none (whole logbook)";
     return LOG_SEARCH_KEYS.filter((k) => f[k] !== null && f[k] !== undefined).map((k) => k + "=" + f[k]).join(", ");
+  }
+  // DXCC coverage (log-view 0.4): from stored hints, a hint and no award claim.
+  function fmtCoverage(c) {
+    if (!c || typeof c !== "object") return "\u2014";
+    const n = (v) => (Number.isInteger(v) && v >= 0 ? String(v) : "?");
+    const of = Number.isInteger(c.denominator) && c.denominator > 0 ? " of " + c.denominator : "";
+    return "QSO " + n(c.qso_operator_confirmed) + of + ", QSL " + n(c.qsl_received) + of +
+      ", received " + n(c.received) + of + (of ? "" : " (no common table, no total)") +
+      " \u2014 callsign prefix, not proof of location";
   }
   const LOG_COUNTS = [["band", "band"], ["mode", "mode"], ["kind", "kind"], ["country", "country"],
     ["dxcc", "dxcc_check"]];
@@ -389,6 +398,7 @@
     $("log-status-schema").textContent = text(d.schema);
     $("log-status-total").textContent = d.filter ? text(d.total) + " of " + text(d.logbook_total) : text(d.total);
     $("log-status-filter").textContent = fmtFilter(d.filter);
+    $("log-status-dxcc").textContent = fmtCoverage(d.dxcc_coverage);
     $("log-status-page").textContent = text(d.offset) + ", " + text(d.limit) +
       (d.next_offset === null || d.next_offset === undefined ? "" : " (more from offset " + d.next_offset + ")");
     clearEl("log-entries-entries");

@@ -34,7 +34,7 @@ Testland:                 14:  28:  EU:   50.00:    -8.00:    -1.0:  QA:
 TABLE = CtyTable.parse(SAMPLE, sha256="ab" * 32)
 VIEW_KEYS = {"contract", "version", "stage", "read_only", "tx_authority", "available",
              "display_state", "source", "schema", "total", "logbook_total", "filter", "limit", "offset", "next_offset",
-             "entries", "counts", "actions"}
+             "entries", "counts", "dxcc_coverage", "actions"}
 EMPTY_COUNTS = {"band": [], "mode": [], "kind": [], "country": [], "dxcc_check": []}
 
 
@@ -116,7 +116,7 @@ class _Server(unittest.TestCase):
         self.assertEqual(code, 200, body)
         d = json.loads(body)
         self.assertEqual(set(d), VIEW_KEYS)
-        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.3", "A"))
+        self.assertEqual((d["contract"], d["version"], d["stage"]), ("borg.core.log-view", "0.4", "A"))
         self.assertIs(d["read_only"], True)
         self.assertIs(d["tx_authority"], False)
         self.assertEqual([a["id"] for a in d["actions"]], [a["id"] for a in deck.LOG_WORKSPACE["actions"]])

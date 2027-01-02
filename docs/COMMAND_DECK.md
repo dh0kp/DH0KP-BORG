@@ -45,7 +45,7 @@ Both endpoints are read-only and loopback-only. They are built from repository f
 | `GET /v0/upstream` | `borg.core.upstream-view` 0.1: `generated`, `problems`, and `entries[]` with `{id, name, area, issues, status, canonical_url, license, license_verified, gpl3_compatible, integration, pinned_version, evidence, may_integrate}`. An unreadable registry gives 503. |
 | `GET /v0/deck/modules` | `borg.deck-modules` version 2, the module manifest and catalog (see below). |
 | `GET /v0/radio` | `borg.core.radio-view` 0.1, the RADIO view (#275, see below). |
-| `GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until=&country=` | `borg.core.log-view` 0.3, the LOG view with search and the recorded country (#275, see below). |
+| `GET /v0/log?limit=&offset=&call=&band=&mode=&path=&since=&until=&country=` | `borg.core.log-view` 0.4, the LOG view with search and the recorded country (#275, see below). |
 | `GET /v0/spectrum` | `borg.core.spectrum-view` 0.1, the SPECTRUM view (#275, see below). Any query parameter gives 400. |
 | `GET /v0/academy` | `borg.core.academy-view` 0.2, the ACADEMY view (#52, see below). Any query parameter gives 400. |
 | `GET /v0/identity` | `borg.core.identity-view` 0.1, the IDENTITY view (#51, docs/IDENTITY.md I10). Any query parameter gives 400. |
@@ -256,7 +256,7 @@ Second slice of #275: a **read-only** LOG view of the station logbook (#31, docs
 
 **Stage A only (ADR-0016):** tested with temporary logbooks holding invented callsigns, on 127.0.0.1. Nothing here was run against the station's logbook.
 
-**What it shows** (`GET /v0/log?limit=&offset=`, `borg.core.log-view` 0.3; 0.3 adds `country` to each entry and to the counts):
+**What it shows** (`GET /v0/log?limit=&offset=`, `borg.core.log-view` 0.4; 0.3 adds `country` to each entry and to the counts, 0.4 adds `dxcc_coverage`):
 - `entries`: the latest entries, newest first (`start_utc`, then `id`, descending). `limit` is 1 to 200 (default 50), `offset` 0 or more (default 0); any other value or query parameter gives 400. `total` and `next_offset` (`null` on the last page) page through the rest.
 - **Search (0.2):** the criteria of the logbook CLI (`borg.logbook.search`, docs/LOGBOOK.md):
   - `call`: exact, or with `*` and `?`
@@ -274,6 +274,7 @@ Second slice of #275: a **read-only** LOG view of the station logbook (#31, docs
 - Per entry, only these fields: `id`, `kind`, `start_utc`, `call`, `band`, `mode`, `rx_mhz`, `tx_mhz`, `path`, `source`, `operator_confirmed`, `call_checked`, `qsl_rcvd` (booleans), `country` (the ISO code the operator recorded, or null; #31) and `dxcc`.
 - `dxcc`: the stored hint of schema 2 (`entity`, `prefix`, `is_dxcc`, `adif_check`, `mismatch`, `cty_version`), or `null` when no hint is stored (schema 1, no CTY table, no callsign). `mismatch` is true when `adif_check` is `mismatch`: the file's `DXCC`/`COUNTRY` and the hint differ, have a look. It is a hint, not a verified country.
 - `counts`: over the whole logbook, `band`, `mode` and `kind` as `[{value, count}]` (`unknown` for no band or mode), `country` (the recorded country, `none` where there is none; never derived from the prefix), and `dxcc_check` over the stored hints (`none` for hints without ADIF `DXCC`/`COUNTRY`; empty for schema 1). This is the local operator view, like `stats`: small counts are not suppressed. It is **not** the aggregate export (ADR-0009) and not for publication.
+- `dxcc_coverage` (0.4): over the whole logbook, from the stored hints, the number of distinct DXCC entities (by DXCC number) for `qso_operator_confirmed`, `qsl_received` and `received` (`rx_event` + `swl`); candidates, `*` records and hints without a number count for none. `denominator` is 340 only when every counted hint comes from the bundled table (`data/cty/`, pinned sha256), else `null`; `sources` lists the CTY version and sha256 of the counted hints, `basis` says it is a hint from the callsign prefix, not proof of location. No table is loaded by the view. The deck shows one line, `DXCC entities (hint)`, in the LOG status.
 - `actions`: `confirm-qso`, `correct` and `import-adif`, each with `enabled: false` and its reason.
 - `read_only: true` and `tx_authority: false`, always; `available` and `display_state` (`AVAILABLE` or `UNAVAILABLE/RX`); `source` `{kind, status, error}` with a short fixed reason or the exception type only, never a path; `schema` (the logbook's `user_version`).
 
