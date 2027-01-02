@@ -230,21 +230,42 @@ class _RealDaemon(unittest.TestCase):
             proc.stderr.close()
         self.addCleanup(stop)
         end = time.monotonic() + 10
+        good = 0
         while True:
             if proc.poll() is not None:
                 self.fail(f"{self.BINARY} exited: {proc.stderr.read().decode(errors='replace')}")
             try:
                 # A full read-only exchange, not only a connect: a daemon that
                 # accepts but is not yet serving resets the next connection (CI).
-                with socket.create_connection(("127.0.0.1", port), timeout=1.0) as s:
-                    s.sendall(self.PROBE)
-                    if not s.recv(256).strip():
-                        raise OSError("no answer yet")
-                return port
+                # Read the whole answer and close cleanly (unread bytes make the
+                # kernel send RST), and ask for two good rounds in a row: a
+                # single probe still let the first client be reset on CI (#46).
+                self._probe(port)
+                good += 1
+                if good >= 2:
+                    return port
             except OSError:
+                good = 0
                 if time.monotonic() > end:
                     self.fail(f"{self.BINARY} did not listen on port {port}")
                 time.sleep(0.1)
+
+    def _probe(self, port):
+        """One read-only command, then end our side and read until the daemon closes:
+        nothing stays unread, so the close is a clean FIN and never an RST."""
+        with socket.create_connection(("127.0.0.1", port), timeout=1.0) as s:
+            s.sendall(self.PROBE)
+            s.shutdown(socket.SHUT_WR)
+            buf = b""
+            while True:
+                chunk = s.recv(256)
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > 4096:
+                    raise OSError("answer too long")
+            if not buf.strip():
+                raise OSError("no answer yet")
 
 
 class RealRigctldTests(_RealDaemon):
