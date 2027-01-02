@@ -19,6 +19,42 @@ CLEAR = "CQ CQ de delta lima one alpha bravo charlie"
 AMBIGUOUS = "dl one abc and I golf four xray"
 
 
+class RoleNoteTests(unittest.TestCase):
+    """The role of borg.ear.roles in the note (#20): a lookup, never a change of kind."""
+
+    def test_no_lists_no_role(self):
+        [e] = heard.entries_from_transcript(CLEAR, AT)
+        self.assertNotIn("role", e.notes)
+
+    def test_roles_in_notes(self):
+        es = heard.entries_from_transcript("DB0SE this is DL1ABC for DH0KP", AT,
+                                           own_calls=["DH0KP"], repeater_ids=["DB0SE"])
+        self.assertEqual([e.notes.split(";")[0] for e in es],
+                         ["role repeater", "role station", "role own"])
+        self.assertTrue(all(e.kind is Kind.SWL for e in es))         # kind unchanged
+        self.assertEqual([e.call for e in es], ["DB0SE", "DL1ABC", "DH0KP"])
+        self.assertTrue(all(getattr(e, "repeater_id", None) is None for e in es))
+
+    def test_ambiguous_same_role_is_named(self):
+        [e] = heard.entries_from_transcript("five nine Delta Lima one Alfa Bravo Charlie", AT,
+                                            own_calls=["DH0KP"])
+        self.assertTrue(e.notes.startswith("callsign unknown (ambiguous); role station; readings"))
+
+    def test_segment_tag_keeps_the_role(self):
+        c = Candidate(None, 0, 9, 0.1, True, tuple(f"Q{i}AAA Q{i}BBB" for i in range(10)))
+        tag = "asr whisper.cpp 1.9.6, model ggml-base sha256 0123456789ab, segment 12: "
+        note = heard._cut(tag + heard._note(c, (("DH0KP",), ())))
+        self.assertLessEqual(len(note), heard.MAX_NOTE)
+        self.assertIn("role unclear; readings", note)
+
+    def test_ambiguous_role_survives_the_cut(self):
+        text = " ".join(["Nine Alfa one Alfa Alfa Delta Lima one Alfa Bravo Charlie I"])
+        [e] = heard.entries_from_transcript(text, AT, own_calls=["DH0KP"])
+        self.assertIs(e.kind, Kind.RX_EVENT)
+        self.assertTrue(e.notes.startswith("callsign unknown (ambiguous); role unclear; readings"))
+        self.assertLessEqual(len(e.notes), heard.MAX_NOTE)
+
+
 class HeardTests(unittest.TestCase):
     def test_unambiguous_call_becomes_swl(self):
         [e] = heard.entries_from_transcript(CLEAR, AT, rx_mhz=145.5, mode="FM")
@@ -187,6 +223,29 @@ class AddHeardCliTests(unittest.TestCase):
         code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--freq-mhz", "145.5",
                                     "--mode", "FM", "--text", CLEAR)
         self.assertEqual((code, out), (0, ""))          # duplicate skipped
+
+    def test_add_heard_role_options(self):
+        prof = pathlib.Path(self.db).parent / "rep.json"
+        prof.write_text('{"contract": "borg.station.repeaters", "repeaters": [{"id": "DB0SE"}]}')
+        code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                    "--own-call", "DH0KP", "--repeaters", str(prof),
+                                    "--text", "DB0SE this is DL1ABC for DH0KP")
+        self.assertEqual(code, 0)
+        self.assertEqual([ln.split("\t")[4].split(";")[0] for ln in out.splitlines()],
+                         ["role repeater", "role station", "role own"])
+        code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                    "--repeaters", str(prof) + ".missing", "--text", CLEAR)
+        self.assertEqual(code, 1)
+        self.assertIn("repeater profile", err)
+        for body in ("[]", "{}", '{"contract": "borg.station.repeaters", "repeaters": [{"id": 5}]}',
+                     '{"contract": "borg.station.repeaters", "repeaters": 3}', "not json"):
+            prof.write_text(body)
+            with self.subTest(body=body):
+                code, _, err = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--dry-run",
+                                            "--repeaters", str(prof), "--text", CLEAR)
+                self.assertEqual(code, 1, err)
+                self.assertIn("error: repeater profile", err)
+                self.assertNotIn("Traceback", err)
 
     def test_stdin_and_dry_run(self):
         code, out, _ = self.run_cli("--db", self.db, "add-heard", "--utc", AT, "--stdin",

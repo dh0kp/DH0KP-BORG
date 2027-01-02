@@ -16,13 +16,19 @@ transcript segments (`borg.ear.asr`, ADR-0021): candidates are read per segment,
 `heard_at` is the audio start plus the segment's `t0_s`, and the note names engine,
 model and segment. The entries are the same unconfirmed `source: asr` entries: export
 waits for `confirm-swl`. The transcript text itself is not stored.
+
+With `own_calls` and/or `repeater_ids` (e.g. `borg.ear.ident.expected_from_profile`)
+each note also names the candidate's role from `borg.ear.roles` (`role repeater`,
+`own`, `station` or `unclear`). The role is a lookup in those lists, not an
+observation: it changes neither the kind of entry nor its callsign, and it sets no
+`repeater_id`. Without lists no role is written.
 """
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import timedelta
 
-from borg.ear import asr, candidates
+from borg.ear import asr, candidates, roles
 
 from .model import Entry, Kind, Path, normalize_call, parse_utc
 from .store import dedup_key
@@ -35,17 +41,26 @@ def _cut(text: str) -> str:
     return text if len(text) <= MAX_NOTE else text[:MAX_NOTE - 1] + "…"
 
 
-def _note(c) -> str:
+def _note(c, lists=None) -> str:
     words = f"transcript words {c.first_word}..{c.last_word}"
+    role = "" if lists is None else f"role {roles.role(c, *lists)}; "
     if c.call is not None and not c.ambiguous:
-        return words
+        return role + words
     alts = ", ".join(c.alternatives) if c.alternatives else "none"
-    return _cut(f"callsign unknown (ambiguous); readings for the operator: {alts}; {words}")
+    # the role comes first: a long list of readings is cut at MAX_NOTE, the role is not
+    return _cut(f"callsign unknown (ambiguous); {role}readings for the operator: {alts}; {words}")
+
+
+def _lists(own_calls, repeater_ids):
+    own, rep = tuple(own_calls or ()), tuple(repeater_ids or ())
+    return (own, rep) if own or rep else None
 
 
 def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
-                            path=Path.UNKNOWN, owner_id=None) -> list[Entry]:
+                            path=Path.UNKNOWN, owner_id=None, own_calls=(),
+                            repeater_ids=()) -> list[Entry]:
     """One unsaved, validated entry per callsign candidate, in spoken order."""
+    lists = _lists(own_calls, repeater_ids)
     out = []
     for c in candidates(transcript):
         call = None
@@ -56,13 +71,14 @@ def entries_from_transcript(transcript, heard_at, *, rx_mhz=None, mode=None,
                 call = None          # a shape the logbook refuses stays unknown
         e = Entry(kind=Kind.SWL if call else Kind.RX_EVENT, start_utc=heard_at,
                   call_raw=call, rx_mhz=rx_mhz, mode=mode, path=path, source=SOURCE,
-                  confidence=c.confidence, notes=_note(c), owner_id=owner_id)
+                  confidence=c.confidence, notes=_note(c, lists), owner_id=owner_id)
         out.append(e.validated())
     return out
 
 
 def entries_from_segments(segments, audio_start_utc, *, rx_mhz=None, mode=None,
-                          path=Path.UNKNOWN, owner_id=None) -> list[Entry]:
+                          path=Path.UNKNOWN, owner_id=None, own_calls=(),
+                          repeater_ids=()) -> list[Entry]:
     """One unsaved entry per callsign candidate of each ASR segment (`borg.ear.asr`),
     in segment order. A callsign is never read across two segments. `audio_start_utc`
     is when the audio the segments were read from started; each entry's start is that
@@ -77,7 +93,8 @@ def entries_from_segments(segments, audio_start_utc, *, rx_mhz=None, mode=None,
         tag = (f"asr {seg['engine']['id']} {seg['engine']['version']}, model "
                f"{seg['model']['id']} sha256 {seg['model']['sha256'][:12]}, segment {n}: ")
         for e in entries_from_transcript(words, heard_at, rx_mhz=rx_mhz, mode=mode,
-                                         path=path, owner_id=owner_id):
+                                         path=path, owner_id=owner_id, own_calls=own_calls,
+                                         repeater_ids=repeater_ids):
             out.append(replace(e, notes=_cut(tag + (e.notes or ""))))
     return out
 

@@ -43,6 +43,8 @@ import stat
 import sys
 from datetime import datetime, timezone
 
+from borg.ear import ident
+
 from . import (Entry, Kind, Logbook, LogbookError, Path, adif, aggregate, correction, heard,
                search, stats)
 from .model import is_valid_owner
@@ -82,8 +84,19 @@ def _heard(lb: Logbook, args) -> int:
     if len(text) > MAX_TRANSCRIPT:
         print(f"error: transcript longer than {MAX_TRANSCRIPT} characters", file=sys.stderr)
         return 1
+    repeater_ids = ()
+    if args.repeaters:
+        try:
+            repeater_ids = ident.expected_from_profile(args.repeaters)
+            if not all(isinstance(x, str) and x.strip() for x in repeater_ids):
+                raise ValueError("every repeater id must be non-empty text")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            # also JSON that is not an object ([] -> AttributeError) or has no list
+            print(f"error: repeater profile: {exc or type(exc).__name__}", file=sys.stderr)
+            return 1
     kw = dict(rx_mhz=args.freq_mhz, mode=args.mode.upper() if args.mode else None,
-              path=Path(args.path), owner_id=args.owner)
+              path=Path(args.path), owner_id=args.owner,
+              own_calls=tuple(args.own_call or ()), repeater_ids=tuple(repeater_ids))
     if args.dry_run:
         for e, status in heard.plan(lb, text, args.utc, **kw):   # the rule of heard.record
             conf = "" if e.confidence is None else f"{e.confidence:.3f}"
@@ -409,6 +422,9 @@ def main(argv=None) -> int:
     p.add_argument("--mode")
     p.add_argument("--path", default=Path.UNKNOWN.value, choices=[x.value for x in Path])
     p.add_argument("--owner", help="pseudonymous owner u-… or 'station' (default: station)")
+    p.add_argument("--own-call", action="append",
+                   help="own callsign for the role in the note (repeatable)")
+    p.add_argument("--repeaters", help="repeaters.v1 profile: repeater ids for the role in the note")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--text", help="the transcript")
     src.add_argument("--stdin", action="store_true", help="read the transcript from stdin")
