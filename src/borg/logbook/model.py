@@ -34,6 +34,7 @@ ADIF_CORE_FIELDS = ADIF_ATTRIBUTE_FIELDS | {"SUBMODE", "OPERATOR", "BAND_RX"}
 # Own station profile per entry (#31): short logged text, not a device inventory.
 MAX_STATION_TEXT = 64
 MAX_TX_PWR_W = 10_000       # a plausibility bound for a logged value, not a licence limit
+MIN_TX_PWR_W = 0.000001     # 1 uW: the smallest value ADIF gets without an exponent
 
 _OWNER = re.compile(r"station|u-[a-z0-9-]{1,64}")
 STATION_OWNER = "station"
@@ -224,8 +225,8 @@ class Entry:
         if e.tx_pwr_w is not None:
             v = e.tx_pwr_w
             if (not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v)
-                    or not 0 < v <= MAX_TX_PWR_W):
-                raise ValueError(f"tx_pwr_w must be a number above 0 and at most {MAX_TX_PWR_W} W")
+                    or not MIN_TX_PWR_W <= v <= MAX_TX_PWR_W):
+                raise ValueError(f"tx_pwr_w must be a number from {MIN_TX_PWR_W} to {MAX_TX_PWR_W} W")
             if kind in (Kind.SWL, Kind.RX_EVENT):
                 raise ValueError(f"{kind.value} has no transmission, so no transmit power")
         for name in ("rx_mhz", "tx_mhz"):

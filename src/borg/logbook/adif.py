@@ -178,7 +178,7 @@ def export(entries, include_unconfirmed_machine: bool = False, hints=None) -> st
             if getattr(e, attr):
                 f.append(_field(name, getattr(e, attr)))
         if e.tx_pwr_w is not None:
-            f.append(_field("TX_PWR", f"{e.tx_pwr_w:g}"))
+            f.append(_field("TX_PWR", _adif_number(e.tx_pwr_w)))
         if e.kind is Kind.SWL:
             f.append(_field("SWL", "Y"))
         else:
@@ -232,6 +232,14 @@ def parse(text: str) -> list[dict]:
     if cur:
         raise ValueError("last record has no <EOR>")
     return records
+
+
+def _adif_number(v: float) -> str:
+    """ADIF Number: digits with an optional decimal point, never an exponent (1e-05)."""
+    s = format(v, ".6f").rstrip("0").rstrip(".")
+    if s in ("", "0", "-0"):
+        raise ValueError(f"{v!r} rounds to 0 at 6 decimals")
+    return s
 
 
 def _number(v):
