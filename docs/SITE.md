@@ -39,7 +39,7 @@ The hash only proves that the built text is the text that was approved. It is no
 
 ## Publishing (GitHub Pages)
 `.github/workflows/pages.yml` runs on every push to `main` and on manual dispatch, never for pull requests, so code from a fork never reaches the deploy job.
-1. It runs the public gate, then `tools/build_site.py --out _site`. The final build contains approved pages only and never uses `--include-pending`.
+1. It runs the public gate, then `tools/build_site.py --stage`, the Astro build and `--check` (see "Published build (step 7)" below). The final build contains approved pages only and never uses `--include-pending`. The Astro output must equal `--out` except the case of the doctype, or nothing is uploaded.
 2. A failed build publishes nothing, and the previous deployment stays online. Exit 3 means a released source has changed and needs a new release. Exit 5 means a control element was found.
 3. The site is uploaded with `upload-pages-artifact` and deployed with `deploy-pages`. `configure-pages` is not used: it needs Pages rights in the build job, and the site uses relative links only, so no base path is needed. Write permissions (`pages`, `id-token`) exist only in the deploy job.
 4. Every action is pinned to a commit SHA. `tests/test_build_site.py` checks the pinning, the triggers, the build command and the permissions.
@@ -60,7 +60,7 @@ The site has no server side and no connection to the station. Monitor, PTT and n
 ## Stage and check modes (ADR-0020)
 See also "Astro build" below.
 
-Steps 2 and 3 of the migration in [ADR-0020](adr/0020-astro-site.md). `pages.yml` still builds with `--out`; neither mode is used by a workflow yet.
+Steps 2 and 3 of the migration in [ADR-0020](adr/0020-astro-site.md). Both modes are used by `site-astro` in `ci.yml` and by `pages.yml` (steps 6 and 7).
 
 ### `--stage DIR`
 - Writes, for the approved pages only, the escaped body fragments and one data file, `pages.json`, for a layout renderer (later Astro). It writes no layout, no stylesheet and no complete page.
@@ -143,10 +143,10 @@ Headings (with anchor ids), paragraphs, nested bullet and numbered lists, tables
 - Images are never embedded; only their alt text is shown. Photos need the separate review of #25 section 5.
 
 ## Not covered here
-Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; the Astro project, `--stage` and `--check` exist and CI builds it; `pages.yml` does not use it yet), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
+Astro (planned in [ADR-0020](adr/0020-astro-site.md): Astro renders only the layout, `build_site.py` stays the gate; the Astro project, `--stage` and `--check` exist, and CI and `pages.yml` build with it), DE/EN pages, journal, device profiles, GitHub status snapshot, an online check of external links, a full accessibility review, the editorial workflow, the release of the final build tied to its commit or artifact and the Pages deploy path (#25 sections 2, 3, 4 and 6) are still open. The gate does not replace the human privacy and rights review.
 
 ## Astro build (ADR-0020 step 4, local only)
-`site/astro/` holds the Astro project. The CI job `site-astro` builds it on every push and pull request (step 6, below); `pages.yml` still builds the published site with `--out`.
+`site/astro/` holds the Astro project. The CI job `site-astro` builds it on every push and pull request (step 6, below), and `pages.yml` publishes its output (step 7, below).
 - **Pinning:** `astro` 7.5.5 exact, the only dependency. `package-lock.json` is committed, and `.node-version` is 22.24.0, which satisfies the `engines` field of Astro 7.5.5 (`node >=22.23.4`).
 - **What Astro reads:** only the staging directory of `build_site.py --stage`, through `BORG_STAGE`. It refuses a `pages.json` other than version 1, a fragment path outside `fragments/` and a fragment whose SHA-256 differs from `pages.json`.
 - **Layout:** `src/layouts/Page.astro` is the non-preview layout of `render_page`, with the same texts and the same escaping as `html.escape`. `public/style.css` equals `build_site.CSS`; `tests/test_site_astro.py` checks both, together with the pinning and the config.
@@ -176,4 +176,11 @@ python3 ../../tools/build_site.py --check dist
   - it compares the result with the Python build using `diff -r`. Only the doctype line may differ, and the marker file `.borg-site` is left out.
 
   The job deploys nothing. Its token can only read, because the workflow has `permissions: contents: read`. `tests/test_site_astro.py` (`CiJob`) checks the digest against this page, the order of the steps, the build without network and that the job does not deploy.
-- **Open:** switching `pages.yml` over (step 7).
+- **Published build (step 7):** the build job of `pages.yml` runs the same steps as `site-astro`:
+  - the gate first;
+  - then stage, `npm ci --ignore-scripts`, `astro build` without network and `--check`;
+  - then a `diff -r` against `--out`, allowing only the case of the doctype;
+  - then the upload of `site/astro/dist`.
+
+  A failing step means no upload, so the live site stays as it was. The deploy job and its rights are unchanged. The Python renderer stays the compared rollback (step 9). `withastro-astro` is `approved-for-simulation` in the registry.
+- **Open:** `integrated` after a recorded Pages run, the update plan (step 8), and removing or keeping the Python renderer (step 9).

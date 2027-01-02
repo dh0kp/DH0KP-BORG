@@ -1261,7 +1261,7 @@
    "issues": [
     25
    ],
-   "status": "evaluated",
+   "status": "approved-for-simulation",
    "canonical_url": "https://github.com/withastro/astro",
    "listed_as": "https://github.com/withastro/astro",
    "license": {
@@ -1282,9 +1282,13 @@
     {
      "kind": "licence",
      "ref": "https://github.com/withastro/astro/blob/3ecde7aad89fc30c4cf678a70a77bfac866f6360/LICENSE https://github.com/withastro/astro/blob/3ecde7aad89fc30c4cf678a70a77bfac866f6360/packages/astro/package.json (tag astro@7.5.5). LICENSE holds three MIT texts: Astro's own (Copyright (c) 2021 Fred K. Schott) and those for the parts of packages/astro and packages/create-astro taken from sveltejs/kit and vitejs/vite. packages/astro/package.json says \"license\": \"MIT\" and engines node >=22.23.4. MIT is compatible with GPL-3.0-or-later; Astro is a build tool only and adds no code to the published pages (check_no_controls refuses every .js file)."
+    },
+    {
+     "kind": "simulation",
+     "ref": "Hosted CI job site-astro https://github.com/dh0kp/DH0KP-BORG/actions/runs/53230135243/job/164841048364 (workflow Bootstrap CI, push to main, head 4bde612, #328): npm ci --ignore-scripts with the pinned lockfile in the node image pinned by digest, astro build 7.5.5 with --network=none, build_site.py --check passed, and diff -r against the Python build differs only in the case of the doctype. The same run's bootstrap job failed in an unrelated Hamlib test flake (fixed in #330). Build-time only: no code of Astro reaches the published pages."
     }
    ],
-   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Pinned exactly in site/astro/package.json and site/astro/package-lock.json (migration step 4, 2027-01-02). Transitive licences in the lockfile (MIT, Apache-2.0, MPL-2.0, LGPL-3.0-or-later, ISC, BSD, BlueOak, CC0, 0BSD) are metadata only and not checked yet: the stdlib licence check over the lockfile is migration step 5. Stays evaluated until the CI build (step 6) gives simulation evidence."
+   "notes": "ADR-0020 (#25, operator decision 2026-12-31): static site generator only, build time only, zero client JS; build_site.py stays the gate. Pinned exactly in site/astro/package.json and site/astro/package-lock.json (step 4). Lockfile licences checked by tests/test_npm_licences.py (step 5). Built in CI (step 6, job site-astro) and used by pages.yml (step 7); integrated once a Pages run with Astro is recorded as ci evidence."
   },
   {
    "id": "wsjt-x",

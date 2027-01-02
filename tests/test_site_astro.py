@@ -106,8 +106,9 @@ class CiJob(unittest.TestCase):
         self.job = self.ci.split("\n  site-astro:\n", 1)[1]
 
     def test_image_pinned_by_digest_and_same_as_the_docs(self):
-        imgs = set(re.findall(r"node@sha256:[0-9a-f]{64}", self.ci))
-        self.assertEqual(len(imgs), 1)
+        pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        imgs = set(re.findall(r"node@sha256:[0-9a-f]{64}", self.ci + pages))
+        self.assertEqual(len(imgs), 1)                           # CI and deploy build with one image
         site = (ROOT / "docs" / "SITE.md").read_text(encoding="utf-8")
         self.assertIn(next(iter(imgs)), site)
 
