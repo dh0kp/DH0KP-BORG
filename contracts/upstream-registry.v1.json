@@ -1034,24 +1034,30 @@
     15,
     39
    ],
-   "status": "discovered",
+   "status": "evaluated",
    "canonical_url": "https://github.com/pyvisa/pyvisa",
    "listed_as": "https://github.com/pyvisa/pyvisa",
    "license": {
     "spdx_detected": "MIT",
-    "source": "github-api",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "source": "LICENSE sha256 212d52221929294cd44f561c07089ea2a40a599e5af013cb3047460a918fceb2, the notices in pyvisa/__init__.py (sha256 4d9a5c5045ef20927e0f639e65ddd2d24823b2cd535df9f141b4ceae47d54820) and pyvisa/highlevel.py (sha256 71dde5549ed2a1a91beba0952409e39591697330541e9af4b71739030f3d6f65) and pyproject.toml (license = file LICENSE, classifier MIT) at tag 1.16.2 (commit 8a01eab9807024b760a7a16ee3be7e6edd8e71a2), read via the GitHub API on 2027-01-02",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
    "upstream": {
     "default_branch": "main",
-    "last_push": "2026-12-25",
+    "last_push": "2026-12-31",
     "latest_release": "1.16.2",
     "archived": false
    },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": []
+   "integration": "package",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/pyvisa/pyvisa/blob/8a01eab9807024b760a7a16ee3be7e6edd8e71a2/LICENSE https://github.com/pyvisa/pyvisa/blob/8a01eab9807024b760a7a16ee3be7e6edd8e71a2/pyvisa/__init__.py https://github.com/pyvisa/pyvisa/blob/8a01eab9807024b760a7a16ee3be7e6edd8e71a2/pyvisa/highlevel.py https://github.com/pyvisa/pyvisa/blob/8a01eab9807024b760a7a16ee3be7e6edd8e71a2/pyproject.toml (tag 1.16.2, commit 8a01eab9807024b760a7a16ee3be7e6edd8e71a2). LICENSE is the MIT text; both modules say ':license: MIT, see LICENSE'; pyproject.toml takes the licence from LICENSE and declares the MIT classifier. So MIT, compatible with GPL-3.0-or-later."
+    }
+   ],
+   "notes": "Candidate for controlling lab instruments over VISA (SCPI via USB-TMC, LAN, GPIB) for RF METER reference measurements (#191, #39, #15). Integration path package: a Python dependency of a future measurement tool, not copied. PyVISA itself is only the front end: it needs a backend, either pyvisa-py (its own repository and licence, not checked here) or a vendor VISA library (often proprietary, not acceptable as a BORG dependency without its own decision). evaluated (#46) on 2027-01-02; no pinned_version. Nothing was installed or run, and no VISA instrument is in the pool, so there is no measurement evidence."
   },
   {
    "id": "qlog",
