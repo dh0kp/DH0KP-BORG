@@ -66,9 +66,10 @@ class History(unittest.TestCase):
             summarize([x, y])
 
     def test_conflict_listed_and_does_not_cancel(self):
-        r = summarize([m("DB0SE", 1.0), m("DL1ABC", 2.0), m("DL1ABC", 3.0), m("noise", 4.0)])
+        other = "DL1ABC"
+        r = summarize([m("DB0SE", 1.0), m(other, 2.0), m(other, 3.0), m("noise", 4.0)])
         self.assertEqual(r["ids"]["DB0SE"]["support"], "single")
-        self.assertEqual(r["conflicts"], [{"token": "DL1ABC", "events": 2,
+        self.assertEqual(r["conflicts"], [{"token": other, "events": 2,
                                            "first_utc": "1970-01-01T00:00:02.000Z",
                                            "last_utc": "1970-01-01T00:00:03.000Z"}])
         self.assertEqual(r["unknown"], 1)
@@ -93,7 +94,9 @@ class History(unittest.TestCase):
         good = m("DB0SE", 1.0)
         bad = [{"format": "other"}, dict(good, version="2"), dict(good, state="confirmed"),
                dict(good, event_id=""), dict(good, utc_start="now"),
-               dict(good, utc_start=1.0), dict(good, utc_start="1970-01-01T00:00:01"), dict(good, matched_id="DB0XX"), "x"]
+               dict(good, utc_start=1.0), dict(good, utc_start="1970-01-01T00:00:01"), dict(good, matched_id="DB0XX"), "x",
+               dict(good, expected=None), dict(good, expected=[["DB0SE"]]),
+               dict(m("noise DL1ABC", 1.0), observed_token=None)]
         for b in bad:
             with self.subTest(b=str(b)[:40]), self.assertRaises(ValueError):
                 summarize([b])

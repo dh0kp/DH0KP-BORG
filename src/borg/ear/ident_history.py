@@ -59,7 +59,13 @@ def _checked(m) -> dict:
         raise ValueError("utc_start must be an ISO 8601 UTC time") from None
     if at.utcoffset() is None:
         raise ValueError("utc_start must be an ISO 8601 UTC time")
-    if m["state"] in ("observed", "candidate") and m.get("matched_id") not in m.get("expected", []):
+    exp = m.get("expected")
+    if not isinstance(exp, list) or not all(isinstance(i, str) and i for i in exp):
+        raise ValueError("expected must be a list of ids")
+    if m["state"] == "conflict" and not (isinstance(m.get("observed_token"), str)
+                                         and m["observed_token"]):
+        raise ValueError("a conflict needs the observed_token")
+    if m["state"] in ("observed", "candidate") and m.get("matched_id") not in exp:
         raise ValueError("an observed or candidate match needs a matched_id out of expected")
     return dict(m, _at=at.astimezone(timezone.utc))
 
