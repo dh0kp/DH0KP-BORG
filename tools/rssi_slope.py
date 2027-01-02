@@ -24,6 +24,7 @@ import os
 import pathlib
 import statistics
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from borg.ear import rssi_slope as rs  # noqa: E402
@@ -46,15 +47,25 @@ def _path(p: str, *, out: bool = False, force: bool = False) -> pathlib.Path:
     return path
 
 
+def _tmp(out: pathlib.Path) -> pathlib.Path:
+    """A fresh temporary file next to ``out`` (random name, created exclusively)."""
+    fd, name = tempfile.mkstemp(prefix="." + out.name + ".", suffix=".part", dir=out.parent or ".")
+    os.close(fd)
+    return pathlib.Path(name)
+
+
 def _simulate(a) -> dict:
     out = _path(a.out, out=True, force=a.force)
     cap = rs.simulate(seconds=a.seconds, rate=a.rate, carrier_offset_hz=a.offset_hz, bw_hz=a.bw_hz,
                       tone_hz=None if a.carrier else a.tone_hz, deviation_hz=a.deviation_hz,
                       level_dbm=a.level_dbm, noise_db=a.noise_db, jitter_us=a.jitter_us,
                       drop_rate=a.drop_rate, seed=a.seed)
-    tmp = out.with_name(out.name + ".part")
-    rs.write_capture(cap, tmp)
-    os.replace(tmp, out)
+    tmp = _tmp(out)
+    try:
+        rs.write_capture(cap, tmp)
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
     return {"written": str(out), "samples": len(cap.raw), "source": "simulation",
             "note": "simulated data, no bench evidence"}
 
@@ -67,9 +78,12 @@ def _demod(a) -> dict:
         rep["tone_snr_db"] = round(rs.tone_snr_db(x, a.rate, a.tone_hz), 1)
     if a.wav:
         out = _path(a.wav, out=True, force=a.force)
-        tmp = out.with_name(out.name + ".part")
-        rep["wav"] = rs.to_wav8(x, a.rate, tmp)
-        os.replace(tmp, out)
+        tmp = _tmp(out)
+        try:
+            rep["wav"] = rs.to_wav8(x, a.rate, tmp)
+            os.replace(tmp, out)
+        finally:
+            tmp.unlink(missing_ok=True)
         rep["wav"]["path"] = str(out)
     rep["source"] = cap.meta.get("source", "unknown")
     return rep

@@ -18,7 +18,7 @@ The reader is strict. A wrong header, a bad line, a raw value outside 0..255, ti
 
 ## Chain (`borg.ear.rssi_slope.demodulate`)
 1. raw → dBm (−raw/2).
-2. Linear interpolation over the timestamps onto a uniform grid at the output rate (default 8 kHz). A gap longer than 5 ms is filled with the mean and counted (`filled_samples`).
+2. Linear interpolation over the timestamps onto a uniform grid at the output rate (default 8 kHz). A gap longer than 5 ms is filled with the mean of the whole capture and counted (`filled_samples`).
 3. Remove the DC level, then the speech band: second-order high-pass at 300 Hz and low-pass at 3000 Hz, each applied twice.
 4. Optional first-order de-emphasis (`--deemphasis-us`).
 5. `--invert` for the upper flank. There a rising frequency lowers the RSSI, so the polarity is flipped.

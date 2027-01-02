@@ -157,6 +157,12 @@ class Cli(unittest.TestCase):
             self.assertTrue(wav.is_file())
             code, _, err = self.run_cli("simulate", str(cap), "--offset-hz", "0")
             self.assertNotEqual(code, 0)                      # exists, no --force
+            planted = pathlib.Path(d) / "c.txt.part"          # a fixed temp name is never used
+            planted.symlink_to(pathlib.Path(d) / "victim")
+            self.assertEqual(self.run_cli("simulate", str(cap), "--offset-hz", "0", "--seconds", "0.05",
+                                          "--force")[0], 0)
+            self.assertFalse((pathlib.Path(d) / "victim").exists())
+            self.assertEqual([p.name for p in pathlib.Path(d).glob(".c.txt.*.part")], [])
             files = []
             for f in range(-9000, 9001, 1500):
                 p = pathlib.Path(d) / f"s{f}.txt"

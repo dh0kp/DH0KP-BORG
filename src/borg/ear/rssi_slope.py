@@ -21,7 +21,7 @@ Raw format ``borg.rssi-capture`` v1 (text, one sample per line):
 
 Chain (``demodulate``): raw -> dBm (-raw/2) -> uniform grid at the output rate
 by linear interpolation over the timestamps (a gap longer than MAX_GAP_S is
-filled with the running mean and counted) -> DC removal -> speech band
+filled with the mean of the whole capture and counted) -> DC removal -> speech band
 (2nd-order high-pass 300 Hz and low-pass 3000 Hz, each applied twice) ->
 optional de-emphasis (first order, time constant in us) -> float samples.
 ``to_wav8`` writes 8-bit unsigned PCM mono, normalised to the peak.
