@@ -1015,25 +1015,36 @@
   },
   {
    "id": "qlog",
-   "name": "qlog",
+   "name": "QLog",
    "area": "log-contest",
    "issues": [
     31,
     18
    ],
-   "status": "discovered",
-   "canonical_url": null,
+   "status": "evaluated",
+   "canonical_url": "https://github.com/foldynl/QLog",
    "license": {
-    "spdx_detected": null,
-    "source": "none",
-    "verified": false,
-    "gpl3_compatible": "unassessed"
+    "spdx_detected": "GPL-3.0-or-later",
+    "source": "LICENSE sha256 533e0fb9b0d601375c30fd97a9ee11a35a5dd948087c6ea6e23577574d665755 and the licence section of README.md (sha256 f28760e14e6ea9726bd44c8fbe736bf49f4487d80a998475930f5d499a25f8c3) at tag v0.55.1 (annotated tag, commit fa8e87b770a6404d98824537a397ee323137e087), read via the GitHub API on 2027-01-02",
+    "verified": true,
+    "gpl3_compatible": "compatible"
    },
-   "upstream": null,
+   "upstream": {
+    "default_branch": "master",
+    "last_push": "2026-12-18",
+    "latest_release": "v0.55.1",
+    "archived": false
+   },
    "pinned_version": null,
-   "integration": "unassessed",
-   "evidence": [],
-   "notes": "listed as https://github.com/k0swe/qlog, which returns 404 (2026-12-26); canonical project identity still to be found"
+   "integration": "api-cli",
+   "evidence": [
+    {
+     "kind": "licence",
+     "ref": "https://github.com/foldynl/QLog/blob/fa8e87b770a6404d98824537a397ee323137e087/LICENSE https://github.com/foldynl/QLog/blob/fa8e87b770a6404d98824537a397ee323137e087/README.md (tag v0.55.1, commit fa8e87b770a6404d98824537a397ee323137e087). LICENSE is the GPL-3.0 text; README.md says 'licensed under the GNU General Public License, version 3 or later'. So GPL-3.0-or-later, BORG's own licence. The sampled source file logformat/AdiFormat.cpp carries no licence notice of its own."
+    }
+   ],
+   "notes": "Desktop logbook (Qt, SQLite) as a reference for the BORG LOGBOOK (#31) and contest logging (#18). Identity is an assumption: the listing pointed to https://github.com/k0swe/qlog, which returns 404 (2026-12-26); the QLog logbook at https://github.com/foldynl/QLog is taken as the project meant. Integration path api-cli: run QLog as its own program and exchange logbook data through its ADIF export and import, as with Wavelog; never linked or copied. Bundled parts keep their own licences (LICENSE.BSD-3-Clause, LICENSE.MIT, and LICENSE.CTY for the bundled cty.dat country file); none of that data is taken into BORG. evaluated (#46) on 2027-01-02; no pinned_version. Nothing was cloned, built or run.",
+   "listed_as": "https://github.com/k0swe/qlog"
   },
   {
    "id": "rufzxp",
