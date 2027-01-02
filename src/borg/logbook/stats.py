@@ -112,6 +112,33 @@ def entity_rows(entries, table) -> list[EntityRow]:
             for k in sorted(count, key=lambda k: (order[k[0]], last.get(k[1], 0), k[1]))]
 
 
+def dxcc_coverage(entries, table) -> dict:
+    """How many of the table's DXCC entities the entries reach, by callsign-prefix *hint*
+    (#31): confirmed QSOs, QSOs with a QSL received and receptions (rx_event + swl) apart;
+    candidates count for none. Counted by DXCC number with CTY.CSV, by entity name with
+    CTY.DAT (which has no numbers). A hint, not proof of where a station was."""
+    from .cty import dxcc_key
+    keys = table.dxcc_keys()
+    groups = {"qso_operator_confirmed": set(), "qsl_received": set(), "received": set()}
+    for e in (x.validated() for x in entries):
+        if not e.call:
+            continue
+        h = table.lookup(e.call)
+        k = dxcc_key(h.entity) if h is not None else None
+        if k is None or k not in keys:
+            continue
+        if e.kind is Kind.QSO:
+            groups["qso_operator_confirmed"].add(k)
+            if e.qsl_rcvd:
+                groups["qsl_received"].add(k)
+        elif e.kind in (Kind.RX_EVENT, Kind.SWL):
+            groups["received"].add(k)
+    basis = "number" if all(isinstance(k, int) for k in keys) and keys else "name"
+    return {name: {"counted": len(got), "denominator": len(keys), "basis": basis,
+                   "entities": sorted(got, key=str)}
+            for name, got in groups.items()}
+
+
 def hint_summary(entries, hints) -> dict:
     """Stored DXCC hints (#31) among `entries`: how many entries with a callsign
     have one, how many lookups found nothing, and the ADIF DXCC/COUNTRY

@@ -389,6 +389,10 @@ def _stats(lb: Logbook, args) -> int:
         print("\t".join(stats.ENTITY_HEADER))
         for r in stats.entity_rows(es, table):
             print(r.tsv())
+        cov = stats.dxcc_coverage(es, table)
+        print("# DXCC entities (hint) " + ", ".join(
+            f"{name}: {c['counted']} of {c['denominator']}" for name, c in cov.items())
+            + f"; counted by DXCC {cov['received']['basis']}")
         print(f"# entity from callsign prefix: a hint, not proof of location; {table.source}")
     h = stats.hint_summary(es, lb.dxcc_hints())
     if h["stored"]:

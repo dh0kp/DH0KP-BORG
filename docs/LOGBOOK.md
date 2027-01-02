@@ -113,6 +113,7 @@ The CLI is a **local tool for the station operator**. Access is limited by the d
 - `/MM` and `/AM` (maritime and aeronautical mobile) belong to no DXCC entity and give no hint. Records with `*` (e.g. WAE-only) are marked as not a DXCC entity.
 - Each hint names its source: the file's version (`=VERyyyymmdd`) and sha256.
 - `stats --cty FILE` adds counts by entity hint, per kind (receptions and contacts stay apart), with distinct callsigns; entries with no match and entries without a callsign are counted as `unknown` and `no-call`. This view computes the hint at report time from the given file; it does not read or write the stored hints.
+- **DXCC coverage (hint):** `stats --cty FILE` also prints `# DXCC entities (hint) qso_operator_confirmed: N of D, qsl_received: N of D, received: N of D` (`stats.dxcc_coverage`). D is the number of DXCC entities in the given table (340 in the bundled `VER20261114`); `*` records are no entities. Confirmed QSOs, QSOs with a QSL received and receptions (`rx_event` + `swl`) stay apart; candidates count for none. With CTY.CSV entities are counted by DXCC number, with CTY.DAT by name. The entity comes from the callsign prefix, so this is a hint for the operator, not an award claim and not proof of where a station was; deleted DXCC entities are not in the CTY data and are not counted.
 - A prefix says which administration issued the callsign, not where the station is. Without a file or a match the entity stays unknown.
 
 ### Stored hint (schema 2)
