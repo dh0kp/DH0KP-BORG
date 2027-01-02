@@ -12,7 +12,7 @@
   "gates": [
     {"mode": "manual-attended", "purpose": "hf-tx", "status": "closed"},
     {"mode": "manual-attended", "purpose": "contest-scoring", "status": "closed"},
-    {"mode": "assisted-attended", "purpose": "hf-tx", "status": "closed"},
+    {"mode": "assisted-attended", "purpose": "hf-tx", "status": "released", "decided_by": "dh0kp (operator)", "decided_on": "2027-01-02", "evidence": ["https://github.com/dh0kp/DH0KP-BORG/issues/17#issuecomment-8297293386"], "scope": "QSO engine proposes, the operator approves every single transmission (#30); keying only through the local guard (#5) with the identity check (#51); guard bench evidence H1-H6 (#5) still open, released by the operator with the guard already in live use under remote/hf-tx"},
     {"mode": "assisted-attended", "purpose": "contest-scoring", "status": "closed"},
     {"mode": "remote", "purpose": "hf-tx", "status": "released", "decided_by": "dh0kp (operator)", "decided_on": "2026-12-29", "evidence": ["https://github.com/dh0kp/DH0KP-BORG/issues/17#issuecomment-8173361028"], "scope": "operator keys the station from a tailnet device, Tailscale login check (#205, ADR-0014 amendment 2); every transmission its own GO (#30)"},
     {"mode": "remote", "purpose": "contest-scoring", "status": "closed"},

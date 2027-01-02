@@ -91,10 +91,10 @@ class DeckServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(d["contract"], "borg.core.gates-view")
         self.assertTrue(d["register_valid"])
-        self.assertFalse(d["all_closed"])                     # remote/hf-tx released by the operator (#17)
+        self.assertFalse(d["all_closed"])   # remote/hf-tx and assisted-attended/hf-tx released by the operator (#17)
         self.assertEqual(len(d["gates"]), len(release_gates.MODES) * len(release_gates.PURPOSES))
         for g in d["gates"]:
-            if (g["mode"], g["purpose"]) == ("remote", "hf-tx"):
+            if (g["mode"], g["purpose"]) in (("remote", "hf-tx"), ("assisted-attended", "hf-tx")):
                 self.assertEqual((g["status"], g["open"]), ("released", True))
             else:
                 self.assertEqual((g["status"], g["open"], g["reason"]), ("closed", False, "gate closed"))
