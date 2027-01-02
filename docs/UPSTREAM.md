@@ -2,7 +2,7 @@
 
 Data: `contracts/upstream-registry.v1.json`. Rules: [ADR-0005](adr/0005-upstream-registry-and-reuse-gates.md).
 
-As of 2027-01-02, **30 of 49 entries are `discovered`.** Twelve are `evaluated` (see [Evaluated entries](#evaluated-entries)), one is `integrated` (Astro, #25) and six are `approved-for-simulation`:
+As of 2027-01-02, **29 of 49 entries are `discovered`.** Thirteen are `evaluated` (see [Evaluated entries](#evaluated-entries)), one is `integrated` (Astro, #25) and six are `approved-for-simulation`:
 - **ESP-IDF** (#124): licence (Apache-2.0) checked against the LICENSE file of the pinned tree, used unmodified at build time only.
 - **ESP-USB usb_host_uac** (#23): licence (Apache-2.0) checked against the LICENSE file of the pinned archive. It is vendored in `firmware/borg-node/components/usb_host_uac`, with a replaced `CMakeLists.txt` and a BORG patch to `uac_host.c` (see `README.BORG.md` there and the next section). Because of that patch the entry is classed as `fork` (ADR-0005, rank 4): the justification and the upstream update plan are in its notes.
 - **CHIRP** (#207): licence checked at the pinned commit, used unmodified as an optional library to decode radio images offline (see below).
@@ -46,7 +46,7 @@ The decision is made per entry at `evaluated`. `borg.upstream` checks two things
 - **NOASSERTION / none** (freedv-gui, Rig-Control-Web, PSDR): read the licence files first. nanovna-saver turned out to be GPL-3.0-or-later (evaluated on 2027-01-02).
 
 ## Evaluated entries
-Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-saver), a tenth (QLog), an eleventh (flrig) and a twelfth (PyVISA) on 2027-01-02. For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
+Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-saver), a tenth (QLog), an eleventh (flrig), a twelfth (PyVISA) and a thirteenth (xnec2c) on 2027-01-02. For each, the licence file and the licence notices in key source files were read via the GitHub API at the latest upstream release tag (or the newest tag where the repository has no GitHub releases). The registry records the tag, the commit SHA and the SHA-256 of each licence file, with links to the files at that commit. Nothing was cloned, downloaded, built or run. `evaluated` is below the reuse gate: `may_integrate()` stays false, no entry has a `pinned_version` (the ladder needs one only from `approved-for-simulation` on), and pinning a different version needs the licence checked again at that version.
 
 **Choice.** The entries closest to current work: the logbook (Wavelog, #31), RX and CW decoding (fldigi as the CW reference in docs/CW_RX.md, SDRangel's RX decoders, Codec 2), the RX/IQ chain of PoC 4 (liquid-dsp, SoapySDR, GNU Radio) and the RF METER in the command deck (scikit-rf, #191/#39). Astro (`withastro-astro`) and the four ASR/TTS entries (#277) were left as they are: ADR-0020 and ADR-0021 tie their move to `evaluated` to the PR that pins the version and adds the PoC. UV-5R/CHIRP and the ESP32 toolchain are already `approved-for-simulation`.
 
@@ -63,9 +63,10 @@ Eight entries were moved to `evaluated` on 2026-12-31 (#46), a ninth (nanovna-sa
 | `nanovna-saver-nanovna-saver` | v0.7.3 (`e2785672`) | GPL-3.0-or-later | api-cli | evaluated on 2027-01-02: run as its own program, its Touchstone exports used as data (for example with scikit-rf); no NanoVNA in the pool, so no measurement evidence |
 | `qlog` | v0.55.1 (`fa8e87b7`) | GPL-3.0-or-later | api-cli | identity assumed: the listed `k0swe/qlog` returns 404, taken as `foldynl/QLog`; ADIF export/import as the data path, as with Wavelog; bundled cty.dat has its own licence and is not taken over |
 | `pyvisa-pyvisa` | 1.16.2 (`8a01eab9`) | MIT | package | evaluated on 2027-01-02: Python dependency of a future measurement tool; needs a VISA backend, pyvisa-py (not checked) or a vendor VISA (often proprietary, needs its own decision); no VISA instrument in the pool |
+| `kj7lnw-xnec2c` | v4.4.18 (`2408f783`) | GPL-2.0-or-later AND GPL-3.0-or-later | api-cli | evaluated on 2027-01-02: all 62 files in src/ checked, 55 GPL-2.0-or-later, 2 GPL-3.0-or-later, 5 without notice; COPYING is the GPL-3.0 text; run as its own program, NEC2 decks and results as data; no GitHub releases, newest tag |
 | `w1hkj-flrig` | v2.0.00 (`915d98c5`) | GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later | api-cli | all 363 source files checked: 344 GPL-3.0-or-later, bundled xmlrpcpp LGPL-3.0-or-later, bundled HIDAPI GPL-3.0-only, 18 without notice; COPYING is the GPL-2.0 text and disagrees, the notices count; XML-RPC on loopback; stale SourceForge mirror |
 
-All twelve are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
+All thirteen are `compatible` with GPL-3.0-or-later. None is GPL-2.0-only.
 
 **Checked, not promoted.** One further candidate stays `discovered`; the findings are in its notes:
 - **`meshtastic-firmware`** (release v2.7.26.54e0d8d, `54e0d8d0`): LICENSE is the GPL-3.0 text, but README.md and `src/main.cpp` carry no notice, so `-only` or `-or-later` cannot be named.
@@ -119,7 +120,7 @@ Nothing is installed on the shared host. A PoC that needs an upstream package in
 | `jgaeddert-liquid-dsp` | sdr-dsp | MIT (verified: MIT) | v1.8.4 | #10, #11, #15 |
 | `jketterl-openwebrx` | sdr-ui | AGPL-3.0 | – | #2, #11, #15 |
 | `js8call` | digital-modes | – | – | #9, #19 |
-| `kj7lnw-xnec2c` | antenna-satellite | GPL-3.0 | – | #8, #14, #15 |
+| `kj7lnw-xnec2c` | antenna-satellite | GPL-3.0 (verified: GPL-2.0-or-later AND GPL-3.0-or-later) | v4.4.18 (tag) | #8, #14, #15 |
 | `kk7ds-chirp` | programming | GPL-3.0-or-later (verified, #207) | – | #6, #23, #207 |
 | `lcwo-net` | academy | – | – | #52, #46 |
 | `lora-aprs` | lora | – | – | #4, #22, #15 |

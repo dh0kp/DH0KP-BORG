@@ -36,6 +36,7 @@ EVALUATED = {
     "qlog": "GPL-3.0-or-later",
     "w1hkj-flrig": "GPL-3.0-or-later AND GPL-3.0-only AND LGPL-3.0-or-later",
     "pyvisa-pyvisa": "MIT",
+    "kj7lnw-xnec2c": "GPL-2.0-or-later AND GPL-3.0-or-later",
 }
 
 
